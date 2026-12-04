@@ -54,6 +54,9 @@ async function carregar(): Promise<void> {
   armazem.definir((e) => ({ ...e, carregando: true }));
   try {
     const foco = await focoLer();
+    if (!foco || !foco.fila || !Array.isArray(foco.fila.pendentes)) {
+      throw new Error("O módulo Sticky Notes retornou um estado de Foco inválido. Atualize-o no Catálogo de módulos.");
+    }
     armazem.definir((e) => comEstado(e, foco));
   } catch (e) {
     armazem.definir((atual) => ({ ...atual, carregando: false, erro: mensagemDeErro(e) }));

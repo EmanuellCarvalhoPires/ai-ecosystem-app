@@ -339,6 +339,16 @@ pub fn executar_ui_comando(
         segredos,
     )?;
     let _ = sessao.chamar("modulo/encerrar", json!({}), &manifesto, cofre, segredos);
+    if resultado.get("isError").and_then(Value::as_bool) == Some(true) {
+        let mensagem = resultado
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|itens| itens.first())
+            .and_then(|item| item.get("text"))
+            .and_then(Value::as_str)
+            .unwrap_or("O módulo devolveu um erro ao executar o comando.");
+        return Err(ErroNucleo::Modulo(mensagem.to_string()));
+    }
     Ok(resultado)
 }
 

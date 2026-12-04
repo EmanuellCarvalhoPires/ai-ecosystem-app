@@ -36,6 +36,9 @@ async function carregar(): Promise<void> {
         .catch(() => null),
     ]);
     if (minha !== sequencia) return;
+    if (!Array.isArray(notas)) {
+      throw new Error("O módulo Sticky Notes retornou uma resposta inválida. Atualize-o no Catálogo de módulos.");
+    }
     armazem.definir((e) => ({ ...e, notas, pasta: pasta ?? e.pasta, carregando: false, carregada: true, erro: null }));
   } catch (e) {
     if (minha !== sequencia) return;
