@@ -453,10 +453,24 @@ async fn abandonar_o_futuro_mata_o_processo() {
 
     let fut = executar(entrada);
 
-    // Aguarda 1,5 s para o processo iniciar e gravar seu PID, depois abandona o futuro
+    // Aguarda o processo iniciar e gravar seu PID (até 15 s em runners CI), depois abandona o futuro
+    let esperar_pid = async {
+        let limite = std::time::Instant::now() + Duration::from_secs(15);
+        while !pid_file.exists()
+            || std::fs::read_to_string(&pid_file)
+                .map(|s| s.trim().is_empty())
+                .unwrap_or(true)
+        {
+            assert!(
+                std::time::Instant::now() < limite,
+                "Arquivo com PID não apareceu em 15 s"
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
     tokio::select! {
         _ = fut => panic!("Futuro não deveria terminar antes do sleep"),
-        _ = tokio::time::sleep(Duration::from_millis(1500)) => {}
+        _ = esperar_pid => {}
     }
 
     // O futuro foi descartado (drop), o que dispara o GuardaProcesso e mata a árvore
