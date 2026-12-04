@@ -1,0 +1,55 @@
+/* Tema Sálvia, incluído no AI Ecosystem. */
+:root {
+  --font-sans: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --font-note: var(--font-sans);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  --icon-stroke: 1.75;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fafaf7;
+  --sidebar: #f1f2ec;
+  --surface: #ffffff;
+  --border: #e1e3da;
+  --text: #2b2f2a;
+  --text-muted: #60665b;
+  --accent: #56775c;
+  --accent-hover: #47634c;
+  --on-accent: #ffffff;
+  --accent-soft: #e3ece1;
+  --hover: #e8eae2;
+  --focus-ring: var(--accent);
+  --success: #3f7a4e;
+  --warning: #8f610f;
+  --danger: #b03a2e;
+  --info: #3d6a8a;
+  --shadow-sm: 0 1px 2px rgba(51, 44, 37, 0.06);
+  --shadow-pop: 0 8px 24px -12px rgba(51, 44, 37, 0.25);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1c1f1c;
+  --sidebar: #171a17;
+  --surface: #232723;
+  --border: #323831;
+  --text: #e6e8e2;
+  --text-muted: #9aa196;
+  --accent: #97ba9a;
+  --accent-hover: #a9c8ac;
+  --on-accent: #132015;
+  --accent-soft: #2a3529;
+  --hover: #1f231f;
+  --focus-ring: var(--accent);
+  --success: #8cc79a;
+  --warning: #e2b45c;
+  --danger: #f08a7e;
+  --info: #8db7d6;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+}

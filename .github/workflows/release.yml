@@ -1,0 +1,121 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release (ex.: v0.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir versão única entre tag, Cargo.toml, package.json e tauri.conf.json
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            "${{ inputs.tag }}"
+          } else {
+            "${{ github.ref_name }}"
+          }
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+)$') {
+            throw "Tag inválida: '$tag'. Use o formato vX.Y.Z (ex.: v0.2.0)."
+          }
+          $versaoTag = $Matches[1]
+          $versaoPkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $versaoTauri = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargo = Get-Content Cargo.toml -Raw
+          if ($cargo -notmatch '(?ms)\[workspace\.package\].*?^\s*version\s*=\s*"([^"]+)"') {
+            throw "Não foi possível ler [workspace.package] version em Cargo.toml."
+          }
+          $versaoCargo = $Matches[1]
+
+          if ($versaoTag -ne $versaoPkg -or $versaoTag -ne $versaoTauri -or $versaoTag -ne $versaoCargo) {
+            throw "Versões divergentes: tag=$versaoTag, package.json=$versaoPkg, tauri.conf.json=$versaoTauri, Cargo.toml=$versaoCargo"
+          }
+          Write-Host "Versão confirmada: $versaoTag (tag $tag)"
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "VERSAO=$versaoTag" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências da interface
+        run: npm ci
+
+      - name: Portões de CI da interface e scripts
+        run: |
+          npm run lint
+          npm test
+          npm run test:scripts
+
+      - name: Compilar sidecar ai-ecosystem-hook em release
+        run: node scripts/preparar-hook.mjs
+
+      - name: Build da interface
+        run: npm run build
+
+      - name: Portões de CI do Rust
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Gerar instalador NSIS assinado, .sig e latest.json
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ env.TAG }}
+          releaseName: "AI Ecosystem v${{ env.VERSAO }}"
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+          releaseBody: |
+            ## Novidades da versão ${{ env.VERSAO }}
+
+            Veja o histórico completo de alterações neste repositório.
+
+            ### Primeira instalação no Windows (aviso do SmartScreen)
+            Como o instalador ainda não possui certificado pago de assinatura de código da Microsoft, o Windows Defender SmartScreen pode exibir o aviso *"O Windows protegeu o computador"* na primeira execução:
+            1. Clique em **Mais informações**.
+            2. Clique em **Executar assim mesmo**.
+
+            Veja o passo a passo completo em [`docs/instalacao-windows.md`](https://github.com/${{ github.repository }}/blob/main/docs/instalacao-windows.md).
+            A partir da versão instalada, todas as atualizações futuras são verificadas criptograficamente e aplicadas em 1 clique pelo próprio app.
+
+      - name: Gerar e anexar SHA256SUMS.txt
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $arquivos = Get-ChildItem -Path "target/release/bundle/nsis" -File | Where-Object { $_.Name -like "*-setup.exe*" }
+          if (-not $arquivos) {
+            throw "Nenhum instalador NSIS encontrado em target/release/bundle/nsis."
+          }
+          $linhas = foreach ($arq in $arquivos) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $arq.FullName).Hash.ToLowerInvariant()
+            "$hash  $($arq.Name)"
+          }
+          $linhas | Set-Content -Path "SHA256SUMS.txt" -Encoding ascii
+          gh release upload "${{ env.TAG }}" "SHA256SUMS.txt" --clobber

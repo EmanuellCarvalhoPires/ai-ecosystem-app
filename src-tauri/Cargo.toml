@@ -1,0 +1,45 @@
+[package]
+name = "ai-ecosystem-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ai_ecosystem_app_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ai-ecosystem-consultas = { path = "../crates/consultas" }
+ai-ecosystem-core = { path = "../crates/core" }
+ai-ecosystem-git = { path = "../crates/git" }
+ai-ecosystem-index = { path = "../crates/index" }
+ai-ecosystem-kanban = { path = "../crates/kanban" }
+ai-ecosystem-logs = { path = "../crates/logs" }
+ai-ecosystem-notas = { path = "../crates/notas" }
+ai-ecosystem-relatorio = { path = "../crates/relatorio" }
+ai-ecosystem-scripts = { path = "../crates/scripts" }
+ai-ecosystem-vault = { path = "../crates/vault" }
+ai-ecosystem-documentos = { path = "../crates/documentos" }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-process = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+chrono.workspace = true
+hex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Security", "Win32_System_JobObjects", "Win32_UI_Shell", "Wdk_System_SystemServices", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[dev-dependencies]
+tempfile = "3"

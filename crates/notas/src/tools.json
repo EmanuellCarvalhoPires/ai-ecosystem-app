@@ -1,0 +1,89 @@
+[
+  {
+    "id": "propor_edicao_nota",
+    "modulo": "ai-ecosystem-notas",
+    "titulo": "Propor edição de nota",
+    "resumo": "Propõe uma edição de nota (inteira, por trechos ou no frontmatter) para o usuário aceitar ou recusar no editor do app",
+    "descricao": "Registra uma proposta de edição de uma nota Markdown existente do cofre. A tool NÃO altera a nota: o editor do app mostra a diferença (linhas removidas e adicionadas) e a nota só muda se o usuário aceitar. Em `caminho`, o caminho da nota relativo ao cofre (ex.: Projetos/X/Plano.md). Envie a mudança de UM destes jeitos: (1) `texto` com o texto COMPLETO novo da nota, com o frontmatter; ou (2) edição parcial, que economiza tokens em notas longas: `edits` (lista de {target, replacement}; cada `target` é um trecho exato que precisa aparecer UMA única vez na nota), `line_start`/`line_end`/`line_text` (troca as linhas line_start..line_end, contadas a partir de 1, por line_text; \"\" apaga) e/ou `frontmatter` ({set: {prop: valor}, remove: [prop], rename: {atual: novo}}), que mexe só nas linhas da propriedade e preserva comentários YAML. Na edição parcial a ordem é: intervalo de linhas, edits e frontmatter; se algum trecho não existir ou não for único, nada é proposto e o erro diz qual. Uma edição parcial se soma à proposta pendente da mesma nota (as linhas contam sobre o texto dela); um `texto` completo a substitui. Use `motivo` para dizer em uma frase por que propõe. A resposta não informa se o usuário aceitou ou recusou, então não consulte de novo: continue o trabalho. Há no máximo 50 propostas pendentes e o texto resultante pode ter até 1.000.000 bytes.",
+    "categoria": "notas",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "caminho": {
+          "type": "string",
+          "description": "Caminho da nota relativo ao cofre, com / (ex.: Projetos/X/Plano.md). A nota precisa existir."
+        },
+        "texto": {
+          "type": "string",
+          "description": "Texto completo novo da nota, com o frontmatter. Não combine com a edição parcial."
+        },
+        "edits": {
+          "type": "array",
+          "description": "Edição parcial: trocas de trechos exatos e únicos da nota.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string",
+                "description": "Trecho exato atual (único na nota)."
+              },
+              "replacement": {
+                "type": "string",
+                "description": "Texto novo no lugar do trecho (\"\" apaga)."
+              }
+            },
+            "required": [
+              "target",
+              "replacement"
+            ]
+          }
+        },
+        "line_start": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Edição parcial: primeira linha a trocar (a partir de 1)."
+        },
+        "line_end": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Edição parcial: última linha a trocar, inclusive (padrão: line_start)."
+        },
+        "line_text": {
+          "type": "string",
+          "description": "Edição parcial: texto que substitui as linhas line_start..line_end (\"\" apaga as linhas)."
+        },
+        "frontmatter": {
+          "type": "object",
+          "description": "Edição parcial das propriedades YAML, sem enviar o corpo.",
+          "properties": {
+            "set": {
+              "type": "object",
+              "description": "Propriedades a criar ou mudar: {nome: valor}."
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Nomes das propriedades a remover."
+            },
+            "rename": {
+              "type": "object",
+              "description": "Renomeações: {nome_atual: nome_novo}."
+            }
+          }
+        },
+        "motivo": {
+          "type": "string",
+          "description": "Uma frase dizendo por que a edição é proposta (opcional)."
+        }
+      },
+      "required": [
+        "caminho"
+      ]
+    }
+  }
+]

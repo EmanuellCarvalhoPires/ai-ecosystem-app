@@ -1,0 +1,21 @@
+[package]
+name = "ai-ecosystem-relatorio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ai_ecosystem_relatorio"
+
+[dependencies]
+ai-ecosystem-core = { path = "../core" }
+ai-ecosystem-logs = { path = "../logs" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"

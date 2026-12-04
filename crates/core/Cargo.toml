@@ -1,0 +1,40 @@
+[package]
+name = "ai-ecosystem-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ai_ecosystem_core"
+
+[[bin]]
+name = "modulo-eco"
+path = "src/bin/modulo-eco.rs"
+
+[dependencies]
+ai-ecosystem-modulo-sdk = { path = "../modulo-sdk" }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml = "0.9"
+toml_edit = "0.25"
+thiserror.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+dirs = "6"
+argon2 = { version = "0.5", features = ["std"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+axum = "0.8"
+uuid.workspace = true
+sha2.workspace = true
+hex.workspace = true
+chacha20poly1305.workspace = true
+zeroize = { version = "1", features = ["derive"] }
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+reqwest.workspace = true
+tempfile = "3"
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+zip = { version = "2.4", default-features = false, features = ["deflate"] }

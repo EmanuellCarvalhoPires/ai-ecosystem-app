@@ -1,0 +1,22 @@
+[package]
+name = "ai-ecosystem-kanban"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ai_ecosystem_kanban"
+
+[dependencies]
+ai-ecosystem-core = { path = "../core" }
+ai-ecosystem-index = { path = "../index" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+regex = "1"
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,31 @@
+/target/
+/node_modules/
+/ui/dist/
+/src-tauri/gen/
+# Sidecar do hook, gerado por scripts/preparar-hook.mjs
+/src-tauri/binaries/
+*.tmp
+/ui/node_modules/
+
+# cache local
+/ui/.vitest/
+/ui/tsconfig.tsbuildinfo
+
+# Graphify (grafo gerado localmente)
+graphify-out/
+
+# Credenciais e segredos (nunca versionar)
+segredos.enc
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+.npmrc
+.ssh/
+.deploy-target

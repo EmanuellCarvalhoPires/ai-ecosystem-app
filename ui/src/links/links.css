@@ -1,0 +1,113 @@
+/* Links externos e mini card inline (AIE-41). Só variáveis do tema. */
+
+.aie-chip-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: min(100%, 420px);
+  margin: 0 1px;
+  padding: 0 var(--space-2);
+  vertical-align: bottom;
+  line-height: 1.6;
+  font-family: var(--font-sans);
+  font-size: 0.92em;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--duracao-micro-rapida) var(--curva-micro-entrada),
+    border-color var(--duracao-micro-rapida) var(--curva-micro-entrada);
+}
+
+.aie-chip-link:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+
+.aie-chip-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.aie-chip-link-icone {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.aie-chip-link-icone svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.aie-chip-link-titulo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.aie-chip-link-dominio {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+/* Sem título: o domínio é o texto principal. */
+.aie-chip-link.is-sem-titulo .aie-chip-link-dominio {
+  max-width: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.aie-chip-link.is-carregando .aie-chip-link-dominio {
+  opacity: 0.75;
+}
+
+.aie-chip-link-titulo,
+.aie-chip-link-dominio {
+  animation: aie-chip-link-entrar var(--duracao-micro-normal) var(--curva-micro-entrada);
+}
+
+@keyframes aie-chip-link-entrar {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aie-chip-link,
+  .aie-chip-link-titulo,
+  .aie-chip-link-dominio {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* Link Markdown com texto: sublinhado clicável no editor. */
+.cm-aie-link[data-href] {
+  cursor: pointer;
+}
+
+/* Link externo comum (texto) nos tickets. */
+.aie-link-externo {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.aie-link-externo:hover {
+  color: var(--accent-hover);
+}

@@ -1,0 +1,3214 @@
+/* Editor de notas (CodeMirror 6) e live preview.
+   Só variáveis do tema: nenhuma cor, raio ou espaço literal.
+   O tema base do CodeMirror é injetado no início do <head>; por isso as regras
+   aqui usam o prefixo .cm-editor para empatar a especificidade e vencer pela
+   ordem. Onde o tema base é mais específico, a classe é repetida. */
+
+/* ---------- Estrutura ---------- */
+
+.cm-editor {
+  height: 100%;
+  background: transparent;
+  color: var(--text);
+
+  &.cm-focused {
+    outline: none;
+  }
+}
+
+.cm-editor .cm-scroller {
+  font-family: var(--font-note);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.cm-editor.cm-editor .cm-content {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) 40vh;
+  caret-color: var(--accent);
+}
+
+.cm-editor .cm-line {
+  padding: 0;
+}
+
+.cm-editor.cm-editor .cm-selectionBackground,
+.cm-editor.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: var(--accent-soft);
+}
+
+.cm-editor.cm-editor .cm-cursor {
+  border-left-color: var(--accent);
+}
+
+/* ---------- Títulos ---------- */
+
+.cm-editor .cm-aie-h1,
+.cm-editor .cm-aie-h2,
+.cm-editor .cm-aie-h3,
+.cm-editor .cm-aie-h4,
+.cm-editor .cm-aie-h5,
+.cm-editor .cm-aie-h6 {
+  padding-top: var(--space-2);
+  line-height: 1.35;
+}
+
+.cm-editor .cm-aie-h1 {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.cm-editor .cm-aie-h2 {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.cm-editor .cm-aie-h3 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.cm-editor .cm-aie-h4 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cm-editor .cm-aie-h5 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cm-editor .cm-aie-h6 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-setext-sublinhado {
+  color: var(--text-muted);
+}
+
+/* ---------- Ênfases ---------- */
+
+.cm-editor .cm-aie-negrito {
+  font-weight: 700;
+}
+
+.cm-editor .cm-aie-italico {
+  font-style: italic;
+}
+
+.cm-editor .cm-aie-tachado {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-destaque {
+  background: color-mix(in srgb, var(--warning) 25%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.cm-editor .cm-aie-codigo-inline {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-1);
+}
+
+/* ---------- Links, wikilinks e embeds ---------- */
+
+.cm-editor .cm-aie-link,
+.cm-editor .cm-aie-wikilink,
+.cm-editor .cm-aie-embed {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.cm-editor .cm-aie-wikilink-pendente {
+  color: var(--text-muted);
+  border-bottom: 1px dotted var(--text-muted);
+}
+
+.cm-editor .cm-aie-link-bruto,
+.cm-editor .cm-aie-wikilink-bruto,
+.cm-editor .cm-aie-embed-bruto,
+.cm-editor .cm-aie-imagem,
+.cm-editor .cm-aie-url {
+  color: var(--accent);
+}
+
+.cm-editor .cm-aie-imagem-alt {
+  color: var(--accent);
+  font-style: italic;
+}
+
+.cm-editor .cm-aie-etiqueta {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-1);
+}
+
+.cm-editor .cm-aie-comentario {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* ---------- Citações e callouts ---------- */
+
+.cm-editor .cm-aie-citacao {
+  border-left: 3px solid var(--border);
+  padding-left: var(--space-3);
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-callout {
+  --aie-cor-callout: var(--accent);
+  background: var(--accent-soft);
+  border-left: 3px solid var(--aie-cor-callout);
+  padding-left: var(--space-3);
+  color: var(--text);
+}
+
+.cm-editor .cm-aie-callout-warning,
+.cm-editor .cm-aie-callout-caution,
+.cm-editor .cm-aie-callout-attention {
+  --aie-cor-callout: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+
+.cm-editor .cm-aie-callout-danger,
+.cm-editor .cm-aie-callout-error,
+.cm-editor .cm-aie-callout-bug,
+.cm-editor .cm-aie-callout-failure,
+.cm-editor .cm-aie-callout-fail,
+.cm-editor .cm-aie-callout-missing {
+  --aie-cor-callout: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.cm-editor .cm-aie-callout-success,
+.cm-editor .cm-aie-callout-check,
+.cm-editor .cm-aie-callout-done {
+  --aie-cor-callout: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.cm-editor .cm-aie-callout-info,
+.cm-editor .cm-aie-callout-note,
+.cm-editor .cm-aie-callout-tip,
+.cm-editor .cm-aie-callout-hint,
+.cm-editor .cm-aie-callout-important,
+.cm-editor .cm-aie-callout-abstract,
+.cm-editor .cm-aie-callout-summary,
+.cm-editor .cm-aie-callout-tldr,
+.cm-editor .cm-aie-callout-todo,
+.cm-editor .cm-aie-callout-question,
+.cm-editor .cm-aie-callout-help,
+.cm-editor .cm-aie-callout-faq,
+.cm-editor .cm-aie-callout-example,
+.cm-editor .cm-aie-callout-quote,
+.cm-editor .cm-aie-callout-cite {
+  --aie-cor-callout: var(--info);
+  background: color-mix(in srgb, var(--info) 12%, transparent);
+}
+
+.cm-editor .cm-aie-callout-titulo {
+  font-weight: 600;
+  color: var(--aie-cor-callout, var(--accent));
+}
+
+.cm-editor .cm-aie-callout-cabecalho {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  vertical-align: middle;
+  margin-right: var(--space-2);
+}
+
+.cm-editor .cm-aie-callout-icone {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--aie-cor-callout, var(--accent));
+}
+
+.cm-editor .cm-aie-callout-rotulo {
+  font-weight: 600;
+  color: var(--aie-cor-callout, var(--accent));
+}
+
+.cm-editor .cm-aie-callout-dobrar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-4);
+  height: var(--space-4);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--aie-cor-callout, var(--accent));
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-callout-dobrar:hover {
+  background: var(--hover);
+}
+
+.cm-editor .cm-aie-callout-dobrar svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* Linha de corpo de callout recolhido (`[-]`): altura zero sem display:none. */
+.cm-editor .cm-aie-callout-corpo-fechado {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 0;
+  font-size: 0;
+}
+
+/* ---------- Imagens, mídia, anexos e notas embutidas ---------- */
+
+.cm-editor .cm-aie-embed-bloco {
+  display: block;
+  margin: 0;
+  padding: var(--space-2) 0;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.cm-editor .cm-aie-embed-bloco:empty {
+  display: none;
+  padding: 0;
+}
+
+.cm-editor .cm-aie-imagem-figura {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.cm-editor .cm-aie-imagem-botao {
+  display: inline-block;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: zoom-in;
+  line-height: 0;
+}
+
+.cm-editor .cm-aie-imagem-botao:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.cm-editor .cm-aie-imagem-render {
+  display: block;
+  max-width: 100%;
+  max-height: 520px;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  transition: border-color 120ms ease;
+}
+
+.cm-editor .cm-aie-imagem-botao:hover .cm-aie-imagem-render {
+  border-color: var(--accent);
+}
+
+.cm-editor .cm-aie-imagem-legenda {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-imagem-ausente {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: var(--sidebar);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.cm-editor .cm-aie-imagem-ausente svg {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+/* Cartão base compartilhado por PDF, áudio, vídeo, anexos e notas embutidas. */
+.cm-editor .cm-aie-embed-cartao {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.cm-editor .cm-aie-embed-cartao-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--sidebar);
+  min-width: 0;
+}
+
+.cm-editor .cm-aie-embed-anexo .cm-aie-embed-cartao-cabecalho {
+  background: var(--surface);
+}
+
+.cm-editor .cm-aie-embed-anexo-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cm-editor .cm-aie-embed-anexo-icone svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.cm-editor .cm-aie-embed-anexo-icone-planilha {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+}
+
+.cm-editor .cm-aie-embed-anexo-icone-documento,
+.cm-editor .cm-aie-embed-anexo-icone-codigo {
+  background: color-mix(in srgb, var(--info) 15%, transparent);
+  color: var(--info);
+}
+
+.cm-editor .cm-aie-embed-anexo-icone-apresentacao,
+.cm-editor .cm-aie-embed-anexo-icone-arquivoCompactado {
+  background: color-mix(in srgb, var(--warning) 15%, transparent);
+  color: var(--warning);
+}
+
+.cm-editor .cm-aie-embed-anexo-icone-pdf {
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  color: var(--danger);
+}
+
+.cm-editor .cm-aie-embed-anexo-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.cm-editor .cm-aie-embed-anexo-nome {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-editor .cm-aie-embed-anexo-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-editor .cm-aie-embed-anexo-aviso {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-embed-acoes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.cm-editor .cm-aie-embed-acao,
+.cm-editor .cm-aie-embed-acao-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-embed-acao {
+  padding: 0 var(--space-2);
+}
+
+.cm-editor .cm-aie-embed-acao-icone {
+  width: var(--space-6);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-embed-acao:hover,
+.cm-editor .cm-aie-embed-acao-icone:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.cm-editor .cm-aie-embed-acao svg,
+.cm-editor .cm-aie-embed-acao-icone svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* PDF inline */
+.cm-editor .cm-aie-embed-pdf-quadro {
+  width: 100%;
+  height: 460px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.cm-editor .cm-aie-embed-pdf-quadro[hidden] {
+  display: none;
+}
+
+/* Áudio e vídeo nativos */
+.cm-editor .cm-aie-embed-midia-corpo {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.cm-editor .cm-aie-audio-player {
+  display: block;
+  width: 100%;
+}
+
+.cm-editor .cm-aie-video-player {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  border-radius: var(--radius-sm);
+  background: var(--sidebar);
+}
+
+/* Nota .md embutida: formatada e expansível */
+.cm-editor .cm-aie-embed-nota-host {
+  display: block;
+}
+
+.cm-editor .cm-aie-embed-nota-cartao {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+}
+
+.cm-editor .cm-aie-embed-nota-topo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+
+.cm-editor .cm-aie-embed-nota-titulo-botao {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-embed-nota-titulo-botao:hover .cm-aie-embed-nota-titulo {
+  text-decoration: underline;
+}
+
+.cm-editor .cm-aie-embed-nota-titulo-botao svg {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.cm-editor .cm-aie-embed-nota-titulo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-editor .cm-aie-embed-nota-secao {
+  flex: none;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.cm-editor .cm-aie-embed-nota-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-embed-nota-cabecalho svg {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.cm-editor .cm-aie-embed-nota-trecho {
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.cm-editor .cm-aie-embed-nota-corpo {
+  position: relative;
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-note);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.cm-editor .cm-aie-embed-nota-corpo-resumo .cm-aie-embed-nota-markdown {
+  max-height: 260px;
+  overflow: hidden;
+}
+
+.cm-editor .cm-aie-embed-nota-vazia {
+  margin: 0;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown > :first-child {
+  margin-top: 0;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown h1,
+.cm-editor .cm-aie-embed-nota-markdown h2,
+.cm-editor .cm-aie-embed-nota-markdown h3,
+.cm-editor .cm-aie-embed-nota-markdown h4 {
+  margin: var(--space-3) 0 var(--space-1);
+  line-height: 1.35;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown h1 {
+  font-size: 18px;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown h2 {
+  font-size: 16px;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown h3,
+.cm-editor .cm-aie-embed-nota-markdown h4 {
+  font-size: 14.5px;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown p,
+.cm-editor .cm-aie-embed-nota-markdown ul,
+.cm-editor .cm-aie-embed-nota-markdown ol,
+.cm-editor .cm-aie-embed-nota-markdown blockquote,
+.cm-editor .cm-aie-embed-nota-markdown pre {
+  margin: 0 0 var(--space-2);
+}
+
+.cm-editor .cm-aie-embed-nota-markdown ul,
+.cm-editor .cm-aie-embed-nota-markdown ol {
+  padding-left: var(--space-6);
+}
+
+.cm-editor .cm-aie-embed-nota-markdown blockquote {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-embed-nota-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-1);
+}
+
+.cm-editor .cm-aie-embed-nota-markdown pre {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--sidebar);
+  overflow-x: auto;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.cm-editor .cm-aie-embed-nota-tabela-wrap {
+  overflow-x: auto;
+  margin-bottom: var(--space-2);
+}
+
+.cm-editor .cm-aie-embed-nota-markdown table {
+  border-collapse: collapse;
+  width: auto;
+  font-size: 13px;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown th,
+.cm-editor .cm-aie-embed-nota-markdown td {
+  border: 1px solid var(--border);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+}
+
+.cm-editor .cm-aie-embed-nota-markdown th {
+  background: var(--sidebar);
+  font-weight: 600;
+}
+
+.cm-editor .cm-aie-embed-nota-link,
+.cm-editor .cm-aie-embed-nota-markdown a {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-embed-nota-link:hover,
+.cm-editor .cm-aie-embed-nota-markdown a:hover {
+  text-decoration: underline;
+}
+
+.cm-editor .cm-aie-embed-nota-rodape {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: var(--space-2);
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.cm-editor .cm-aie-embed-nota-expandir {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--sidebar);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-embed-nota-expandir:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+/* Destaque ao arrastar arquivos para soltar no editor */
+.cm-editor.editor-nota-soltando {
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent-soft) 25%, transparent);
+}
+
+/* Lightbox de imagem embutida */
+.editor-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialogo);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.editor-lightbox-barra {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-end;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.editor-lightbox-zoom {
+  min-width: 56px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.editor-lightbox-botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.editor-lightbox-botao:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.editor-lightbox-botao:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.editor-lightbox-botao svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.editor-lightbox-palco {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.editor-lightbox-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+}
+
+.editor-lightbox-img-zoom {
+  max-width: none;
+  max-height: none;
+}
+
+.editor-lightbox-legenda {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ---------- Listas e tarefas ---------- */
+
+.cm-editor .cm-aie-lista {
+  padding-left: calc(var(--aie-nivel, 1) * 1.5em);
+  text-indent: -1.1em;
+}
+
+.cm-editor .cm-aie-marca-lista {
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-bolinha {
+  display: inline-block;
+  width: 1.1em;
+  color: var(--text-muted);
+  text-indent: 0;
+}
+
+.cm-editor .cm-aie-caixa {
+  cursor: pointer;
+  accent-color: var(--accent);
+  margin: 0 var(--space-1) 0 0;
+  vertical-align: middle;
+  text-indent: 0;
+}
+
+.cm-editor .cm-aie-tarefa-feita {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+/* ---------- Régua ---------- */
+
+.cm-editor .cm-aie-linha-regua {
+  padding: var(--space-1) 0;
+}
+
+.cm-editor .cm-aie-regua {
+  display: inline-block;
+  width: 100%;
+  height: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+  margin: 0;
+  cursor: text;
+}
+
+.cm-editor .cm-aie-regua-bruta {
+  color: var(--text-muted);
+}
+
+/* ---------- Blocos de código ---------- */
+
+.cm-editor .cm-aie-codigo {
+  position: relative; /* âncora do botão de copiar */
+  font-family: var(--font-mono);
+  font-size: 14px;
+  background: var(--sidebar);
+  padding-left: var(--space-3);
+  padding-right: var(--space-3);
+}
+
+/* Cantos: nas cercas quando visíveis, nas linhas de código quando as cercas colapsam. */
+.cm-editor .cm-aie-codigo-inicio,
+.cm-editor .cm-aie-codigo-topo {
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+}
+
+.cm-editor .cm-aie-codigo-fim,
+.cm-editor .cm-aie-codigo-base {
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+}
+
+.cm-editor .cm-aie-codigo-cerca {
+  color: var(--text-muted);
+}
+
+/*
+ * Linha de cerca colapsada fora do cursor. O texto continua no documento: a linha
+ * só perde a altura (NUNCA display:none, que quebra a medição do CodeMirror).
+ */
+.cm-editor .cm-aie-codigo-cerca-linha {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 0;
+  font-size: 0;
+}
+
+/*
+ * Botão de copiar: widget absoluto no canto superior direito da primeira linha
+ * visível do bloco (não aumenta a altura da linha). O rótulo da linguagem fica
+ * sempre visível; o botão de copiar aparece com mais contraste ao passar o mouse
+ * ou ao receber foco.
+ */
+.cm-editor .cm-aie-copiar-codigo {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  line-height: 1;
+  z-index: 1;
+}
+
+.cm-editor .cm-aie-copiar-botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 120ms;
+}
+
+.cm-editor .cm-line.cm-aie-codigo:hover .cm-aie-copiar-botao,
+.cm-editor .cm-aie-copiar-codigo:focus-within .cm-aie-copiar-botao,
+.cm-editor .cm-aie-copiar-botao:hover {
+  opacity: 1;
+}
+
+.cm-editor .cm-aie-copiar-botao:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.cm-editor .cm-aie-copiar-linguagem {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ---------- Tabelas ---------- */
+
+.cm-editor .cm-aie-tabela {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.cm-editor .cm-aie-tabela-delimitador {
+  color: var(--text-muted);
+}
+
+/* Barras "|" das linhas da tabela bruta. */
+.cm-editor .cm-aie-tabela-barra {
+  color: var(--text-muted);
+}
+
+/* Tabela renderizada (widget de bloco do campo de tabelas). */
+.cm-editor .cm-aie-tabela-widget {
+  /* O recuo à esquerda e em cima abre espaço para o canto de seleção, sem
+     deslocar a tabela em relação ao texto. Padding vertical evita colapso de
+     margem fora do bloco medido pelo CodeMirror. */
+  position: relative;
+  margin: 0 0 0 calc(var(--space-6) * -1);
+  padding: var(--space-6) 0 var(--space-2) var(--space-6);
+  overflow-x: auto;
+  cursor: text;
+}
+
+/* Canto superior esquerdo: seleciona a tabela inteira. */
+.cm-editor .cm-aie-tabela-canto {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.cm-editor .cm-aie-tabela-canto svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.cm-editor .cm-aie-tabela-widget:hover .cm-aie-tabela-canto,
+.cm-editor .cm-aie-tabela-widget:focus-within .cm-aie-tabela-canto {
+  opacity: 1;
+}
+
+.cm-editor .cm-aie-tabela-canto:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Grade: tabela, botão de coluna (à direita) e botão de linha (embaixo). */
+.cm-editor .cm-aie-tabela-conj {
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.cm-editor .cm-aie-tabela-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.cm-editor .cm-aie-tabela-widget:hover .cm-aie-tabela-add,
+.cm-editor .cm-aie-tabela-widget:focus-within .cm-aie-tabela-add {
+  opacity: 1;
+}
+
+.cm-editor .cm-aie-tabela-add:hover {
+  background: var(--hover);
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.cm-editor .cm-aie-tabela-add-coluna {
+  width: 24px;
+}
+
+.cm-editor .cm-aie-tabela-add-linha {
+  grid-column: 1;
+  height: 24px;
+}
+
+.cm-editor .cm-aie-tabela-render {
+  /* "separate" é o que permite arredondar os cantos; as linhas entre as
+     células vêm das bordas direita e inferior de cada célula. */
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  width: auto;
+  max-width: 100%;
+  font-size: 15px;
+  font-family: var(--font-note);
+  white-space: normal;
+  /* O editor com quebra de linha (cm-lineWrapping) herda overflow-wrap:anywhere
+     e word-break:break-word; sem devolver o normal, as colunas encolhem e o
+     texto quebra letra a letra. */
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.cm-editor .cm-aie-tabela-render th,
+.cm-editor .cm-aie-tabela-render td {
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: var(--space-2) var(--space-3);
+  /* Padrão; o alinhamento da coluna chega por style inline (left/center/right). */
+  text-align: left;
+  vertical-align: top;
+  /* Piso para as colunas curtas não espremerem como no editor padrão. */
+  min-width: 8em;
+  /* Em célula de tabela, height vale como altura mínima: célula vazia não encolhe. */
+  height: 2.6em;
+}
+
+.cm-editor .cm-aie-tabela-render tr > :last-child {
+  border-right: 0;
+}
+
+.cm-editor .cm-aie-tabela-render tbody tr:last-child > td {
+  border-bottom: 0;
+}
+
+.cm-editor .cm-aie-tabela-render th {
+  background: var(--sidebar);
+  font-weight: 600;
+}
+
+.cm-editor .cm-aie-tabela-widget:hover .cm-aie-tabela-render th {
+  background: var(--hover);
+}
+
+.cm-editor .cm-aie-tabela-widget:focus {
+  outline: none;
+}
+
+/* Célula em edição: mostra o Markdown cru só dessa célula. */
+.cm-editor .cm-aie-tabela-render .cm-aie-tabela-celula-edicao {
+  outline: none;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  white-space: pre-wrap;
+  cursor: text;
+}
+
+/* Retângulo de células selecionadas (arraste de uma célula a outra). */
+.cm-editor .cm-aie-tabela-render .cm-aie-tabela-sel {
+  background: var(--accent-soft);
+}
+
+/* Cada borda da faixa é uma sombra interna; os lados se somam (uma única linha
+   de células tem topo, base e as duas pontas ao mesmo tempo). */
+.cm-editor .cm-aie-tabela-render .cm-aie-tabela-sel {
+  --sel-topo: inset 0 0 0 0 transparent;
+  --sel-base: inset 0 0 0 0 transparent;
+  --sel-esq: inset 0 0 0 0 transparent;
+  --sel-dir: inset 0 0 0 0 transparent;
+  box-shadow: var(--sel-topo), var(--sel-base), var(--sel-esq), var(--sel-dir);
+}
+
+.cm-editor .cm-aie-tabela-render .cm-aie-tabela-sel-topo {
+  --sel-topo: inset 0 2px 0 0 var(--accent);
+}
+
+.cm-editor .cm-aie-tabela-render .cm-aie-tabela-sel-base {
+  --sel-base: inset 0 -2px 0 0 var(--accent);
+}
+
+.cm-editor .cm-aie-tabela-render .cm-aie-tabela-sel-esq {
+  --sel-esq: inset 2px 0 0 0 var(--accent);
+}
+
+.cm-editor .cm-aie-tabela-render .cm-aie-tabela-sel-dir {
+  --sel-dir: inset -2px 0 0 0 var(--accent);
+}
+
+.cm-editor .cm-aie-tabela-render td code,
+.cm-editor .cm-aie-tabela-render th code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-1);
+}
+
+.cm-editor .cm-aie-tabela-render a,
+.cm-editor .cm-aie-tabela-render .cm-aie-wikilink {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.cm-editor .cm-aie-tabela-render .cm-aie-wikilink {
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-tabela-render a:hover,
+.cm-editor .cm-aie-tabela-render .cm-aie-wikilink:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Frontmatter ---------- */
+
+.cm-editor .cm-aie-frontmatter-oculto {
+  height: 0;
+  overflow: hidden;
+}
+
+.cm-editor .cm-aie-frontmatter-fonte {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+/* ---------- Realce de sintaxe (modo fonte e trechos brutos) ---------- */
+
+.cm-editor .cm-aie-tok-marca,
+.cm-editor .cm-aie-tok-meta,
+.cm-editor .cm-aie-tok-comentario {
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-tok-titulo {
+  font-weight: 700;
+}
+
+.cm-editor .cm-aie-tok-negrito {
+  font-weight: 700;
+}
+
+.cm-editor .cm-aie-tok-italico {
+  font-style: italic;
+}
+
+.cm-editor .cm-aie-tok-link {
+  color: var(--accent);
+}
+
+.cm-editor .cm-aie-tok-codigo {
+  font-family: var(--font-mono);
+}
+
+.cm-editor .cm-aie-tok-citacao {
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-tok-etiqueta {
+  color: var(--accent);
+}
+
+/* Barra de edição e autocompletar. */
+.barra-edicao {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+}
+
+.barra-edicao-comandos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.barra-edicao-fixos {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--border);
+}
+
+.botao-edicao {
+  width: var(--space-6);
+  height: var(--space-6);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.botao-edicao:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.botao-edicao[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.botao-edicao:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.botao-edicao svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.barra-edicao-separador {
+  flex: none;
+  width: 1px;
+  height: var(--icon-md);
+  background: var(--border);
+  margin: 0 var(--space-1);
+}
+
+.barra-edicao-espaco {
+  flex: 1;
+}
+
+.cm-editor.cm-editor .cm-tooltip.cm-tooltip-autocomplete,
+.cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.cm-editor.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul,
+.cm-tooltip.cm-tooltip-autocomplete > ul {
+  font-family: var(--font-sans);
+  padding: var(--space-1);
+}
+
+.cm-editor.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li,
+.cm-tooltip-autocomplete ul li {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+
+.cm-editor.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected],
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected],
+.cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.cm-editor.cm-editor .cm-completionDetail,
+.cm-completionDetail {
+  color: var(--text-muted);
+  margin-left: var(--space-2);
+  font-style: normal;
+}
+
+/* ---- Painel de propriedades ---- */
+
+/* Painel no topo do texto da nota (dentro do CodeMirror, rola junto), sem caixa,
+   como as propriedades do Obsidian: linhas de ícone, nome e valor. */
+.propriedades-slot {
+  /* BFC impede que qualquer margem interna colapse para fora do slot medido pelo CodeMirror. */
+  display: flow-root;
+}
+
+.propriedades {
+  margin: 0;
+  padding: var(--space-2) 0 var(--space-4);
+  font-size: 13px;
+  line-height: 1.4;
+  /* O texto da nota usa fonte e cor próprias; o painel volta às da interface. */
+  font-family: var(--font-sans);
+  color: var(--text);
+  white-space: normal;
+  /* O editor com quebra de linha herda overflow-wrap:anywhere; sem devolver o
+     normal, as etiquetas e os campos quebram letra a letra. */
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.propriedades-caixa {
+  background: transparent;
+}
+
+.propriedades-cabecalho {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.propriedades-cabecalho {
+  position: relative;
+}
+
+.propriedades-cabecalho svg {
+  /* Na margem, à esquerda do título: não desloca o texto. */
+  position: absolute;
+  left: calc(-1 * var(--space-4) - var(--space-1));
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+  /* A seta aparece com o mouse sobre o painel, como no Obsidian. */
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.propriedades:hover .propriedades-cabecalho svg,
+.propriedades-cabecalho:focus-visible svg,
+.propriedades-cabecalho[aria-expanded="false"] svg {
+  opacity: 1;
+}
+
+.propriedades-linha {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(9ch, 10rem) 1fr;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 30px;
+  padding: 1px 0;
+  border-radius: var(--radius-sm);
+}
+
+.propriedades-nome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.propriedades-tipo {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+}
+
+.propriedades-tipo:hover,
+.propriedades-tipo:focus-within {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.propriedades-tipo svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.propriedades-tipo-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.propriedades-tipo-select:disabled {
+  cursor: default;
+}
+
+.propriedades-chave,
+.propriedades-campo {
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+
+.propriedades-chave {
+  flex: 1 1 auto;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+}
+
+.propriedades-campo {
+  width: 100%;
+  color: var(--text);
+}
+
+.propriedades-chave:hover:not(:disabled),
+.propriedades-campo:hover:not(:disabled) {
+  border-color: var(--border);
+}
+
+.propriedades-chave:focus,
+.propriedades-campo:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.propriedades-valor {
+  min-width: 0;
+  padding-right: var(--space-8);
+}
+
+.propriedades-valor input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+.propriedades-complexo {
+  font-size: 12px;
+}
+
+.propriedades-remover {
+  position: absolute;
+  right: var(--space-2);
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.propriedades-linha:hover .propriedades-remover,
+.propriedades-linha:focus-within .propriedades-remover,
+.propriedades-remover:focus-visible {
+  opacity: 1;
+}
+
+.propriedades-remover:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.propriedades-remover svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.propriedades-lista {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.propriedades-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 3px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.propriedades-chip-remover {
+  display: inline-flex;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.propriedades-chip:hover .propriedades-chip-remover,
+.propriedades-chip-remover:focus-visible {
+  opacity: 0.7;
+}
+
+.propriedades-chip-remover:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.propriedades-chip-remover svg {
+  width: 12px;
+  height: 12px;
+}
+
+.propriedades-novo-item {
+  flex: 1 1 8ch;
+  min-width: 8ch;
+  width: auto;
+  padding: 2px var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.propriedades-novo-item::placeholder {
+  color: var(--text-muted);
+}
+
+.propriedades-novo-item:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.propriedades-aviso {
+  margin: 0;
+  padding: var(--space-2) 0;
+  color: var(--danger);
+}
+
+.propriedades-vazio {
+  margin: 0;
+  padding: var(--space-1) 0;
+}
+
+.propriedades-rodape {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.propriedades-formulario .propriedades-campo {
+  border-color: var(--border);
+}
+
+.propriedades-formulario select.propriedades-campo {
+  width: auto;
+}
+
+.propriedades-adicionar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.propriedades-adicionar:hover {
+  color: var(--text);
+}
+
+.propriedades-adicionar svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.propriedades-botao {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.propriedades-botao:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.propriedades-botao:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- Proposta em diff (AIE-49) ----
+   Cada trecho proposto é um bloco de diff dentro do texto da nota: cabeçalho com
+   Recusar e Aceitar, linhas removidas em vermelho e linhas novas em verde. O
+   resumo e a navegação ficam no painel fixo da lateral direita (.painel-proposta).
+   Classes do modo unificado do @codemirror/merge: cm-changedLine (linhas novas),
+   cm-changedText (trecho alterado), cm-deletedChunk (bloco com o texto removido),
+   cm-deletedLine e cm-deletedText (linhas e trechos removidos), cm-chunkButtons
+   (botões do trecho). Classes do app (propostaBlocos.ts): cm-aie-bloco nas linhas
+   novas, cm-aie-bloco-fim na última, cm-aie-bloco-ativo, cm-aie-bloco-pulso e
+   cm-aie-resolvendo-aceitar/recusar; o widget do merge recebe data-n, data-total,
+   data-ativo, data-puro, data-pulso e data-resolvendo.
+   O tema base do merge é bem específico; por isso o prefixo .cm-editor é repetido.
+   Os cartões usam recuo horizontal (margem negativa) e pseudoelementos, nunca margem
+   vertical em linha ou widget: o CodeMirror mede as alturas sem as margens. */
+
+.editor-nota {
+  --proposta-recuo: var(--space-3);
+  --proposta-borda: color-mix(in srgb, var(--accent) 45%, var(--border));
+  --proposta-borda-ativa: var(--accent);
+  --proposta-fundo-novo: color-mix(in srgb, var(--success) 13%, transparent);
+  --proposta-fundo-velho: color-mix(in srgb, var(--danger) 11%, transparent);
+  --proposta-cor-velha: color-mix(in srgb, var(--danger) 72%, var(--text));
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-changedLine {
+  background: transparent;
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-changedText {
+  background: color-mix(in srgb, var(--success) 28%, transparent);
+  border-radius: 3px;
+}
+
+/* Linhas novas: o cartão é um pseudoelemento atrás do texto. */
+
+.cm-editor .cm-line.cm-aie-bloco {
+  position: relative;
+  isolation: isolate;
+}
+
+.cm-editor .cm-line.cm-aie-bloco::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-1 * var(--proposta-recuo));
+  background: var(--proposta-fundo-novo);
+  border-inline: 1px solid var(--proposta-borda);
+  pointer-events: none;
+  transition:
+    border-color var(--dur-media) var(--curva),
+    background-color var(--dur-media) var(--curva);
+}
+
+.cm-editor .cm-line.cm-aie-bloco::after {
+  content: "+";
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--proposta-recuo));
+  width: var(--proposta-recuo);
+  text-align: center;
+  color: var(--success);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 27px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.cm-editor .cm-line.cm-aie-bloco-fim {
+  padding-bottom: var(--space-1);
+  border-bottom: var(--proposta-recuo) solid transparent;
+}
+
+.cm-editor .cm-line.cm-aie-bloco-fim::before {
+  border-bottom: 1px solid var(--proposta-borda);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.cm-editor .cm-line.cm-aie-bloco-ativo::before {
+  border-color: var(--proposta-borda-ativa);
+}
+
+/* Bloco com o texto removido (widget do merge): cabeçalho + linhas vermelhas. */
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk {
+  position: relative;
+  padding: var(--proposta-recuo) 0 0;
+  background: transparent;
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-puro] {
+  padding-bottom: var(--proposta-recuo);
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline: calc(-1 * var(--proposta-recuo));
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--proposta-recuo);
+  background: var(--accent-soft);
+  border: 1px solid var(--proposta-borda);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  user-select: none;
+  transition: border-color var(--dur-media) var(--curva);
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons::before {
+  content: "Edição proposta";
+  margin-right: auto;
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons[data-n]::before {
+  content: "Trecho " attr(data-n) " de " attr(data-total);
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-ativo] .cm-chunkButtons,
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-ativo] .cm-deletedLine,
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk:hover .cm-chunkButtons {
+  border-color: var(--proposta-borda-ativa);
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-deletedLine {
+  position: relative;
+  margin-inline: calc(-1 * var(--proposta-recuo));
+  padding-inline: var(--proposta-recuo);
+  background: var(--proposta-fundo-velho);
+  border-inline: 1px solid var(--proposta-borda);
+  color: var(--proposta-cor-velha);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.7;
+  transition:
+    border-color var(--dur-media) var(--curva),
+    background-color var(--dur-media) var(--curva);
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-deletedLine::before {
+  content: "\2212";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--proposta-recuo);
+  text-align: center;
+  color: var(--danger);
+  font-weight: 600;
+  user-select: none;
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-puro] .cm-deletedLine:last-child {
+  border-bottom: 1px solid var(--proposta-borda);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-deletedText {
+  background: color-mix(in srgb, var(--danger) 26%, transparent);
+  border-radius: 3px;
+}
+
+/* Botões Recusar e Aceitar do bloco. */
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-botao {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 26px;
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background-color var(--dur-rapida) var(--curva),
+    border-color var(--dur-rapida) var(--curva),
+    transform var(--dur-rapida) var(--curva);
+}
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-recusar {
+  order: 1;
+}
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-aceitar {
+  order: 2;
+}
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-icone {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-botao:hover {
+  border-color: var(--accent);
+}
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-recusar:hover {
+  border-color: var(--danger);
+  background: var(--proposta-fundo-velho);
+  color: var(--proposta-cor-velha);
+}
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-botao:active {
+  transform: scale(0.96);
+}
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .botao-primario.cm-aie-merge-botao {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .botao-primario.cm-aie-merge-botao:hover {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+/* Transições: abertura do diff, navegação pelo painel e decisão do trecho. */
+
+@keyframes proposta-entrar {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes proposta-pulso-fundo {
+  from {
+    background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+}
+
+@keyframes proposta-sumir {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes proposta-sumir-fundo {
+  to {
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--text);
+  }
+}
+
+@keyframes proposta-aceitar-widget {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.editor-nota-palco[data-entrando] .cm-line.cm-aie-bloco::before,
+.editor-nota-palco[data-entrando] .cm-deletedChunk {
+  animation: proposta-entrar var(--duracao-micro-normal) var(--curva-micro-entrada) both;
+}
+
+.cm-editor .cm-line.cm-aie-bloco-pulso::before,
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-pulso] .cm-deletedLine,
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-pulso] .cm-chunkButtons {
+  animation: proposta-pulso-fundo 900ms var(--curva) both;
+}
+
+/* Aceitar: o texto removido sai e o destaque do trecho se desfaz. */
+.cm-editor .cm-line.cm-aie-resolvendo-aceitar::before,
+.cm-editor .cm-line.cm-aie-resolvendo-aceitar::after {
+  animation: proposta-sumir var(--dur-media) var(--curva) forwards;
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-resolvendo="aceitar"] {
+  animation: proposta-aceitar-widget var(--dur-media) var(--curva) forwards;
+}
+
+/* Recusar: o texto novo some e o texto original volta ao normal. */
+.cm-editor .cm-line.cm-aie-resolvendo-recusar {
+  animation: proposta-sumir var(--dur-media) var(--curva) forwards;
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-resolvendo="recusar"] .cm-deletedLine {
+  animation: proposta-sumir-fundo var(--dur-media) var(--curva) forwards;
+}
+
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-resolvendo="recusar"] .cm-deletedLine::before,
+.cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-resolvendo="recusar"] .cm-chunkButtons {
+  animation: proposta-sumir var(--dur-media) var(--curva) forwards;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .editor-nota-palco[data-proposta] .cm-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-nota-palco[data-entrando] .cm-line.cm-aie-bloco::before,
+  .editor-nota-palco[data-entrando] .cm-deletedChunk,
+  .cm-editor .cm-line.cm-aie-bloco-pulso::before,
+  .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-pulso] .cm-deletedLine,
+  .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-pulso] .cm-chunkButtons,
+  .painel-proposta *,
+  .painel-proposta {
+    animation: none;
+    transition: none;
+  }
+
+  .cm-editor .cm-line.cm-aie-bloco::before,
+  .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-deletedLine,
+  .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons,
+  .cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-botao {
+    transition: none;
+  }
+}
+
+/* ---- Painel fixo da edição proposta (lateral direita da nota) ---- */
+
+.painel-proposta {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: var(--panel-right-width);
+  min-height: 0;
+  padding: var(--space-3);
+  overflow-y: auto;
+  background: var(--sidebar);
+  border-left: 1px solid var(--border);
+  animation: proposta-painel-entrar var(--duracao-micro-normal) var(--curva-micro-entrada) both;
+}
+
+@keyframes proposta-painel-entrar {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+.painel-proposta-recolhido {
+  align-items: center;
+  width: var(--ribbon-width);
+  padding-inline: 0;
+}
+
+.painel-proposta-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.painel-proposta-titulo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.painel-proposta-titulo h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.painel-proposta-selo {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.painel-proposta-selo svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  stroke-width: var(--icon-stroke);
+}
+
+.painel-proposta-contagem {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.painel-proposta-motivo {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.painel-proposta-totais {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.painel-proposta-mais {
+  color: var(--success);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.painel-proposta-menos {
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.painel-proposta-aviso {
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.painel-proposta-acoes {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.painel-proposta-acoes .botao {
+  flex: 1;
+  gap: var(--space-1);
+  height: 32px;
+  padding: 0 var(--space-2);
+  font-size: 13px;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-rapida) var(--curva),
+    border-color var(--dur-rapida) var(--curva),
+    transform var(--dur-rapida) var(--curva);
+}
+
+.painel-proposta-acoes .botao:active {
+  transform: scale(0.97);
+}
+
+.painel-proposta-acoes .botao svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  stroke-width: var(--icon-stroke);
+}
+
+.painel-proposta-trechos {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.painel-proposta-navegar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.painel-proposta-subtitulo {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.painel-proposta-posicao {
+  margin-right: var(--space-1);
+}
+
+.painel-proposta-icone-botao {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-rapida) var(--curva),
+    color var(--dur-rapida) var(--curva),
+    transform var(--dur-rapida) var(--curva);
+}
+
+.painel-proposta-icone-botao svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  stroke-width: var(--icon-stroke);
+}
+
+.painel-proposta-icone-botao:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.painel-proposta-icone-botao:active {
+  transform: scale(0.92);
+}
+
+.painel-proposta-icone-aceitar:hover {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.painel-proposta-icone-recusar:hover {
+  background: var(--proposta-fundo-velho);
+  color: var(--danger);
+}
+
+.painel-proposta-lista {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.painel-proposta-linha {
+  position: relative;
+}
+
+.painel-proposta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-rapida) var(--curva),
+    border-color var(--dur-rapida) var(--curva);
+}
+
+.painel-proposta-item:hover {
+  background: var(--hover);
+}
+
+.painel-proposta-linha[data-ativo] .painel-proposta-item {
+  background: var(--accent-soft);
+  border-color: var(--proposta-borda);
+}
+
+.painel-proposta-item-topo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+}
+
+.painel-proposta-numero {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  transition:
+    background-color var(--dur-rapida) var(--curva),
+    color var(--dur-rapida) var(--curva);
+}
+
+.painel-proposta-linha[data-ativo] .painel-proposta-numero {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.painel-proposta-tipo {
+  font-weight: 600;
+}
+
+.painel-proposta-previa {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.painel-proposta-linha[data-ativo] .painel-proposta-previa {
+  color: var(--text);
+}
+
+.painel-proposta-item-totais {
+  display: flex;
+  gap: var(--space-2);
+  font-size: 11.5px;
+}
+
+.painel-proposta-item-acoes {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-rapida) var(--curva);
+}
+
+.painel-proposta-linha:hover .painel-proposta-item-acoes,
+.painel-proposta-linha:focus-within .painel-proposta-item-acoes {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.painel-proposta-dica {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* ---- Componente EditorNota ----
+   Coluna: banners e propriedades no topo (rolagem própria, até 45% da altura),
+   barra de edição, o CodeMirror (rola sozinho na própria área) e o rodapé. */
+
+.editor-nota {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.editor-nota-topo {
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
+}
+
+.editor-nota-palco {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  container-type: inline-size;
+}
+
+/* Área do texto: o CodeMirror e a busca; o painel da proposta fica ao lado. */
+.editor-nota-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.editor-nota-palco > .editor-texto-corpo,
+.editor-nota-palco > .editor-texto-lado-a-lado {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-nota-cm {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+.editor-nota-cm .cm-editor {
+  flex: 1;
+  min-width: 0;
+}
+
+.banner-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--accent-soft);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.banner-editor svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  stroke-width: var(--icon-stroke);
+}
+
+.banner-editor-alerta {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.rodape-editor {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.rodape-editor-alerta {
+  color: var(--danger);
+}
+
+.editor-nota-erro {
+  padding: var(--space-6);
+  color: var(--danger);
+}
+
+.editor-nota-carregando {
+  padding: var(--space-6);
+}
+
+/* ---------- HTML inline do editing-toolbar (u, sup, sub, mark, font, center, p align) ---------- */
+
+/*
+ * As cores escolhidas pelo usuário (<font color>, <mark style="background">) chegam
+ * só pelo `style` inline, depois de validadas em htmlSeguro.ts; aqui só há variáveis
+ * do tema. Limitação de contraste: o texto do fundo colorido usa var(--text); com um
+ * fundo opaco de tom parecido com o do texto (ex.: fundo escuro no tema escuro) a
+ * leitura pode ficar ruim. Quem decide a cor é o usuário (paleta do plugin).
+ */
+.cm-editor .cm-aie-sublinhado {
+  text-decoration: underline;
+}
+
+.cm-editor .cm-aie-sup {
+  vertical-align: super;
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+.cm-editor .cm-aie-sub {
+  vertical-align: sub;
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+.cm-editor .cm-aie-marca-cor {
+  border-radius: var(--radius-sm);
+  padding: 0 2px;
+  color: var(--text);
+}
+
+/* Sem regras próprias: a cor vem do style inline validado. */
+.cm-editor .cm-aie-fonte-cor {
+}
+
+.cm-editor .cm-aie-alinhar-centro {
+  text-align: center;
+}
+
+.cm-editor .cm-aie-alinhar-esquerda {
+  text-align: left;
+}
+
+.cm-editor .cm-aie-alinhar-direita {
+  text-align: right;
+}
+
+.cm-editor .cm-aie-alinhar-justificar {
+  text-align: justify;
+}
+
+.cm-editor .cm-aie-html-marca {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+/* ---------- Menus e paleta de cores da barra de edição ---------- */
+
+/* Botão da barra com seta de menu (variação do .botao-edicao). */
+.botao-edicao.botao-menu {
+  width: auto;
+  padding: 0 var(--space-1);
+  gap: 0;
+}
+
+.botao-edicao.botao-menu[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.botao-edicao .botao-menu-seta {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* Menu suspenso (portal em document.body; posição definida por script). */
+.menu-suspenso {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-height: calc(100vh - var(--space-4));
+  overflow-y: auto;
+  padding: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+}
+
+.menu-suspenso:focus {
+  outline: none;
+}
+
+.menu-suspenso-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu-suspenso-item:hover,
+.menu-suspenso-item:focus-visible,
+.menu-suspenso-item:focus {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+  outline: none;
+}
+
+.menu-suspenso-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.menu-suspenso-item[aria-disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.menu-suspenso-item[aria-disabled]:hover {
+  background: transparent;
+}
+
+.menu-suspenso-item svg,
+.menu-suspenso-sem-icone {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--text-muted);
+}
+
+.menu-suspenso-rotulo {
+  flex: 1 1 auto;
+}
+
+.menu-suspenso-atalho {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--space-4);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.menu-suspenso-separador {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--border);
+}
+
+/* Seletor de cor: botão principal (reaplica) + seta (abre a paleta). */
+.seletor-cor {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.seletor-cor-principal {
+  position: relative;
+}
+
+/* A cor da barra chega por style inline, validada por validarCor. */
+.seletor-cor-barra {
+  position: absolute;
+  left: var(--space-1);
+  right: var(--space-1);
+  bottom: 0;
+  height: var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+.botao-edicao.seletor-cor-seta {
+  width: var(--space-4);
+}
+
+.botao-edicao.seletor-cor-seta svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* Paleta de cores (portal em document.body; posição definida por script). */
+.paleta-cores {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: calc(100vh - var(--space-4));
+  overflow-y: auto;
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+}
+
+.paleta-cores-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.paleta-cores-grade {
+  display: grid;
+  grid-template-columns: repeat(10, var(--space-4));
+  gap: var(--space-1);
+}
+
+.paleta-cores-amostra {
+  width: var(--space-4);
+  height: var(--space-4);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.paleta-cores-amostra:hover {
+  border-color: var(--accent);
+}
+
+.paleta-cores-amostra:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.paleta-cores-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.paleta-cores-outra {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.paleta-cores-rodape .campo,
+.paleta-cores-rodape .botao {
+  height: var(--space-8);
+}
+
+/* Modais da barra (link, callout, parâmetros). */
+.modal-formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.modal-formulario .linha-botoes {
+  justify-content: flex-end;
+}
+
+.campo.campo-area {
+  height: auto;
+  min-height: var(--space-8);
+  padding: var(--space-2) var(--space-3);
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* ---- Propriedade nova (linha no lugar do botão, como no Obsidian) ---- */
+
+.propriedades-linha-nova {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.propriedades-chave-nova {
+  color: var(--text);
+}
+
+.propriedades-chave-nova[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.propriedades-sem-valor,
+.propriedades-campo::placeholder {
+  color: var(--text-muted);
+}
+
+.propriedades-sem-valor {
+  display: inline-block;
+  padding: var(--space-1) var(--space-2);
+}
+
+.propriedades-sugestoes {
+  position: absolute;
+  top: 100%;
+  left: var(--space-1);
+  z-index: 20;
+  min-width: 14rem;
+  max-height: 14rem;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.propriedades-sugestao {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.propriedades-sugestao svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+}
+
+.propriedades-sugestao:hover,
+.propriedades-sugestao[aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* ---------- Placeholders de agrupamentos ({{Grupo.campo}}) ---------- */
+
+.cm-editor .cm-aie-placeholder {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-1);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.cm-editor .cm-aie-placeholder-valido {
+  color: var(--success);
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.cm-editor .cm-aie-placeholder-invalido {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.cm-editor .cm-aie-placeholder-neutro {
+  color: var(--text-muted);
+  border-color: var(--border);
+  background: var(--sidebar);
+}
+
+/* ---------- Título da nota no topo ---------- */
+
+.titulo-nota-topo {
+  margin: 0;
+  padding: 0 0 var(--space-3);
+  font-family: var(--font-note);
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.titulo-nota-botao {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-note);
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 700;
+  text-align: left;
+  cursor: text;
+}
+
+.titulo-nota-botao:disabled {
+  cursor: default;
+}
+
+.titulo-nota-botao:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.titulo-nota-texto {
+  margin: 0;
+  min-width: 0;
+  text-wrap: balance;
+}
+
+.titulo-nota-icone {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease;
+}
+
+.titulo-nota-botao:hover:not(:disabled) .titulo-nota-icone,
+.titulo-nota-botao:focus-visible .titulo-nota-icone {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.titulo-nota-input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--accent);
+  color: var(--text);
+  font-family: var(--font-note);
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.titulo-nota-input:focus {
+  outline: none;
+}
+
+.titulo-nota-input[aria-invalid="true"] {
+  box-shadow: inset 0 -1px 0 var(--danger);
+}
+
+.titulo-nota-erro {
+  margin: 0;
+  padding-top: var(--space-1);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--danger);
+}
+
+/* ---------- Busca no arquivo (Ctrl+F) ---------- */
+
+.cm-editor .cm-aie-busca-match {
+  background: color-mix(in srgb, var(--warning) 30%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.cm-editor .cm-aie-busca-match-ativa {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: var(--radius-sm);
+}
+
+::highlight(aie-busca-matches) {
+  background-color: color-mix(in srgb, var(--warning) 30%, transparent);
+  color: inherit;
+}
+
+::highlight(aie-busca-ativa) {
+  background-color: var(--accent-soft);
+  color: var(--text);
+}
+
+.barra-busca-arquivo {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-4);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.barra-busca-arquivo.barra-busca-arquivo-dom {
+  position: fixed;
+  top: var(--space-8);
+  right: var(--space-4);
+}
+
+.barra-busca-arquivo-campo {
+  width: 14rem;
+  min-width: 8rem;
+  height: var(--space-6);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.barra-busca-arquivo-campo:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.barra-busca-arquivo-campo::placeholder {
+  color: var(--text-muted);
+}
+
+.barra-busca-arquivo-contador {
+  flex: none;
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.barra-busca-arquivo-sem-resultados {
+  color: var(--danger);
+}
+
+.barra-busca-arquivo-botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--space-6);
+  height: var(--space-6);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.barra-busca-arquivo-botao:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.barra-busca-arquivo-botao[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.barra-busca-arquivo-botao:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.barra-busca-arquivo-botao svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* ---------- Referências do Environment Keys (AIE-53) ---------- */
+
+/* Ícone Lucide das opções de referência no menu do CodeMirror. */
+.cm-tooltip-autocomplete .cm-aie-ref-icone {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-right: var(--space-2);
+  vertical-align: -3px;
+  color: var(--text-muted);
+}
+
+.cm-tooltip-autocomplete li[aria-selected] .cm-aie-ref-icone {
+  color: var(--accent);
+}
+
+/* Mesmo menu para campos simples (descrição e comentários do card, propriedades). */
+.aie-ref-menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  min-width: 16rem;
+  max-width: 24rem;
+  margin-top: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.aie-ref-menu ul {
+  max-height: 16rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.aie-ref-opcao {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.aie-ref-opcao[aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.aie-ref-icone {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+}
+
+.aie-ref-opcao[aria-selected="true"] .aie-ref-icone {
+  color: var(--accent);
+}
+
+.aie-ref-rotulo {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aie-ref-detalhe {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.aie-ref-menu-vazio {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--text-muted);
+}
+
+.aie-ref-menu-rodape {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) var(--space-2) 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+}

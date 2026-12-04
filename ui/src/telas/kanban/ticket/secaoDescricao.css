@@ -1,0 +1,208 @@
+/* Estilos de imagens e preview ao vivo na seção de descrição do ticket (AIE-31). */
+
+.ai-kanban-desc-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--kanban-border-strong);
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  overflow: hidden;
+  transition:
+    border-color var(--duracao-micro-rapida) var(--curva-micro-entrada),
+    background-color var(--duracao-micro-rapida) var(--curva-micro-entrada);
+}
+
+.ai-kanban-desc-editor-wrap:focus-within {
+  border-color: var(--kanban-color-accent);
+  background-color: var(--kanban-modal-input-bg);
+}
+
+.ai-kanban-desc-editor-wrap .ai-kanban-desc-editor {
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+
+.ai-kanban-desc-editor-wrap .ai-kanban-desc-editor:focus {
+  border: 0;
+  background-color: transparent;
+}
+
+.ai-kanban-desc-preview-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--kanban-border);
+  background-color: var(--kanban-surface-column);
+}
+
+.ai-kanban-desc-preview-titulo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  color: var(--kanban-text-muted);
+}
+
+.ai-kanban-desc-preview-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.ai-kanban-desc-preview-card {
+  display: flex;
+  flex-direction: column;
+  width: 148px;
+  padding: 0;
+  border: 1px solid var(--kanban-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--kanban-surface-card);
+  overflow: hidden;
+  cursor: zoom-in;
+  text-align: left;
+  transition:
+    border-color var(--duracao-micro-rapida) var(--curva-micro-entrada),
+    box-shadow var(--duracao-micro-rapida) var(--curva-micro-entrada);
+}
+
+.ai-kanban-desc-preview-card:hover:not(:disabled),
+.ai-kanban-desc-preview-card:focus-visible:not(:disabled) {
+  border-color: var(--kanban-color-accent);
+  box-shadow: var(--kanban-shadow-card);
+  outline: none;
+}
+
+.ai-kanban-desc-preview-card:disabled {
+  cursor: default;
+}
+
+.ai-kanban-desc-preview-midia {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 92px;
+  background-color: var(--kanban-surface-column);
+  color: var(--kanban-text-muted);
+  overflow: hidden;
+}
+
+.ai-kanban-desc-preview-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ai-kanban-desc-preview-legenda {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-ui-smaller);
+  color: var(--kanban-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Imagens renderizadas dentro da visualização da descrição */
+
+.ai-kanban-desc-img-wrap {
+  display: inline-flex;
+  max-width: 100%;
+  margin: var(--space-2) 0;
+  border: 1px solid var(--kanban-border);
+  border-radius: var(--radius-md);
+  background-color: var(--kanban-surface-card);
+  overflow: hidden;
+  transition:
+    border-color var(--duracao-micro-rapida) var(--curva-micro-entrada),
+    box-shadow var(--duracao-micro-rapida) var(--curva-micro-entrada);
+}
+
+.ai-kanban-desc-img-wrap:hover {
+  border-color: var(--kanban-color-accent);
+  box-shadow: var(--kanban-shadow-card);
+}
+
+.ai-kanban-desc-img-btn {
+  position: relative;
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.ai-kanban-desc-img-btn:focus-visible {
+  outline: 2px solid var(--kanban-color-accent);
+  outline-offset: -2px;
+}
+
+.ai-kanban-desc-img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+}
+
+.ai-kanban-desc-img-zoom {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  background-color: var(--kanban-overlay-media);
+  color: var(--kanban-text-heading);
+  border: 1px solid var(--kanban-border);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duracao-micro-rapida) var(--curva-micro-entrada);
+}
+
+.ai-kanban-desc-img-btn:hover .ai-kanban-desc-img-zoom,
+.ai-kanban-desc-img-btn:focus-visible .ai-kanban-desc-img-zoom {
+  opacity: 1;
+}
+
+.ai-kanban-desc-img-estado {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--kanban-border);
+  border-radius: var(--radius-md);
+  background-color: var(--kanban-surface-column);
+  color: var(--kanban-text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.ai-kanban-desc-lightbox-fixo {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialogo);
+}
+
+.ai-kanban-desc-girar {
+  animation: ai-kanban-desc-girar 1s linear infinite;
+}
+
+@keyframes ai-kanban-desc-girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* AIE-65: o espaço da imagem é reservado enquanto ela carrega, para a descrição não mudar de altura. */
+.ai-kanban-desc-img-estado.is-carregando {
+  display: flex;
+  min-height: 120px;
+  justify-content: center;
+}

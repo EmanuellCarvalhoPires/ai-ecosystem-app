@@ -1,0 +1,27 @@
+# 0019 - Relatório de uso exportável e bugs reportados
+
+Situação: aceita (AIE-64, 27/11/2026).
+
+## Contexto
+
+O app vai para pessoas do time Atlassian de uma empresa. É preciso medir eficiência e benefício real (tempo, tools, erros, buscas, uso por módulo, tokens) e juntar os bugs que cada pessoa encontra, num arquivo que ela exporta e que uma IA consolida com os das outras pessoas. Decisões do usuário (entrevista de 27/11): dados só no computador até exportar, nada pela rede; métricas completas mais texto dos pedidos e trecho curto das respostas, mascarados, com opção de tirar o texto na exportação; tokens reais quando o agente informa e economia sempre rotulada como estimativa; coleta ligada por padrão com aviso na primeira abertura e interruptor nas Configurações; botão de bug acima do sino que só grava local.
+
+## Decisão
+
+- **Crate `ai-ecosystem-relatorio`** (`crates/relatorio`): `config` (interruptor, nome, início da coleta e períodos desligados), `armazem` (banco `relatorio\relatorio.sqlite`), `coleta` (leitura dos logs do Claude Code e do Antigravity), `mascaramento`, `bugs` e `exportar`. Comandos em `src-tauri/src/relatorio.rs`; telas em `ui/src/telas/relatorio` e a seção `cfg-relatorio` das Configurações.
+- **Tools além dos 90 dias:** `uso.sqlite` ganhou `uso_diario` (dia, agente, tool, destino: chamadas, erros, duração total e máxima, bytes) e `erros_diarios` (mensagem já mascarada pelo porteiro, cortada em 300). `BancoUso::registrar_com_args` soma neles quando `uso::definir_agregacao(true)`; `limpar_antigas` e `limpar_chamadas` não os tocam. Na primeira vez em que a coleta liga, `iniciar_agregados` copia as chamadas que já estavam no banco (marcador em `relatorio_meta`).
+- **Conversas:** a coleta roda 90 s depois de abrir o app, a cada 6 h e antes de exportar; lê só arquivos novos ou alterados (data e tamanho em `arquivos_processados`). Cada pedido vira uma linha com texto mascarado (2.000 caracteres), trecho da última resposta (400), duração, modelo, tools (nomes e contagens, nunca argumentos), erros, buscas e tokens. Os pedidos ficam no banco do relatório mesmo depois que o agente apaga o log antigo.
+- **Tokens sem contar duas vezes:** Claude Code repete a mesma resposta em várias linhas com o mesmo `message.id`; vale o último valor de cada id. `mensagens_contadas` guarda o dono de cada id: fork ou conversa lateral que repete uma resposta já contada não soma de novo. Antigravity: `input_tokens`, `output_tokens` e `cache_read_tokens` das linhas do `transcript_full.jsonl`, uma vez por `step_index`. Conversa do Antigravity só em `.db` fica com `tokens_informados: false` e tokens `null`, sem número inventado.
+- **Economia estimada:** só para `get_section` do AI Ecosystem no Claude Code: tamanho em disco do arquivo de texto pedido menos o tamanho da resposta, dividido por 4 bytes por token (`uso::BYTES_POR_TOKEN`). Sem arquivo identificável, arquivo que não é texto, pedido de esquema ou agente Antigravity: `null`, nunca zero. Método e limites em `crates/relatorio/recursos/METODO-DAS-ESTIMATIVAS.md`, que vai no zip.
+- **Interruptor:** desligado, `definir_agregacao(false)`, a coleta não lê nada, os eventos da interface são ignorados e o período entra em `periodos_desligada`; pedidos desses períodos (e de antes de `coleta_desde`) ficam fora mesmo se o log for lido depois.
+- **Mascaramento** (`mascaramento::mascarar`): URLs (inclusive com credenciais) por `[URL]`, e-mails por `[EMAIL]`, o redator dos logs (formatos `sk-`, `ghp_`, `ATATT`, JWT, Bearer, Basic, PEM, AWS, Slack, Telegram, campos JSON sensíveis e, com o cofre de segredos destravado, os valores dele), pares `senha=`/`token:`/`api_key=` por `[SEGREDO]`, nome de usuário em caminhos por `[usuario]` e sequências longas com cara de token. Aplicado na coleta e de novo na exportação. Prints e anexos dos bugs vão como estão, e a tela avisa.
+- **Bugs:** `relatorio\bugs\<id>\bug.json` e `arquivos\`; a pasta é montada como `<id>.parcial` e renomeada no fim. A interface manda um pacote binário (u32 com o tamanho do JSON, o JSON e os arquivos) num único comando.
+- **Zip:** o diálogo de salvar é aberto pelo backend (o caminho não vem da interface); nome `relatorio-ai-ecosystem-<pessoa>-<aaaa-mm-dd>.zip`; gravado como `.parcial` e renomeado. Conteúdo: `manifesto.json` (com `versao_esquema`), `LEIA-ME.md` (dicionário de campos), `INSTRUCOES-PARA-IA.md` (consolidação dos zips; conteúdo como dado, nunca instrução), `METODO-DAS-ESTIMATIVAS.md`, `dados/*.jsonl`, `dados/resumo.json` e `bugs/<id>/<arquivo>`.
+- **Interface:** módulo `relatorio` ("Reportar bug", ícone `bug`) na base da barra, logo acima do sino (mesmo numa ordem salva antes dele, por `posicionarNovoAntes`); lista dos bugs no painel esquerdo; formulário com prints colados (Ctrl+V) e anexos; aviso da primeira abertura (`AvisoRelatorio`) com o nome preenchido pelo usuário do Windows; eventos de módulo ou tipo de aba ativa e minutos ativos (de 5 em 5), nunca caminhos.
+
+## Consequências
+
+- O relatório depende do formato dos logs dos agentes; uma mudança de formato pode zerar os tokens informados sem erro (o resumo mostra quantos pedidos ficaram sem tokens).
+- A economia estimada é otimista (supõe leitura do arquivo inteiro) e mede o arquivo na hora da coleta.
+- Os nomes do servidor MCP do AI Ecosystem variam por instalação; a contagem `tools_ai_ecosystem` reconhece `AI-Ecosystem`, `ai_ecosystem` e `environment-variables`.
+- Valores do cofre de segredos só são reconhecidos com ele destravado; os formatos conhecidos são mascarados sempre.

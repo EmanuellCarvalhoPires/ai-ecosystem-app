@@ -1,0 +1,286 @@
+/* Modais acessíveis, pedidos de aprovação e selo de contagem. Só variáveis do tema. */
+
+/* Texto só para leitores de tela. */
+.visualmente-oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* O foco programático da janela não precisa de contorno: os controles dentro dela mostram o foco. */
+.modal:focus {
+  outline: none;
+}
+
+.texto-quebra-linhas {
+  white-space: pre-line;
+}
+
+.linha-botoes-fim {
+  justify-content: flex-end;
+}
+
+.botao-discreto {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+.botao-discreto:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.botao:disabled {
+  background: var(--sidebar);
+  border-color: var(--border);
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+/* Pedido de aprovação (modal e cartão da tela). */
+.modal-aprovacao {
+  max-width: 560px;
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow-y: auto;
+}
+
+.pedido {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--border);
+}
+
+.pedido-risco-destrutivo {
+  border-left-color: var(--danger);
+}
+
+.pedido-risco-externo,
+.pedido-risco-gravacao,
+.pedido-risco-indefinido {
+  border-left-color: var(--warning);
+}
+
+.pedido-risco-leitura {
+  border-left-color: var(--success);
+}
+
+.pedido-cabecalho {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.pedido-titulo {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 700;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.pedido-efeito {
+  color: var(--text);
+}
+
+.selo-risco {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--sidebar);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.selo-risco-destrutivo svg {
+  color: var(--danger);
+}
+
+.selo-risco-externo svg,
+.selo-risco-gravacao svg,
+.selo-risco-indefinido svg {
+  color: var(--warning);
+}
+
+.selo-risco-leitura svg {
+  color: var(--success);
+}
+
+.pedido-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+}
+
+.pedido-meta > div {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.pedido-meta dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.pedido-meta dd {
+  margin: 0;
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pedido-detalhes summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 12px;
+  width: fit-content;
+}
+
+.pedido-detalhes summary:hover {
+  color: var(--text);
+}
+
+.pedido-detalhes .bloco-args {
+  margin-top: var(--space-2);
+  max-height: 200px;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+/* Prazo até a recusa automática. */
+.prazo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.prazo-texto {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.prazo-urgente .prazo-texto {
+  color: var(--text);
+}
+
+.prazo-urgente .prazo-texto svg {
+  color: var(--danger);
+}
+
+.prazo-barra {
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.prazo-barra > span {
+  display: block;
+  height: 100%;
+  width: calc(var(--prazo-fracao, 1) * 100%);
+  background: var(--accent);
+  transition: width 1s linear;
+}
+
+.prazo-urgente .prazo-barra > span {
+  background: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prazo-barra > span {
+    transition: none;
+  }
+}
+
+.cartao-pedido {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.texto-sucesso-linha {
+  min-height: 20px;
+}
+
+/* Decisões da tabela: texto na cor do tema (contraste AA) e o significado no ícone. */
+.tag-decisao {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text);
+}
+
+.tag-decisao-aprovado svg {
+  color: var(--success);
+}
+
+.tag-decisao-recusado svg {
+  color: var(--danger);
+}
+
+.tag-decisao-expirado svg {
+  color: var(--text-muted);
+}
+
+/* Selo de contagem no ícone da barra de módulos. */
+.botao-modulo {
+  position: relative;
+}
+
+.selo-contagem {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: var(--icon-md);
+  height: var(--icon-md);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  line-height: var(--icon-md);
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Conteúdo das janelas de busca (Ctrl+O e Ctrl+P), dentro do modal. */
+.busca-nota-conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Conteúdo da confirmação de exclusão da árvore, dentro do modal. */
+.modal-excluir-conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}

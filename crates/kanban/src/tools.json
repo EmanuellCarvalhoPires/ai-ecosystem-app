@@ -1,0 +1,705 @@
+[
+  {
+    "id": "kanban_add_comment",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Adiciona comentário e registra histórico em um ticket",
+    "descricao": "Adiciona um comentário a um ticket e registra a ação no histórico",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho do ticket"
+        },
+        "content": {
+          "type": "string",
+          "description": "Texto do comentário"
+        },
+        "author": {
+          "type": "string",
+          "description": "Nome do autor do comentário (opcional, padrão das configurações)"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "ticket_path",
+        "content"
+      ]
+    }
+  },
+  {
+    "id": "kanban_add_jira_ticket",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Importa um ticket do Jira (URL ou chave) como card do quadro",
+    "descricao": "Importa um ticket do Jira como card na coluna indicada do quadro (somente leitura no Jira: nada é gravado lá). Aceita a URL do ticket ou a chave (ex.: 'ATL-437'). A instância vem da URL ou do prefixo da chave; se o prefixo existe em mais de uma instância, informe 'instance'. Se o ticket já está no quadro, não cria outro",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do arquivo do quadro Kanban"
+        },
+        "column": {
+          "type": "string",
+          "description": "Nome da coluna onde o card será inserido (ex.: 'Backlog')"
+        },
+        "ref": {
+          "type": "string",
+          "description": "URL do ticket (https://empresa.atlassian.net/browse/ATL-437, também '...?selectedIssue=ATL-437') ou a chave (ex.: 'ATL-437')"
+        },
+        "instance": {
+          "type": "string",
+          "description": "Nome da instância do Jira (ex.: 'Globex'). Obrigatório só quando a chave tem prefixo ambíguo ou desconhecido"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "board_path",
+        "column",
+        "ref"
+      ]
+    }
+  },
+  {
+    "id": "kanban_archive_ticket",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Arquiva (ou restaura com restore=true) um ticket do quadro",
+    "descricao": "Arquiva um ticket do quadro (como no antigo plugin Kanban): o card sai da coluna do quadro (o quadro não guarda mais a seção '## Arquivados') e a nota do ticket ganha 'arquivado: true', 'arquivado_coluna' (coluna de origem) e 'arquivado_em' (data) no frontmatter; os arquivados de um quadro são as notas com essa marca na pasta dos cards, e kanban_get_board os lista. O arquivo continua na mesma pasta; status, datas e conclusão não mudam, e a ação é registrada no Histórico. Com restore=true, restaura o ticket para a coluna de origem (ou para a primeira coluna, se ela não existir mais) e remove a marca. Tickets arquivados continuam aparecendo nas buscas e em kanban_get_ticket (campo 'arquivado')",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do arquivo do quadro Kanban (ex.: 'Projetos/Kanban.md')"
+        },
+        "ticket_path": {
+          "type": "string",
+          "description": "Ticket a arquivar ou restaurar (caminho da nota, chave como 'DEVAT-10' ou título)"
+        },
+        "restore": {
+          "type": "boolean",
+          "description": "Se verdadeiro, restaura o ticket arquivado em vez de arquivar (padrão: false)"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "board_path",
+        "ticket_path"
+      ]
+    }
+  },
+  {
+    "id": "kanban_attach_file",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Anexa um arquivo (caminho do sistema ou do cofre) a um ticket",
+    "descricao": "Anexa um arquivo a um ticket: copia o arquivo para a pasta oculta .ai-kanban/anexos e registra na seção Anexos da nota",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho da nota do ticket"
+        },
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do quadro do ticket (define a subpasta dos anexos)"
+        },
+        "source_path": {
+          "type": "string",
+          "description": "Arquivo a anexar: caminho absoluto do sistema (ex.: 'C:\\Docs\\a.pdf') ou caminho dentro do cofre"
+        }
+      },
+      "required": [
+        "ticket_path",
+        "board_path",
+        "source_path"
+      ]
+    }
+  },
+  {
+    "id": "kanban_convert_card",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Converte card legado simples em nota de ticket completa",
+    "descricao": "Converte um card legado de texto simples em um ticket completo com nota .md",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do quadro"
+        },
+        "column": {
+          "type": "string",
+          "description": "Coluna onde o card está"
+        },
+        "card_title": {
+          "type": "string",
+          "description": "Título ou texto do card legado a ser convertido"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "board_path",
+        "column",
+        "card_title"
+      ]
+    }
+  },
+  {
+    "id": "kanban_create_ticket",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Cria um novo ticket e insere no quadro",
+    "descricao": "Cria um novo ticket como nota .md e o insere na coluna especificada do quadro. Cada quadro tem uma chave própria (1 a 5 letras): se a chave do quadro já pertence a outro quadro, o ticket NÃO é criado e o erro pede ao usuário que defina outra chave para o quadro (clicando na chave no cabeçalho do quadro); não tente contornar",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do arquivo do quadro Kanban"
+        },
+        "column": {
+          "type": "string",
+          "description": "Nome da coluna onde o ticket será inserido (ex.: 'Backlog')"
+        },
+        "title": {
+          "type": "string",
+          "description": "Título do ticket / nome da nota"
+        },
+        "description": {
+          "type": "string",
+          "description": "Descrição detalhada em Markdown"
+        },
+        "context_rules": {
+          "type": "string",
+          "description": "Contexto e Regras do ticket (Markdown): decisões, restrições e regras da demanda"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de etiquetas/labels"
+        },
+        "due": {
+          "type": "string",
+          "description": "Data de entrega (formato YYYY-MM-DD)"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de membros responsáveis"
+        },
+        "custom_fields": {
+          "type": "object",
+          "description": "Campos customizados (chave-valor)"
+        },
+        "kanban": {
+          "type": "string",
+          "description": "Quadro Kanban a vincular ao ticket ao criar (caminho no cofre ou nome)"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "board_path",
+        "column",
+        "title"
+      ]
+    }
+  },
+  {
+    "id": "kanban_get_board",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Lê a estrutura completa de um quadro Kanban com tickets e metadados",
+    "descricao": "Lê a estrutura completa de um quadro Kanban (colunas, cards com sua posição 'position' começando em 1 do topo para a base, e detalhes dos tickets). Quando houver cards, a resposta traz 'instrucao_ordem': ao executar demandas de uma coluna ou do quadro, siga rigorosamente a ordem estabelecida pela posição dos cards na coluna",
+    "categoria": "kanban",
+    "efeito": "leitura",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do arquivo do quadro no cofre (ex.: 'Projetos/Kanban.md')"
+        }
+      },
+      "required": [
+        "board_path"
+      ]
+    }
+  },
+  {
+    "id": "kanban_get_column",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Lê uma coluna do quadro (por link ou por caminho + nome) com seus tickets",
+    "descricao": "Lê uma coluna de um quadro Kanban com os cards (tickets) dela ordenados pela posição na coluna (campo 'position', começando em 1, do topo para a base), no mesmo formato de kanban_get_board. Aceita o 'link' da coluna (o link que o usuário copia no menu da coluna, ex.: 'obsidian://open?vault=Cofre&file=Projetos%2FKanban%23Em%20Andamento') OU 'board_path' + 'column'. Use para pedidos como \"faz os tickets dessa coluna\" quando o usuário colar o link: leia a coluna, siga rigorosamente a ordem dos cards indicada em 'position' e 'instrucao_ordem', e leia cada ticket com kanban_get_ticket. Se algum card tiver skills ativadas, a resposta traz 'instrucao_skills': carregue as skills indicadas antes de executar o ticket. Se o quadro já tem a nota Contexto e Regras do projeto, a resposta traz 'contexto_regras_nota' (caminho) e 'instrucao_contexto_regras_nota': leia essa nota com get_section quando for relevante para a demanda. Coluna inexistente: o erro lista as colunas do quadro",
+    "categoria": "kanban",
+    "efeito": "leitura",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "link": {
+          "type": "string",
+          "description": "Link da coluna copiado do menu da coluna (obsidian://open?vault=<cofre>&file=<quadro>%23<coluna>). Alternativa a board_path + column"
+        },
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do arquivo do quadro no cofre (ex.: 'Projetos/Kanban.md'). Use com 'column' quando não houver link"
+        },
+        "column": {
+          "type": "string",
+          "description": "Nome da coluna (ex.: 'Em Andamento'). Use com 'board_path' quando não houver link"
+        }
+      }
+    }
+  },
+  {
+    "id": "kanban_get_ticket",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Lê os detalhes completos de um ticket",
+    "descricao": "Lê os detalhes completos de um ticket (campos, descrição, checklist, anexos, tickets relacionados, notas vinculadas, kanbans vinculados, logs vinculados, skills ativadas, comentários e histórico). Se o ticket tiver logs vinculados (campo 'logs', com o caminho de cada um), a resposta traz 'instrucao_logs': LEIA POR COMPLETO o conteúdo de cada log (get_section/read) antes de executar a demanda. Se o usuário ativou skills de IA para o ticket (campo 'skills'), a resposta traz 'instrucao_skills': CARREGUE cada skill do seu harness (Claude: Skill tool com o nome; Antigravity: carregue a skill pelo nome) antes de executar a demanda. O campo 'context_rules' (Contexto e Regras) traz decisões e regras da demanda que você deve seguir; 'instrucao_contexto_regras' explica o campo e, se o quadro já tem a nota Contexto e Regras do projeto, 'contexto_regras_nota' traz o caminho dela e 'instrucao_contexto_regras_nota' diz quando lê-la com get_section",
+    "categoria": "kanban",
+    "efeito": "leitura",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho ou nome do arquivo do ticket (ex.: 'DEVAT-10' ou 'Cards/DEVAT-10.md')"
+        },
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do quadro associado (opcional, para resolução relativa de link)"
+        }
+      },
+      "required": [
+        "ticket_path"
+      ]
+    }
+  },
+  {
+    "id": "kanban_link_kanban",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Vincula ou desvincula um quadro Kanban de um ticket",
+    "descricao": "Vincula um quadro Kanban a um ticket (seção Kanbans vinculados); com remove=true desfaz o vínculo",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho da nota do ticket"
+        },
+        "kanban": {
+          "type": "string",
+          "description": "Quadro Kanban a vincular (caminho no cofre ou nome do quadro)"
+        },
+        "remove": {
+          "type": "boolean",
+          "description": "Se verdadeiro, remove o vínculo com o quadro"
+        }
+      },
+      "required": [
+        "ticket_path",
+        "kanban"
+      ]
+    }
+  },
+  {
+    "id": "kanban_link_log",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Vincula ou desvincula um log (AI Log Manager) de um ticket",
+    "descricao": "Vincula um log do AI Log Manager (nota com a tag log) a um ticket (seção Logs vinculados); com remove=true desfaz o vínculo. Ao ler o ticket (kanban_get_ticket ou a nota), a IA deve LER POR COMPLETO cada log vinculado antes de executar a demanda",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho da nota do ticket"
+        },
+        "log": {
+          "type": "string",
+          "description": "Log a vincular (caminho no cofre ou nome da nota; precisa ter a tag log)"
+        },
+        "remove": {
+          "type": "boolean",
+          "description": "Se verdadeiro, remove o vínculo com o log"
+        }
+      },
+      "required": [
+        "ticket_path",
+        "log"
+      ]
+    }
+  },
+  {
+    "id": "kanban_link_note",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Vincula ou desvincula uma nota do cofre de um ticket",
+    "descricao": "Vincula uma nota comum do cofre a um ticket (seção Notas vinculadas); com remove=true desfaz o vínculo",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho da nota do ticket"
+        },
+        "note": {
+          "type": "string",
+          "description": "Nota a vincular (caminho no cofre ou nome da nota)"
+        },
+        "remove": {
+          "type": "boolean",
+          "description": "Se verdadeiro, remove o vínculo com a nota"
+        }
+      },
+      "required": [
+        "ticket_path",
+        "note"
+      ]
+    }
+  },
+  {
+    "id": "kanban_link_tickets",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Cria ou remove o vínculo entre dois tickets",
+    "descricao": "Vincula dois tickets (relacionado a, bloqueia, é bloqueado por, duplica, é duplicado por) e grava o vínculo inverso no outro ticket; com remove=true desfaz o vínculo",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "source_path": {
+          "type": "string",
+          "description": "Ticket de origem (caminho, chave ou título)"
+        },
+        "target": {
+          "type": "string",
+          "description": "Ticket de destino (caminho, chave como 'DEVAT-10' ou título)"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "relates",
+            "blocks",
+            "blocked_by",
+            "duplicates",
+            "duplicated_by"
+          ],
+          "description": "Tipo do vínculo, do ponto de vista do ticket de origem"
+        },
+        "remove": {
+          "type": "boolean",
+          "description": "Se verdadeiro, remove o vínculo entre os dois tickets (o tipo é ignorado)"
+        }
+      },
+      "required": [
+        "source_path",
+        "target"
+      ]
+    }
+  },
+  {
+    "id": "kanban_list_boards",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Lista todos os quadros Kanban do cofre",
+    "descricao": "Lista todos os quadros Kanban do cofre, com título, caminho, colunas e contagem de cards",
+    "categoria": "kanban",
+    "efeito": "leitura",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "id": "kanban_manage_checklist",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Adiciona, marca ou remove tarefas no checklist do ticket",
+    "descricao": "Adiciona, marca/desmarca ou remove itens do checklist de um ticket",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho do ticket"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "add",
+            "toggle",
+            "remove"
+          ],
+          "description": "Ação a executar no checklist"
+        },
+        "item": {
+          "type": "string",
+          "description": "Texto do item (para add ou toggle/remove por nome) ou índice numérico"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "ticket_path",
+        "action",
+        "item"
+      ]
+    }
+  },
+  {
+    "id": "kanban_refresh_jira_ticket",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Atualiza do Jira os campos de um ticket importado de lá",
+    "descricao": "Atualiza um ticket importado do Jira: relê o ticket no Jira (somente leitura) e sobrescreve só os campos que vêm de lá (título, descrição, responsável, prazo, etiquetas, prioridade e o status/tipo do Jira). Checklist, comentários, anexos, vínculos e capa ficam como estão, e o card nunca muda de coluna",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho da nota do ticket, ou a chave/título dele (ex.: 'ATL-437')"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "ticket_path"
+      ]
+    }
+  },
+  {
+    "id": "kanban_set_done_column",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Liga ou desliga a marca de coluna de conclusão de uma coluna",
+    "descricao": "Liga ou desliga a marca de 'coluna de conclusão' de uma coluna do quadro (pode haver várias por quadro). Nos cards dessas colunas a interface mostra o botão de arquivar. A marca fica no frontmatter do quadro (kanban-done-columns)",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do arquivo do quadro Kanban"
+        },
+        "column": {
+          "type": "string",
+          "description": "Nome da coluna (ex.: 'Concluído')"
+        },
+        "done": {
+          "type": "boolean",
+          "description": "true para marcar como coluna de conclusão, false para desmarcar"
+        }
+      },
+      "required": [
+        "board_path",
+        "column",
+        "done"
+      ]
+    }
+  },
+  {
+    "id": "kanban_set_ticket_skills",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Ativa ou desativa skills de IA (Claude ou Antigravity) de um ticket",
+    "descricao": "Ativa e/ou desativa skills de IA de um ticket (campo 'skills' do ticket, seção 'Skills ativadas' da nota). Skills ativadas indicam ao agente que ele deve CARREGAR a skill antes de executar a demanda do ticket (kanban_get_ticket devolve 'instrucao_skills'). Informe o harness ('claude' ou 'antigravity'; se omitido, usa o do cliente que chamou). O nome da skill a ativar precisa existir no computador para esse harness (para skills de plugin do Claude, use 'plugin:skill'); o erro lista exemplos válidos. Cada alteração é registrada no histórico do ticket",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho da nota do ticket, ou a chave/título dele (ex.: 'AKB-2')"
+        },
+        "harness": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "antigravity"
+          ],
+          "description": "Harness das skills: 'claude' ou 'antigravity' (padrão: o do cliente que chamou)"
+        },
+        "activate": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Nomes das skills a ativar"
+        },
+        "deactivate": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Nomes das skills a desativar"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "ticket_path"
+      ]
+    }
+  },
+  {
+    "id": "kanban_update_ticket",
+    "modulo": "ai-kanban",
+    "titulo": null,
+    "resumo": "Atualiza status, campos ou descrição de um ticket",
+    "descricao": "Atualiza um ticket (move de coluna, altera campos, descrição, labels ou datas). Com context_rules grava o campo Contexto e Regras do ticket (decisões, restrições e regras da demanda; o texto enviado substitui o atual, então envie o texto completo; vazio limpa o campo). Ao mover o ticket para uma coluna de conclusão (board_path obrigatório), o Contexto e Regras é registrado na nota Contexto e Regras do projeto, na pasta do quadro",
+    "categoria": "kanban",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "ticket_path": {
+          "type": "string",
+          "description": "Caminho da nota do ticket"
+        },
+        "board_path": {
+          "type": "string",
+          "description": "Caminho do quadro para sincronizar coluna se o status mudar"
+        },
+        "status": {
+          "type": "string",
+          "description": "Nova coluna/status (ex.: 'Em Andamento', 'Concluído')"
+        },
+        "description": {
+          "type": "string",
+          "description": "Nova descrição em Markdown"
+        },
+        "context_rules": {
+          "type": "string",
+          "description": "Contexto e Regras do ticket (Markdown): decisões, restrições e regras desta demanda, incluindo as que o usuário tomar no chat. Substitui o texto atual, então envie o texto completo; vazio limpa o campo"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "due": {
+          "type": "string",
+          "description": "Data de entrega (YYYY-MM-DD)"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Se o ticket foi concluído"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "custom_fields": {
+          "type": "object"
+        },
+        "detalhe": {
+          "type": "boolean",
+          "description": "Se true, devolve também o ticket completo no campo 'ticket' (padrão: retorno enxuto com sucesso, key, title, status e filePath)"
+        }
+      },
+      "required": [
+        "ticket_path"
+      ]
+    }
+  }
+]

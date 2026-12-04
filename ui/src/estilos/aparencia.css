@@ -1,0 +1,213 @@
+/* Tela Aparência e editor de tema (M10). Só variáveis do tema. */
+
+.lista-temas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-2);
+}
+
+.cartao-tema {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cartao-tema-ativo {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.amostras {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.amostra {
+  width: var(--space-4);
+  height: var(--space-6);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.selo-origem {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.segmentado {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: var(--space-1);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.segmentado button {
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-3);
+  height: var(--tab-height);
+  cursor: pointer;
+}
+
+.segmentado button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.lista-trechos {
+  display: flex;
+  flex-direction: column;
+}
+
+.linha-trecho {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Editor de tema */
+.editor-tema {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-6);
+}
+
+@media (max-width: 900px) {
+  .editor-tema {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.linha-cor {
+  display: grid;
+  grid-template-columns: var(--space-8) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.amostra-cor {
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}
+
+.campo-hex {
+  width: 7.5em;
+  font-family: var(--font-mono);
+}
+
+.contraste-ok {
+  color: var(--success);
+}
+
+.contraste-baixo {
+  color: var(--warning);
+}
+
+/* Prévia */
+.previa-tema {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  min-height: 18rem;
+}
+
+.previa-barra {
+  width: var(--ribbon-width);
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.previa-icone {
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.previa-icone-ativo {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.previa-arvore {
+  width: 8rem;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.previa-item {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.previa-item-sel {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.previa-tema-nota {
+  flex: 1;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-family: var(--font-note);
+}
+
+.previa-ref {
+  font-family: var(--font-mono);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-1);
+}
+
+.previa-link {
+  color: var(--accent);
+}
+
+.previa-botao {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-3);
+}
+
+.previa-botao-primario {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}

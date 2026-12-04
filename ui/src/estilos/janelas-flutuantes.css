@@ -1,0 +1,743 @@
+/* Janelas flutuantes de Sticky Notes e Foco (AIE-14): nota flutuante, widget de Foco e bolinha (pílula).
+   Fiel ao artefato aprovado (Design/Protótipos/2026-11-26 - Sticky Notes e Foco: telas nota-flutuante,
+   widget-foco v2 e widget-fila). Só variáveis do tema. As janelas do Tauri são sem borda e
+   transparentes: o cartão desenhado aqui é a janela. Prefixos: fl- (comum e nota), wf- (widget de Foco). */
+
+/* ===== Documento da janela flutuante ===== */
+html.fl-janela,
+html.fl-janela body,
+html.fl-janela #raiz {
+  background: transparent;
+  overflow: hidden;
+}
+.fl-raiz {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  transition: opacity var(--dur-rapida) var(--curva);
+}
+.fl-raiz.fl-trocando { opacity: 0; transition: none; }
+
+/* Cartão da janela: a base do artefato (.janela-flutuante). */
+.fl-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--nota-fundo, var(--surface));
+  border: 1px solid var(--nota-borda, var(--border));
+  border-radius: var(--radius-lg);
+  color: var(--text);
+}
+
+/* Barra de arraste: 28 px, com os botões de 24 px. */
+.fl-barra {
+  height: 28px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px 0 var(--space-2);
+  border-bottom: 1px solid color-mix(in srgb, var(--nota-borda, var(--border)) 70%, transparent);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: grab;
+  user-select: none;
+}
+.fl-barra:active { cursor: grabbing; }
+.fl-alca {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fl-alca > b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--text);
+}
+.fl-alca > svg { color: var(--accent); }
+.fl-titulo-campo {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 12px/20px var(--font-sans);
+}
+.fl-titulo-campo:focus-visible { outline: none; }
+
+.fl-mini {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--dur-rapida) var(--curva), color var(--dur-rapida) var(--curva),
+    transform var(--dur-rapida) var(--curva);
+}
+.fl-mini > svg { width: var(--icon-sm); height: var(--icon-sm); }
+.fl-mini:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.fl-mini:active:not(:disabled) { transform: translateY(1px); }
+.fl-mini[aria-pressed="true"],
+.fl-mini[aria-expanded="true"] { color: var(--accent); }
+.fl-mini:disabled { opacity: 0.45; cursor: not-allowed; }
+.fl-mini.fechar:hover { background: var(--danger); color: var(--on-accent); }
+.fl-mini:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fl-mini.fl-expandir { width: auto; padding: 0 var(--space-1); display: inline-flex; align-items: center; justify-content: center; }
+.fl-barra .sn-ancora { display: inline-flex; }
+
+/* Popover da cor e menu ⋯ dentro da janela. */
+.fl-pop-cor {
+  position: absolute;
+  z-index: var(--z-popover);
+  top: calc(100% + var(--space-1));
+  left: 0;
+  max-width: calc(100vw - 2 * var(--space-2));
+  max-height: var(--pop-max-h, none);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  translate: var(--pop-dx, 0px) 0;
+}
+.fl-pop-cor.sn-abre-cima { top: auto; bottom: calc(100% + var(--space-1)); }
+.fl-pop-cor > * { flex: none; }
+.fl-pop-cor .legenda { padding: 0 var(--space-1); color: var(--text-muted); font-size: 12px; line-height: 16px; }
+.fl-pop-cor .sn-seletor-cor { padding: var(--space-1); }
+.fl-menu { width: 200px; }
+/* O menu da nota nunca passa da janela: largura e altura limitadas, rolagem interna (ver .sn-menu). */
+
+/* ===== Nota flutuante ===== */
+.fl-nota {
+  align-self: stretch;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  overflow: visible;
+}
+.fl-nota-corpo {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.fl-nota-corpo .sn-aviso { margin: 0; flex-wrap: nowrap; }
+.fl-nota-corpo .sn-aviso > span { flex: 1; min-width: 0; }
+.fl-nota-editor { flex: 1; min-height: 0; overflow: hidden; }
+.fl-nota-editor .sn-editor { height: 100%; min-height: 0; border-radius: 0; }
+.fl-nota-editor .sn-editor .cm-editor.cm-editor { height: 100%; min-height: 0; background: transparent; }
+.fl-nota-editor .sn-editor .cm-editor.cm-editor .cm-scroller { font: 400 13px/20px var(--font-sans); overflow: auto; }
+.fl-nota-editor .sn-editor .cm-editor.cm-editor .cm-content { padding: 0 0 var(--space-2); }
+.fl-rodape {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.fl-rodape .sn-salvo { font-size: 11px; line-height: 16px; }
+.fl-contagem { margin-left: auto; font-variant-numeric: tabular-nums; }
+.fl-estado-janela {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text-muted);
+}
+.fl-estado-janela strong { color: var(--text); }
+.fl-estado-janela p { margin: 0; }
+
+/* ===== Widget de Foco: card ===== */
+.wf-card-janela {
+  width: 320px;
+  max-width: 320px;
+  overflow: visible;
+  flex: none;
+  box-shadow: var(--shadow-pop);
+  transition: border-color var(--dur-media) var(--curva), background var(--dur-media) var(--curva);
+}
+.wf-card-janela .fl-barra { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.wf-corpos { min-height: 0; display: flex; flex-direction: column; }
+.wf-fila-aberta { max-height: 460px; }
+.wf-fila-aberta .wf-corpos { overflow-y: auto; }
+.wf-corpo { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
+.wf-divisor { border: 0; border-top: 1px solid var(--border); margin: 0; }
+
+.wf-tarefa { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.wf-check-area { flex: none; width: 20px; height: 20px; display: grid; place-items: center; cursor: pointer; }
+.wf-check-area .sn-check-tarefa { width: 20px; height: 20px; }
+.wf-check-area .sn-check-tarefa:checked::after { width: 6px; height: 10px; }
+.wf-tarefa-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.wf-tarefa-texto .wf-nome { flex: none; align-self: stretch; }
+.wf-nome {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 600 14px/20px var(--font-sans);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.wf-timer { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 28px; }
+.wf-tempo { font: 600 22px/28px var(--font-mono); letter-spacing: 0.5px; font-variant-numeric: tabular-nums; }
+.wf-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+  text-align: right;
+}
+.wf-meta b { color: var(--text); font-weight: 600; }
+.wf-estado { display: inline-flex; align-items: center; gap: var(--space-1); }
+.wf-ponto {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  animation: wf-pulso 1.8s ease-in-out infinite;
+}
+@keyframes wf-pulso { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.wf-sem-timer { font: 600 14px/20px var(--font-sans); color: var(--text-muted); }
+.wf-progresso {
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  overflow: hidden;
+}
+.wf-progresso > span {
+  display: block;
+  height: 100%;
+  width: var(--p, 0%);
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width var(--dur-media) linear;
+}
+.wf-progresso.esgotado > span { background: var(--warning); }
+.wf-controles { display: flex; gap: var(--space-2); }
+.wf-btn { min-height: 30px; padding: 0 var(--space-2); white-space: nowrap; }
+.wf-principal { flex: 1; }
+.wf-so-icone { width: 30px; padding: 0; flex: none; }
+.wf-proxima {
+  margin: 0;
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.wf-elipse { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-fixo { flex: none; white-space: nowrap; }
+
+/* Pausado: sem cor de alarme, tudo em text-muted. */
+.wf-pausado .wf-tempo { color: var(--text-muted); }
+.wf-pausado .wf-progresso > span { background: var(--text-muted); }
+.wf-selo-pausa { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); font-weight: 600; }
+
+/* Tempo esgotado: borda e realce em warning, sem modal e sem roubar o foco. */
+.wf-esgotado {
+  border-color: color-mix(in srgb, var(--warning) 55%, var(--border));
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
+  animation: wf-aviso 1.4s var(--curva) 1;
+}
+@keyframes wf-aviso {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warning) 50%, transparent); }
+  100% { box-shadow: 0 0 0 8px transparent; }
+}
+.wf-esgotado .wf-tempo { color: var(--warning); }
+.wf-esgotado .wf-meta svg { color: var(--warning); }
+.wf-alerta { display: inline-flex; align-items: center; gap: var(--space-1); }
+
+/* Concluindo: a tarefa feita sai riscada e a próxima entra; aviso com o tempo gasto. */
+.wf-troca { display: grid; }
+.wf-troca > * { grid-area: 1 / 1; }
+.wf-velha { opacity: 0; animation: wf-sai 900ms var(--curva) 1 both; pointer-events: none; }
+.wf-velha .wf-nome { text-decoration: line-through; text-decoration-color: var(--text-muted); color: var(--text-muted); }
+.wf-velha .sn-check-tarefa { animation: wf-pop 400ms var(--curva) 1; }
+.wf-nova { animation: wf-entra 600ms var(--curva) 1 both; }
+@keyframes wf-sai {
+  0% { opacity: 1; transform: none; }
+  45% { opacity: 0.6; transform: none; }
+  100% { opacity: 0; transform: translateY(calc(var(--space-2) * -1)); }
+}
+@keyframes wf-pop { 0% { transform: scale(0.8); } 45% { transform: scale(1.2); } 100% { transform: scale(1); } }
+@keyframes wf-entra { 0%, 40% { opacity: 0; transform: translateY(var(--space-2)); } 100% { opacity: 1; transform: none; } }
+.wf-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: 13px;
+  animation: sn-subir var(--dur-media) var(--curva) backwards;
+}
+.wf-toast-txt { display: inline-flex; align-items: center; gap: var(--space-2); }
+.wf-toast-txt svg { color: var(--success); }
+
+/* Chips de duração. */
+.wf-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.wf-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 12px/16px var(--font-sans);
+  cursor: pointer;
+  transition: background var(--dur-rapida) var(--curva), border-color var(--dur-rapida) var(--curva),
+    transform var(--dur-rapida) var(--curva);
+}
+.wf-chip:hover { background: var(--hover); }
+.wf-chip:active { transform: scale(0.97); }
+.wf-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.wf-chip svg { color: var(--accent); width: 12px; height: 12px; }
+.wf-rotulo { font-weight: 600; font-size: 12px; line-height: 16px; }
+.wf-campo-rotulo { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-width: 0; }
+.wf-linha-campo { display: flex; align-items: flex-end; gap: var(--space-2); }
+.wf-adicionar { display: flex; flex-direction: column; gap: var(--space-1); }
+.wf-campo-horario { display: flex; flex-direction: column; gap: var(--space-1); }
+.wf-campo-horario .wf-rotulo { display: inline-flex; align-items: center; gap: var(--space-1); }
+.wf-campo-horario .wf-rotulo > svg { color: var(--accent); }
+.wf-campo-enter { position: relative; display: block; }
+.wf-campo-enter .sn-campo { padding-right: var(--space-8); }
+.wf-campo-enter > svg {
+  position: absolute;
+  right: var(--space-2);
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.wf-dica-teclas { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.wf-dica-erro { color: var(--danger); }
+.wf-vazio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  color: var(--text-muted);
+}
+.wf-vazio svg { width: var(--icon-lg); height: var(--icon-lg); }
+.wf-vazio p { margin: 0; }
+.wf-vazio-titulo { font-weight: 600; color: var(--text); }
+
+/* Painel de definir timer: abre dentro do card, logo abaixo do botão; o card (e a janela) crescem
+   para baixo, então nada fica fora da janela. */
+.wf-btn-aberto { background: var(--hover); }
+.wf-pop {
+  position: static;
+  width: auto;
+  padding: var(--space-3);
+  gap: var(--space-2);
+  box-shadow: none;
+  animation: wf-pop-entra var(--dur-media) var(--curva) 1;
+}
+@keyframes wf-pop-entra { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: none; } }
+.wf-pop-titulo { margin: 0; font: 600 13px/20px var(--font-sans); }
+.wf-pop .wf-chips { flex-wrap: nowrap; }
+.wf-pop .wf-chip { flex: 1; min-height: 30px; }
+
+/* Fila aberta: pendentes, concluídas. */
+.wf-secao { display: flex; flex-direction: column; gap: var(--space-1); }
+.wf-titulo-secao {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  font: 600 12px/16px var(--font-sans);
+  color: var(--text-muted);
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+.wf-cont { font-variant-numeric: tabular-nums; }
+.wf-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: calc(5 * 32px + 4 * 2px);
+  overflow-y: auto;
+}
+.wf-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 32px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  transition: background var(--dur-rapida) var(--curva);
+}
+.wf-item:hover,
+.wf-item:focus-within { background: var(--hover); }
+.wf-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wf-item.arrastando { background: var(--surface); box-shadow: var(--shadow-pop); z-index: 2; }
+.wf-item.soltar-acima { box-shadow: 0 -2px 0 0 var(--accent); }
+.wf-item.soltar-abaixo { box-shadow: 0 2px 0 0 var(--accent); }
+.wf-alca-item {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 24px;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+  border-radius: var(--radius-sm);
+}
+.wf-alca-item:active { cursor: grabbing; }
+.wf-alca-item:focus-visible { outline: 2px solid var(--accent); }
+.wf-item-texto { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+.wf-item-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-dur {
+  flex: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--dur-rapida) var(--curva);
+}
+.wf-acoes {
+  position: absolute;
+  right: var(--space-1);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 2px;
+  padding-left: var(--space-2);
+  background: var(--hover);
+  border-radius: var(--radius-sm);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-rapida) var(--curva);
+}
+.wf-item:hover .wf-acoes,
+.wf-item:focus-within .wf-acoes { opacity: 1; pointer-events: auto; }
+.wf-item:hover .wf-dur,
+.wf-item:focus-within .wf-dur,
+.wf-item:hover .wf-horario-item,
+.wf-item:focus-within .wf-horario-item { opacity: 0; }
+.wf-horario-item { transition: opacity var(--dur-rapida) var(--curva); }
+.wf-acao {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--dur-rapida) var(--curva), color var(--dur-rapida) var(--curva);
+}
+.wf-acao > svg { width: var(--icon-sm); height: var(--icon-sm); }
+.wf-acao:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.wf-acao.perigo:hover { background: var(--danger); color: var(--on-accent); }
+.wf-acao:active { transform: scale(0.94); }
+.wf-acao:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wf-item.editando { flex-wrap: wrap; align-items: flex-start; padding: var(--space-1); background: var(--surface); box-shadow: inset 0 0 0 1px var(--accent); }
+.wf-edicao { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.wf-edicao .sn-campo { flex: 1 1 140px; width: auto; min-width: 0; }
+.wf-edicao .wf-edicao-dur { flex: 0 0 72px; }
+.wf-edicao .wf-edicao-hor { flex: 0 0 88px; }
+.wf-concluidas > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+}
+.wf-concluidas > summary::-webkit-details-marker { display: none; }
+.wf-concluidas > summary:hover { color: var(--text); }
+.wf-concluidas > summary svg { transition: transform var(--dur-rapida) var(--curva); }
+.wf-concluidas[open] > summary svg { transform: rotate(90deg); }
+.wf-concluidas ul { list-style: none; margin: 0; padding: 0 0 var(--space-1); display: flex; flex-direction: column; gap: var(--space-1); }
+.wf-concluidas li { display: flex; gap: var(--space-2); align-items: center; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.wf-concluidas li svg { color: var(--success); flex: none; }
+.wf-concluidas li > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-concluidas li time,
+.wf-concluidas li .wf-fixo { font-variant-numeric: tabular-nums; }
+.wf-aviso-card { margin: var(--space-3) var(--space-3) 0; }
+.wf-carregando { padding: var(--space-4); color: var(--text-muted); text-align: center; }
+
+/* ===== Widget de Foco: bolinha (pílula) ===== */
+/* A janela da bolinha é de 180x56 px e a pílula de 172x48 px fica no canto superior direito, com 4 px
+   de margem (medidas em geometriaFoco.ts e TAMANHO_BOLINHA, no Rust). O Rust mantém esse canto
+   parado (âncora "cima-direita"): o card abre para baixo. Nada passa dos 4 px de margem (sombra,
+   halo e levantar de 1 px), senão a janela cortaria em linha reta. A largura é fixa: não muda entre os
+   estados, para a janela não redimensionar. */
+.fl-raiz-bolinha {
+  justify-content: flex-start;
+  align-items: flex-end;
+  padding: var(--space-1);
+  box-sizing: border-box;
+}
+/* Em repouso só aparece o círculo de 48 px (o anel), colado à direita. Com o mouse por cima, a pílula
+   se expande para a ESQUERDA até 172 px e o texto aparece; só depois o card abre (atraso em
+   controleBolinha.ts, maior que a expansão). O wrap é quem muda de largura, então o mouse só "entra"
+   no que está visível. */
+.wf-pilula-wrap {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  align-self: flex-end;
+  margin-left: auto;
+  transition: width var(--dur-media) var(--curva);
+}
+.wf-pilula-wrap.wf-expandida { width: 172px; }
+.wf-pilula {
+  --pilula-cor: var(--accent);
+  position: relative;
+  width: 100%;
+  height: 48px;
+  box-sizing: border-box;
+  overflow: hidden;
+  /* 1 px de borda + 3 px de respiro + anel de 40 px + 3 px + 1 px = 48 px: o anel fica centrado. */
+  padding: 0 0 0 3px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: grab;
+  touch-action: none;
+  transition: transform var(--dur-rapida) var(--curva), box-shadow var(--dur-rapida) var(--curva),
+    border-color var(--dur-media) var(--curva);
+}
+/* Hover: levanta 1 px e a sombra cresce. Clique: feedback de pressionar. */
+.wf-pilula:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm), var(--shadow-pop); }
+.wf-pilula:active { cursor: grabbing; transform: scale(0.98); }
+.wf-pilula:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* O anel: trilha em --border, arco na cor do estado, pontas arredondadas, começando no topo e no
+   sentido horário. Traço de 3,5 px num anel de 40 px (32,5 px livres no centro para o tempo ou glifo). */
+.wf-pilula-anel {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--pilula-cor);
+}
+.wf-pilula-svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); pointer-events: none; }
+.wf-pilula-svg circle { fill: none; stroke-width: 3.5; stroke-linecap: round; }
+.wf-pilula-trilho { stroke: var(--border); }
+.wf-pilula-prog {
+  stroke: var(--pilula-cor);
+  /* Traço de 100 e vão de 200: com o anel vazio (--off: 100) nada aparece, nem a ponta redonda. */
+  stroke-dasharray: 100 200;
+  stroke-dashoffset: var(--off, 100);
+  /* O anel avança com suavidade a cada tique de 1 s, sem saltos. */
+  transition: stroke-dashoffset calc(var(--dur-media) * 5) linear, stroke var(--dur-media) var(--curva);
+}
+.wf-pilula-glifo { position: relative; width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+.wf-pilula-tempo {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.wf-pilula-tempo-duplo {
+  font-size: 9px;
+  line-height: 1.05;
+}
+
+/* As duas linhas: o título forte e o nome da tarefa, discreto e truncado com reticências. */
+.wf-pilula-texto {
+  position: absolute;
+  /* 3 px de respiro + anel de 40 px + 8 px de vão */
+  left: 51px;
+  right: var(--space-3);
+  top: 0;
+  bottom: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity var(--dur-rapida) var(--curva);
+}
+/* O texto aparece quando a pílula já se abriu um pouco para a esquerda. */
+.wf-expandida .wf-pilula-texto { opacity: 1; transition-delay: var(--dur-rapida); }
+.wf-pilula-titulo {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 18px;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.wf-pilula-sub {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Pausado, pronta para iniciar e sem timer: anel e glifo discretos, sem sombra de destaque. */
+.wf-pilula-pausado,
+.wf-pilula-parado,
+.wf-pilula-sem-timer { --pilula-cor: var(--text-muted); }
+.wf-pilula-pausado { box-shadow: none; }
+.wf-pilula-pausado:hover { box-shadow: var(--shadow-sm); }
+
+/* Tempo esgotado: contorno, anel e título em --warning, com um halo discreto. O contorno respira 2
+   vezes e para (não fica piscando). */
+.wf-pilula-esgotado {
+  --pilula-cor: var(--warning);
+  --pilula-halo: color-mix(in srgb, var(--warning) 22%, transparent);
+  border-color: var(--warning);
+  box-shadow: var(--shadow-sm), 0 0 0 2px var(--pilula-halo);
+  animation: wf-pilula-respira calc(var(--dur-media) * 8) var(--curva) 2;
+}
+.wf-pilula-esgotado:hover { box-shadow: var(--shadow-sm), var(--shadow-pop), 0 0 0 2px var(--pilula-halo); }
+.wf-pilula-esgotado .wf-pilula-sub { color: var(--warning); font-weight: 600; }
+@keyframes wf-pilula-respira {
+  0%, 100% { box-shadow: var(--shadow-sm), 0 0 0 2px var(--pilula-halo); }
+  50% { box-shadow: var(--shadow-sm), 0 0 0 3px color-mix(in srgb, var(--warning) 45%, transparent); }
+}
+
+/* Sem tarefa: o anel vira um círculo --accent-soft com o Plus, e a borda continua a normal. */
+.wf-pilula-vazio .wf-pilula-anel { border-radius: var(--radius-pill); background: var(--accent-soft); }
+.wf-pilula-vazio .wf-pilula-glifo { width: var(--icon-md); height: var(--icon-md); }
+
+/* Menos de 1 minuto: o título pulsa de leve uma vez por minuto (o ciclo de 60 s começa com o pulso). */
+.wf-pilula-urgente .wf-pilula-sub {
+  transform-origin: left center;
+  animation: wf-pilula-pulso 60s linear infinite;
+}
+@keyframes wf-pilula-pulso {
+  0% { transform: scale(1); }
+  1.5% { transform: scale(1.08); }
+  3%, 100% { transform: scale(1); }
+}
+
+/* Conclusão: o anel completa e o check dá um "pop" (1 -> 1,18 -> 1, ~280 ms). */
+.wf-pilula-concluindo .wf-pilula-prog { transition-duration: calc(var(--dur-media) * 2); transition-timing-function: var(--curva); }
+.wf-pilula-concluindo .wf-pilula-glifo { animation: wf-pilula-pop calc(var(--dur-media) * 1.4) var(--curva) 1; }
+@keyframes wf-pilula-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+/* Card ancorado na pílula: nasce do canto superior direito, logo abaixo dela, e cresce para baixo e
+   para a esquerda, sem salto (escala + opacidade ~200 ms, origem no canto superior direito). Os
+   atrasos de abrir (280 ms, depois da expansão da pílula) e fechar (400 ms) são do controle em controleBolinha.ts. */
+.wf-card {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  top: calc(100% + var(--space-2));
+  width: 320px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(0.6);
+  transform-origin: top right;
+  transition: opacity var(--dur-media) var(--curva), transform var(--dur-media) var(--curva),
+    visibility 0s linear var(--dur-media);
+}
+.wf-card::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--space-2); }
+.wf-card.wf-card-aberto {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+.wf-fixar[aria-pressed="true"] { color: var(--accent); }
+
+/* ===== Movimento reduzido ===== */
+@media (prefers-reduced-motion: reduce) {
+  .fl-raiz,
+  .wf-card,
+  .wf-pilula-wrap,
+  .wf-pilula-texto,
+  .wf-pilula,
+  .wf-pilula-prog,
+  .wf-progresso > span { transition: none; }
+  .wf-ponto,
+  .wf-esgotado,
+  .wf-pilula-esgotado,
+  .wf-pilula-urgente .wf-pilula-sub,
+  .wf-pilula-concluindo .wf-pilula-glifo,
+  .wf-pop,
+  .wf-toast,
+  .wf-nova,
+  .wf-velha,
+  .wf-velha .sn-check-tarefa { animation: none; }
+  .wf-velha { display: none; }
+  .wf-troca > * { grid-area: auto; }
+  .wf-pilula:hover,
+  .wf-pilula:active { transform: none; }
+}

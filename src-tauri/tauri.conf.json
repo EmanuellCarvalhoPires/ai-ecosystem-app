@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AI Ecosystem",
+  "version": "0.2.0",
+  "identifier": "com.aiecosystem.desktop",
+  "build": {
+    "beforeDevCommand": "node scripts/preparar-hook.mjs --debug && npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "node scripts/preparar-hook.mjs && npm run build",
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "AI Ecosystem",
+        "decorations": false,
+        "width": 960,
+        "height": 680,
+        "minWidth": 720,
+        "minHeight": 520,
+        "visible": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": ["nsis"],
+    "externalBin": ["binaries/ai-ecosystem-hook"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg5MjQxRjI1NThBRkU2RkQKUldUOTVxOVlKUjhraVR1VkVyRHBLNmh0eTRpaCtSSlRZZGJ2endMcDRLZzQ1NW55M0xMN0hiaTYK",
+      "endpoints": [
+        "https://github.com/EmanuellCarvalhoPires/ai-ecosystem-app/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+[package]
+name = "ai-ecosystem-logs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ai_ecosystem_logs"
+
+[dependencies]
+ai-ecosystem-core = { path = "../core" }
+ai-ecosystem-index = { path = "../index" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+regex = "1"
+fancy-regex = "0.13"
+unicode-normalization = "0.1"
+notify = "6"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[dev-dependencies]
+tempfile = "3"

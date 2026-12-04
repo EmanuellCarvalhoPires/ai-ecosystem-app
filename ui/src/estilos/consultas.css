@@ -1,0 +1,320 @@
+/* Consultas Dataview no editor e tela dos arquivos .base. Só variáveis do tema. */
+
+/* ---------- Consulta renderizada no editor ---------- */
+
+.cm-editor .cm-aie-consulta-widget {
+  margin: var(--space-2) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: default;
+  overflow-x: auto;
+}
+
+.cm-editor .cm-aie-consulta-cabeca {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  font-size: 12px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+}
+
+.cm-editor .cm-aie-consulta-identidade {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+}
+
+.cm-editor .cm-aie-consulta-tipo {
+  font-weight: 600;
+  color: var(--text);
+  flex: none;
+}
+
+.cm-editor .cm-aie-consulta-fonte {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cm-editor .cm-aie-consulta-contagem {
+  flex: none;
+}
+
+.cm-editor .cm-aie-consulta-acoes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.cm-editor .cm-aie-consulta-editar,
+.cm-editor .cm-aie-consulta-atualizar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-consulta-atualizar {
+  min-width: 28px;
+  padding: var(--space-1);
+}
+
+.cm-editor .cm-aie-consulta-editar:hover,
+.cm-editor .cm-aie-consulta-atualizar:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.cm-editor .cm-aie-consulta-atualizar svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.cm-editor .cm-aie-consulta-corpo {
+  padding: var(--space-2) var(--space-3);
+  /* O editor com quebra de linha herda overflow-wrap:anywhere; devolve o normal. */
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.cm-editor .cm-aie-consulta-lista,
+.cm-editor .cm-aie-consulta-lista-interna {
+  margin: 0;
+  padding-left: var(--space-6);
+}
+
+.cm-editor .cm-aie-consulta-lista-interna {
+  padding-left: var(--space-4);
+}
+
+.cm-editor .cm-aie-consulta-tabela {
+  border-collapse: collapse;
+  width: auto;
+  max-width: 100%;
+  font-size: 15px;
+  font-family: var(--font-note);
+}
+
+.cm-editor .cm-aie-consulta-tabela th,
+.cm-editor .cm-aie-consulta-tabela td {
+  border: 1px solid var(--border);
+  padding: var(--space-1) var(--space-3);
+  text-align: left;
+  vertical-align: top;
+  min-width: 6em;
+}
+
+.cm-editor .cm-aie-consulta-tabela th {
+  background: var(--sidebar);
+  font-weight: 600;
+}
+
+.cm-editor .cm-aie-consulta-ordenar {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+
+.cm-editor .cm-aie-consulta-tabela th[aria-sort="ascending"] .cm-aie-consulta-ordenar::after {
+  content: " ↑";
+}
+
+.cm-editor .cm-aie-consulta-tabela th[aria-sort="descending"] .cm-aie-consulta-ordenar::after {
+  content: " ↓";
+}
+
+.cm-editor .cm-aie-consulta-codigo-erro {
+  display: block;
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cm-editor .cm-aie-consulta-widget .cm-aie-wikilink {
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cm-editor .cm-aie-consulta-widget .cm-aie-wikilink:hover {
+  text-decoration: underline;
+}
+
+.cm-editor .cm-aie-consulta-erro {
+  margin: 0;
+  color: var(--danger);
+}
+
+.cm-editor .cm-aie-consulta-aviso {
+  margin: 0 0 var(--space-1);
+  color: var(--warning);
+}
+
+.cm-editor .cm-aie-consulta-vazia {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* ---------- Tela da base ---------- */
+
+.tela-base {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  max-width: 1100px;
+}
+
+.tela-base-cabeca {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tela-base-cabeca svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.tela-base-cabeca .botao svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tela-base-nome {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.tela-base-caminho {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tela-base-visoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tela-base-visoes .botao[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tela-base-barra-contexto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.tela-base-filtros {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+
+.tela-base-chip-filtro {
+  font-family: var(--font-mono);
+}
+
+.tela-base-ordenar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tela-base-ordenar:hover {
+  color: var(--text);
+}
+
+.tela-base th[aria-sort="ascending"] .tela-base-ordenar,
+.tela-base th[aria-sort="descending"] .tela-base-ordenar {
+  color: var(--text);
+}
+
+.tela-base-icone-ordem-inativo {
+  opacity: 0.45;
+}
+
+.tela-base-selo-formula {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.tela-base-col-principal {
+  min-width: 160px;
+}
+
+.tela-base-vazia {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.tela-base-erro-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.tela-base-lista {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.tela-base .aviso,
+.tela-base .erro {
+  margin: 0;
+}

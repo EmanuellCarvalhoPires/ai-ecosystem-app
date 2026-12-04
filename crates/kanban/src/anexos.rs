@@ -1,0 +1,156 @@
+//! Anexos de tickets armazenados na pasta oculta `.ai-kanban/anexos/<Quadro>/<Chave>/`.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use ai_ecosystem_core::erros::ErroNucleo;
+
+use crate::servico::{ErroKanban, ResultadoKanban, ServicoKanban};
+use crate::ticket::{registrar_atividade, Agora};
+use crate::tipos::{Anexo, Ticket};
+use crate::PASTA_ANEXOS;
+
+fn nome_base(caminho: &str) -> &str {
+    caminho.rsplit(['/', '\\']).next().unwrap_or(caminho)
+}
+
+fn eh_caminho_sistema(caminho: &str) -> bool {
+    let bytes = caminho.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'/' || bytes[2] == b'\\'))
+        || caminho.starts_with('/')
+        || caminho.starts_with("\\\\")
+}
+
+impl ServicoKanban {
+    /// Lê um arquivo (do sistema operacional, quando caminho absoluto/UNC, ou do cofre) e anexa ao ticket (`kanban_attach_file`).
+    pub fn anexar_arquivo(
+        &self,
+        caminho_ticket: &str,
+        caminho_quadro: &str,
+        caminho_origem: &str,
+        autor: &str,
+        agora: &Agora,
+    ) -> ResultadoKanban<Ticket> {
+        let nome_arquivo = nome_base(caminho_origem);
+        let nome_efetivo = if nome_arquivo.is_empty() {
+            "arquivo"
+        } else {
+            nome_arquivo
+        };
+
+        let dados = if eh_caminho_sistema(caminho_origem) {
+            std::fs::read(caminho_origem).map_err(|erro| {
+                ErroKanban::Nucleo(ErroNucleo::arquivo(Path::new(caminho_origem))(erro))
+            })?
+        } else {
+            self.cofre().ler_binario(caminho_origem)?
+        };
+
+        self.anexar_bytes(
+            caminho_ticket,
+            caminho_quadro,
+            nome_efetivo,
+            &dados,
+            autor,
+            agora,
+        )
+    }
+
+    /// Grava os bytes em `.ai-kanban/anexos/<Quadro>/<Chave>/<nome>` evitando colisões e registra o anexo na nota (`attachFile`).
+    pub fn anexar_bytes(
+        &self,
+        caminho_ticket: &str,
+        caminho_quadro: &str,
+        nome_arquivo: &str,
+        dados: &[u8],
+        autor: &str,
+        agora: &Agora,
+    ) -> ResultadoKanban<Ticket> {
+        let autor_efetivo = self.autor_atual(autor);
+        let mut caminho_gravado: Option<String> = None;
+
+        self.atualizar_nota_ticket(caminho_ticket, agora, |ticket| {
+            let quadro_limpo = self.sanitizar_titulo(
+                nome_base(caminho_quadro)
+                    .strip_suffix(".md")
+                    .unwrap_or(nome_base(caminho_quadro)),
+            );
+            let pasta_quadro = if quadro_limpo.is_empty() {
+                "Board"
+            } else {
+                &quadro_limpo
+            };
+
+            let chave_ou_titulo = ticket
+                .key
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&ticket.file_title);
+            let ticket_limpo = self.sanitizar_titulo(chave_ou_titulo);
+            let pasta_ticket = if ticket_limpo.is_empty() {
+                "Ticket"
+            } else {
+                &ticket_limpo
+            };
+
+            let pasta = format!("{PASTA_ANEXOS}/{pasta_quadro}/{pasta_ticket}");
+            self.cofre().criar_pasta(&pasta)?;
+
+            let nome_sanitizado = self
+                .sanitizar_titulo(nome_base(nome_arquivo))
+                .trim_end_matches('.')
+                .to_string();
+            let nome_seguro = if nome_sanitizado.is_empty() {
+                "arquivo".to_string()
+            } else {
+                nome_sanitizado
+            };
+
+            let (base, ext) = match nome_seguro.rfind('.') {
+                Some(ponto) if ponto > 0 => (&nome_seguro[..ponto], &nome_seguro[ponto..]),
+                _ => (nome_seguro.as_str(), ""),
+            };
+
+            let ocupados: HashSet<String> =
+                ticket.attachments.iter().map(|a| a.path.clone()).collect();
+            let mut nome_final = nome_seguro.clone();
+            let mut contador = 2usize;
+
+            loop {
+                let candidato = format!("{pasta}/{nome_final}");
+                let em_anexos = ocupados.contains(&candidato);
+                let em_disco_de_outro = self.cofre().existe(&candidato)
+                    && caminho_gravado.as_deref() != Some(candidato.as_str());
+                if !em_anexos && !em_disco_de_outro {
+                    break;
+                }
+                nome_final = format!("{base} ({contador}){ext}");
+                contador += 1;
+            }
+
+            let caminho_anexo = format!("{pasta}/{nome_final}");
+            if caminho_gravado.as_deref() != Some(caminho_anexo.as_str()) {
+                if let Some(antigo) = caminho_gravado.take() {
+                    let _ = self.cofre().remover(&antigo);
+                }
+                self.cofre().gravar_binario(&caminho_anexo, dados)?;
+                caminho_gravado = Some(caminho_anexo.clone());
+            }
+
+            ticket.attachments.push(Anexo {
+                name: nome_final.clone(),
+                path: caminho_anexo,
+            });
+            registrar_atividade(
+                ticket,
+                &autor_efetivo,
+                &format!("anexou \"{nome_final}\""),
+                agora,
+            );
+            Ok(true)
+        })
+    }
+}

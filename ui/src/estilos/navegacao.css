@@ -1,0 +1,1212 @@
+/* Estilos da navegação do cofre (M12): visões do painel, árvore de arquivos e
+   menu de contexto. Só variáveis do tema. */
+
+/* Faixa de visões do painel esquerdo (zona 3a, alinhada à faixa de abas). */
+.visoes-painel {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  min-width: 0;
+  height: var(--tabbar-height);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.visao-botao,
+.arvore-botao {
+  width: var(--ribbon-button);
+  height: var(--tree-row-height);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.arvore-botao {
+  width: var(--space-6);
+  height: var(--space-6);
+}
+
+.visao-botao:hover,
+.arvore-botao:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.arvore-botao:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.arvore-botao:disabled:hover {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.visao-botao[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.visao-botao:focus-visible,
+.arvore-botao:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.visao-botao svg,
+.arvore-botao svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+/* Barra de ações da árvore (zona 3b, alinhada à barra de navegação). */
+.arvore-barra,
+.arvore-ferramentas {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  min-width: 0;
+  height: var(--navbar-height);
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Lista da árvore. */
+.arvore {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-2) var(--space-2) var(--space-6);
+}
+
+.arvore-linha {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--tree-row-height);
+  padding-left: calc(var(--space-2) + var(--space-4) * var(--nivel, 0));
+  padding-right: var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.arvore-linha:hover {
+  background: var(--hover);
+}
+
+.arvore-linha[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+.arvore-linha[aria-current="true"] {
+  color: var(--accent);
+}
+
+.arvore-linha:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.arvore-linha svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+}
+
+.arvore-linha[aria-current="true"] svg {
+  color: var(--accent);
+}
+
+/* Lugar da seta nas linhas de arquivo, para alinhar com as pastas. */
+.arvore-sem-seta {
+  flex: none;
+  width: var(--icon-sm);
+}
+
+.arvore-rotulo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arvore-linha .arvore-icone-kanban,
+.arvore-icone-kanban {
+  color: var(--accent);
+}
+
+.arvore-selo-tipo {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  line-height: 1.4;
+  padding: 1px var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  color: var(--text-muted);
+}
+
+.arvore-linha > .arvore-selo-tipo {
+  margin-left: auto;
+}
+
+.arvore-selo-kanban {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Pasta (ou a raiz) sob o cursor ao arrastar. */
+.arvore-alvo-soltar {
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+  background: var(--accent-soft);
+}
+
+.arvore.arvore-alvo-soltar {
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent-soft) 40%, transparent);
+}
+
+/* Aviso de erro no topo do painel esquerdo, com botão para dispensar. */
+.painel-erro {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.painel-erro > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.painel-erro .botao-painel {
+  width: var(--space-6);
+  height: var(--space-6);
+  align-self: flex-start;
+}
+
+/* Erro do nome digitado: balão colado sob o campo de renomear. */
+.arvore-linha {
+  position: relative;
+}
+
+.arvore-erro-nome {
+  position: absolute;
+  top: 100%;
+  left: var(--space-2);
+  right: var(--space-2);
+  z-index: 2;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.arvore-campo[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* Aviso do que acabou de acontecer (mover, excluir), sob a barra de ações. */
+.arvore-aviso {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+}
+
+/* Ação destrutiva confirmada (ex.: excluir). */
+.botao-perigo {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--bg);
+}
+
+.botao-perigo:hover {
+  background: var(--danger);
+  filter: brightness(1.08);
+}
+
+/* Campo de renomear: mesma altura da linha. */
+.arvore-campo {
+  height: var(--tree-row-height);
+  min-width: 0;
+  flex: 1;
+  padding: 0 var(--space-1);
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+}
+
+/* Menu de contexto. */
+.menu-contexto {
+  position: fixed;
+  z-index: 50;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+  padding: var(--space-1);
+}
+
+.menu-contexto:focus {
+  outline: none;
+}
+
+.menu-contexto-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tree-row-height);
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Hover e foco precisam se destacar do fundo do menu (--surface) nos dois temas:
+   fundo de destaque e faixa de acento na borda esquerda. */
+.menu-contexto-item:hover,
+.menu-contexto-item:focus-visible,
+.menu-contexto-item:focus {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+  outline: none;
+}
+
+.menu-contexto-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.menu-contexto-item[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.menu-contexto-item svg,
+.menu-contexto-sem-icone {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+}
+
+.menu-contexto-rotulo {
+  flex: 1;
+}
+
+.menu-contexto-atalho {
+  margin-left: var(--space-4);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.menu-contexto-perigo,
+.menu-contexto-perigo svg {
+  color: var(--danger);
+}
+
+.menu-contexto-separador {
+  margin: var(--space-1) 0;
+  border-top: 1px solid var(--border);
+}
+
+/* Aba de arquivo sem visualizador próprio. */
+.visualizador-padrao {
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.visualizador-padrao > svg {
+  width: var(--space-8);
+  height: var(--space-8);
+  color: var(--text-muted);
+}
+
+.visualizador-padrao h2,
+.visualizador-padrao p {
+  margin: 0;
+}
+
+/* Painel direito: abas de Sumário, Menções e Links de saída. */
+.painel-direito-abas {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.sumario-item {
+  padding-left: calc(var(--space-2) + var(--space-3) * (var(--nivel, 1) - 1));
+  min-height: var(--tree-row-height);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.sumario-item:hover {
+  background: var(--hover);
+}
+
+.mencao-grupo,
+.mencao-ocorrencia {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.link-nao-resolvido {
+  color: var(--text-muted);
+}
+
+/* Prévia de nota (Ctrl ou Cmd sobre um wikilink). */
+.previa-nota {
+  position: fixed;
+  z-index: 60;
+  width: 420px;
+  max-height: 360px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+
+.previa-nota-corpo {
+  max-height: 320px;
+  overflow: auto;
+}
+
+/* Complementos do painel direito e da prévia. */
+.painel-direito-corpo {
+  padding-top: var(--space-2);
+}
+
+.lista-painel {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.painel-direito-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--tree-row-height);
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.painel-direito-item {
+  cursor: pointer;
+}
+
+button.painel-direito-item:hover {
+  background: var(--hover);
+}
+
+button.painel-direito-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.painel-direito-item.sumario-item {
+  padding-left: calc(var(--space-2) + var(--space-3) * (var(--nivel, 1) - 1));
+}
+
+.painel-direito-item.mencao-ocorrencia {
+  padding-left: var(--space-6);
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.painel-direito-item.link-nao-resolvido {
+  color: var(--text-muted);
+}
+
+.mencao-origem {
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+  row-gap: 0;
+}
+
+.mencao-nome {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.mencao-pasta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.previa-nota-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.previa-nota-cabecalho svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+}
+
+.previa-nota-nome {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.previa-nota-abrir {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.previa-nota-abrir:hover {
+  text-decoration: underline;
+}
+
+.previa-nota-abrir:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.previa-nota-aviso {
+  margin: 0;
+  padding: var(--space-3);
+}
+
+.previa-nota-corpo .cm-editor.cm-editor .cm-content {
+  max-width: none;
+  padding: var(--space-3) var(--space-4);
+}
+
+/* Visões Busca, Tags e Favoritos do painel esquerdo (M12). */
+.busca-painel,
+.tags-painel,
+.favoritos-painel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* Painel das visões do cofre: coluna com a faixa de visões (e a barra de ações)
+   fixas no topo; só a lista da visão rola, por dentro. */
+.painel-esquerdo:has(> .visoes-painel) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.painel-esquerdo:has(> .visoes-painel) > .visoes-painel,
+.painel-esquerdo:has(> .visoes-painel) > .arvore-barra,
+.painel-esquerdo:has(> .visoes-painel) > .arvore-ferramentas,
+.painel-esquerdo:has(> .visoes-painel) > .legenda {
+  flex: none;
+}
+
+.painel-esquerdo:has(> .visoes-painel) > .busca-painel,
+.painel-esquerdo:has(> .visoes-painel) > .tags-painel,
+.painel-esquerdo:has(> .visoes-painel) > .favoritos-painel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.painel-esquerdo:has(> .visoes-painel) > .busca-painel > .lista-painel,
+.painel-esquerdo:has(> .visoes-painel) > .favoritos-painel > .lista-painel,
+.painel-esquerdo:has(> .visoes-painel) > .tags-painel > .tags-notas > .lista-painel {
+  padding: var(--space-2);
+}
+
+/* Tags diferenciam maiúsculas: o título da lista mostra a tag como ela é. */
+.tags-notas .rotulo-painel {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.busca-campo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  height: var(--navbar-height);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.busca-campo > svg {
+  position: absolute;
+  left: var(--space-4);
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.busca-campo .campo {
+  min-width: 0;
+  height: var(--tree-row-height);
+  padding-left: var(--space-8);
+  font-size: 13px;
+}
+
+.busca-grupo {
+  display: flex;
+  flex-direction: column;
+}
+
+.busca-grupo .arvore-linha {
+  padding-left: var(--space-1);
+}
+
+.busca-grupo-nome {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.busca-grupo-pasta {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.busca-trecho {
+  display: block;
+  width: calc(100% - var(--space-4));
+  margin-left: var(--space-4);
+  font-size: 12.5px;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.busca-trecho:hover {
+  background: var(--hover);
+}
+
+.busca-trecho:focus-visible,
+.busca-grupo-nome:focus-visible,
+.favorito-abrir:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.busca-destaque {
+  background: var(--accent-soft);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+}
+
+.busca-secao {
+  display: block;
+  font-size: 11px;
+}
+
+.tags-item,
+.favorito-item {
+  min-height: var(--tree-row-height);
+}
+
+.tags-item .tags-seta {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.tags-total {
+  margin-left: auto;
+  font-size: 11px;
+}
+
+.tags-notas {
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.tags-icone-nota {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+}
+
+.favoritos-alternar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--tree-row-height);
+  font-size: 12.5px;
+}
+
+.favoritos-alternar svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.favorito-abrir {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.favorito-abrir:disabled {
+  cursor: default;
+}
+
+.favorito-ausente {
+  flex: none;
+  font-size: 11px;
+}
+
+.item-esmaecido {
+  color: var(--text-muted);
+}
+
+.favorito-arrastando {
+  opacity: 0.5;
+}
+
+/* Ponto de soltar de uma aba arrastada. */
+.aba-alvo-soltar {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* Opção "Criar nota" do seletor de notas. */
+.item-criar-nota {
+  color: var(--accent);
+}
+
+.item-criar-nota svg {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  align-self: center;
+}
+
+/* Faixa das visões: os quatro botões e, à direita, a nota diária. */
+.visoes-abas {
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+/* À direita quando cabe na mesma linha; se quebrar, vai para a linha de baixo
+   e fica à direita também. */
+.visao-nota-diaria {
+  flex: none;
+  margin-left: auto;
+}
+
+/* Grafo do cofre (M12). */
+.tela-grafo {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.grafo-area {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.grafo-area canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.grafo-area canvas:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.grafo-aviso {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  font-size: 12px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.grafo-aviso p {
+  margin: 0;
+}
+
+/* Barra de controles de zoom, enquadrar e lista navegável (canto inferior esquerdo). */
+.grafo-controles {
+  position: absolute;
+  left: var(--space-2);
+  bottom: var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.grafo-controle-botao {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.grafo-controle-botao:hover,
+.grafo-controle-botao-ativo {
+  color: var(--accent);
+  background: var(--hover);
+}
+
+.grafo-controle-botao:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.grafo-controle-botao svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+/* Lista navegável por teclado dos nós visíveis no grafo. */
+.grafo-lista-painel {
+  position: absolute;
+  left: var(--space-2);
+  bottom: calc(var(--space-8) + var(--space-6));
+  width: min(320px, calc(100% - var(--space-4)));
+  max-height: min(360px, calc(100% - var(--space-12, 96px)));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+
+.grafo-lista-topo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.grafo-lista-topo h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.grafo-lista-nos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.grafo-lista-nos:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.grafo-item-no {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.grafo-item-no:hover {
+  background: var(--hover);
+}
+
+.grafo-item-no-selecionado {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.grafo-item-rotulo {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grafo-item-abrir {
+  flex: none;
+  font-size: 12px;
+}
+
+/* Histórico de um arquivo (M12). */
+.modal-historico {
+  max-width: 900px;
+  width: 90vw;
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: var(--space-3);
+}
+
+.modal-historico > h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.historico-lista {
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.historico-detalhe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.historico-previa {
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+
+/* Painel de filtros do grafo: sobreposto ao canto superior direito da área. */
+.grafo-painel {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  bottom: var(--space-2);
+  width: min(288px, calc(100% - var(--space-4)));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.grafo-painel-alternar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-muted);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.grafo-painel-alternar:hover,
+.grafo-painel-alternar[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.grafo-painel-alternar:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.grafo-painel-alternar svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.grafo-painel-corpo {
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+
+.grafo-secao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.grafo-secao + .grafo-secao {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.grafo-secao h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.grafo-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 13px;
+}
+
+.grafo-interruptor {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  cursor: pointer;
+}
+
+.grafo-interruptor::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: transform 120ms ease;
+}
+
+.grafo-interruptor[aria-checked="true"] {
+  background: var(--accent);
+}
+
+.grafo-interruptor[aria-checked="true"]::after {
+  transform: translateX(14px);
+}
+
+.grafo-interruptor:focus-visible,
+.grafo-amostra:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.grafo-controle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 13px;
+}
+
+.grafo-controle-topo {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.grafo-controle output {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.grafo-controle input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.grafo-painel-corpo .grafo-filtro {
+  height: var(--space-8);
+  font-size: 13px;
+}
+
+.grafo-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.grafo-grupo-topo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.grafo-amostras {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.grafo-amostra {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+}
+
+.grafo-amostra[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.grafo-painel-corpo .grafo-botao {
+  height: var(--space-8);
+  width: 100%;
+  justify-content: center;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+
+.grafo-botao svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.grafo-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.grafo-painel-corpo .grafo-preset {
+  height: var(--space-8);
+  padding: 0 var(--space-2);
+  justify-content: center;
+  font-size: 12px;
+}
+
+.grafo-painel-corpo .grafo-preset-ativo {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}

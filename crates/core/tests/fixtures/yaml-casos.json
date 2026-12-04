@@ -1,0 +1,568 @@
+[
+  {
+    "nome": "mapa_completo_kanban_skills",
+    "valor": {
+      "status": "Em Andamento",
+      "labels": ["Bug", "Feature"],
+      "dates": {
+        "start": "2026-11-01",
+        "due": "2026-11-15",
+        "completed": false
+      },
+      "skills": [
+        {
+          "harness": "claude",
+          "name": "grill-me"
+        }
+      ]
+    }
+  },
+  {
+    "nome": "quadro_kanban_realista",
+    "valor": {
+      "kanban-plugin": "board",
+      "kanban-key": "AIE",
+      "kanban-next-id": 14,
+      "kanban-done-columns": ["Concluído", "Arquivado"],
+      "hide-tags-in-title": true
+    }
+  },
+  {
+    "nome": "titulo_com_acento_e_emoji",
+    "valor": {
+      "title": "🚀 Lançamento da versão 2.0 — Ação rápida"
+    }
+  },
+  {
+    "nome": "titulo_com_dois_pontos_espaco",
+    "valor": {
+      "title": "Etapa 2: compatibilidade YAML"
+    }
+  },
+  {
+    "nome": "texto_dois_pontos_sem_espaco",
+    "valor": {
+      "url": "https://exemplo.com:8080/caminho"
+    }
+  },
+  {
+    "nome": "texto_termina_dois_pontos",
+    "valor": {
+      "rotulo": "atenção:"
+    }
+  },
+  {
+    "nome": "texto_comecando_hifen_espaco",
+    "valor": {
+      "item": "- primeiro"
+    }
+  },
+  {
+    "nome": "texto_apenas_hifen",
+    "valor": {
+      "simbolo": "-"
+    }
+  },
+  {
+    "nome": "texto_hifen_colado",
+    "valor": {
+      "flag": "-rf"
+    }
+  },
+  {
+    "nome": "texto_comecando_interrogacao_espaco",
+    "valor": {
+      "pergunta": "? dúvida"
+    }
+  },
+  {
+    "nome": "texto_comecando_tralha",
+    "valor": {
+      "tag": "#importante"
+    }
+  },
+  {
+    "nome": "texto_com_comentario_inline",
+    "valor": {
+      "nota": "valor # comentário"
+    }
+  },
+  {
+    "nome": "texto_indicadores_yaml_inicio",
+    "valor": {
+      "arroba": "@usuario",
+      "crase": "`codigo`",
+      "pipe": "| literal",
+      "maior": "> dobrado",
+      "porcento": "%YAML",
+      "ecomercial": "&ancora",
+      "asterisco": "*alias",
+      "exclamacao": "!tag"
+    }
+  },
+  {
+    "nome": "texto_colchetes_e_chaves",
+    "valor": {
+      "colchete": "[a, b]",
+      "chave": "{x: 1}",
+      "meio": "a[0]"
+    }
+  },
+  {
+    "nome": "string_parece_booleano_true",
+    "valor": {
+      "s1": "true",
+      "s2": "True",
+      "s3": "TRUE",
+      "s4": "false",
+      "s5": "False",
+      "s6": "FALSE"
+    }
+  },
+  {
+    "nome": "string_yaml11_nao_booleano_no_core",
+    "valor": {
+      "s1": "yes",
+      "s2": "no",
+      "s3": "on",
+      "s4": "off",
+      "s5": "y",
+      "s6": "n"
+    }
+  },
+  {
+    "nome": "string_parece_null_e_til",
+    "valor": {
+      "a": "null",
+      "b": "Null",
+      "c": "NULL",
+      "d": "~"
+    }
+  },
+  {
+    "nome": "string_parece_numeros",
+    "valor": {
+      "int": "123",
+      "neg": "-3",
+      "pos": "+42",
+      "flt": "1.5",
+      "ponto": ".5",
+      "exp": "1e3",
+      "hex": "0x1f",
+      "oct": "0o77",
+      "inf": ".inf",
+      "nan": ".NaN"
+    }
+  },
+  {
+    "nome": "string_parece_data",
+    "valor": {
+      "data": "2026-11-05",
+      "iso": "2026-11-05T14:30:00Z"
+    }
+  },
+  {
+    "nome": "string_vazia",
+    "valor": {
+      "vazio": ""
+    }
+  },
+  {
+    "nome": "string_so_espacos",
+    "valor": {
+      "um": " ",
+      "tres": "   "
+    }
+  },
+  {
+    "nome": "string_espacos_nas_pontas",
+    "valor": {
+      "inicio": " antes",
+      "fim": "depois ",
+      "ambos": " meio "
+    }
+  },
+  {
+    "nome": "string_com_tabulacao",
+    "valor": {
+      "meio": "coluna1\tcoluna2",
+      "so_tab": "\t",
+      "espaco_tab": " \t"
+    }
+  },
+  {
+    "nome": "string_aspas_simples_e_duplas",
+    "valor": {
+      "duplas": "tem \"aspas\" duplas",
+      "simples": "tem 'aspas' simples",
+      "ambas": "ambas ' e \" misturadas",
+      "forca_simples": "com \"aspas\" e espaço no fim "
+    }
+  },
+  {
+    "nome": "string_controle_ascii",
+    "valor": {
+      "nulo": "a\u0000b",
+      "bell": "alerta\u0007fim",
+      "esc": "seq\u001b[0m",
+      "soh": "\u0001inicio"
+    }
+  },
+  {
+    "nome": "string_controle_longa_com_quebra",
+    "valor": {
+      "ctrl": "\u0001primeira linha\nsegunda linha com bastante conteúdo para passar de quarenta caracteres"
+    }
+  },
+  {
+    "nome": "string_multilinha_strip",
+    "valor": {
+      "notas": "linha um\nlinha dois\nlinha três"
+    }
+  },
+  {
+    "nome": "string_multilinha_clip",
+    "valor": {
+      "notas": "linha um\nlinha dois\n"
+    }
+  },
+  {
+    "nome": "string_multilinha_keep",
+    "valor": {
+      "notas": "linha um\nlinha dois\n\n",
+      "fim": true
+    }
+  },
+  {
+    "nome": "string_multilinha_apenas_quebra",
+    "valor": {
+      "nl1": "\n",
+      "nl2": "\n\n",
+      "fim": true
+    }
+  },
+  {
+    "nome": "string_multilinha_indentada_na_primeira_linha",
+    "valor": {
+      "bloco": "  recuada\nnormal\n  recuada de novo"
+    }
+  },
+  {
+    "nome": "string_multilinha_espaco_antes_do_fim",
+    "valor": {
+      "caso1": " \n ",
+      "caso2": "texto\n "
+    }
+  },
+  {
+    "nome": "string_multilinha_linha_com_espacos",
+    "valor": {
+      "bloco": "linha1\n \nlinha3"
+    }
+  },
+  {
+    "nome": "string_multilinha_dobra_bloco_folded",
+    "valor": {
+      "descricao": "curta\nsegunda linha longa o suficiente para precisar dobrar dentro de um bloco folded acima de oitenta colunas no resultado final"
+    }
+  },
+  {
+    "nome": "string_multilinha_estouro_volta_literal",
+    "valor": {
+      "codigo": "primeira linha\nsemespaco_semespaco_semespaco_semespaco_semespaco_semespaco_semespaco_semespaco_semespaco"
+    }
+  },
+  {
+    "nome": "string_multilinha_com_linha_indentada_no_meio",
+    "valor": {
+      "texto": "parágrafo inicial\n  linha indentada que não deve ser dobrada mesmo que tenha um texto comprido ultrapassando oitenta colunas\nparágrafo final"
+    }
+  },
+  {
+    "nome": "dobra_79_caracteres",
+    "valor": {
+      "k": "palavra palavra palavra palavra palavra palavra palavra palavra palavra palavra"
+    }
+  },
+  {
+    "nome": "dobra_80_caracteres",
+    "valor": {
+      "k": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "nome": "dobra_81_caracteres_com_espacos",
+    "valor": {
+      "k": "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a b"
+    }
+  },
+  {
+    "nome": "dobra_150_caracteres_com_espacos",
+    "valor": {
+      "resumo": "Este é um texto longo com mais de cento e cinquenta caracteres pensado para exercitar exatamente a dobra de linha em oitenta colunas com acentuação e espaços normais"
+    }
+  },
+  {
+    "nome": "dobra_200_caracteres_com_espacos",
+    "valor": {
+      "descricao": "A compatibilidade entre o núcleo em Rust do aplicativo desktop e os plugins TypeScript do Obsidian garante que nenhuma nota ou cartão do quadro Kanban sofra alterações inesperadas quando editada pelos dois sistemas em conjunto"
+    }
+  },
+  {
+    "nome": "url_longa_sem_espacos",
+    "valor": {
+      "link": "https://exemplo.com.br/workspace/projeto/repositorio/commits/1234567890abcdef1234567890abcdef1234567890"
+    }
+  },
+  {
+    "nome": "dobra_aninhada_profunda",
+    "valor": {
+      "nivel1": {
+        "nivel2": {
+          "nivel3": {
+            "texto": "uma frase comprida dentro de mapas profundamente aninhados para conferir a coluna de corte e a indentação das linhas seguintes"
+          }
+        }
+      }
+    }
+  },
+  {
+    "nome": "lista_vazia",
+    "valor": []
+  },
+  {
+    "nome": "mapa_vazio",
+    "valor": {}
+  },
+  {
+    "nome": "colecoes_vazias_aninhadas",
+    "valor": {
+      "a": {},
+      "b": [],
+      "c": {
+        "d": [],
+        "e": {}
+      }
+    }
+  },
+  {
+    "nome": "lista_de_listas",
+    "valor": [
+      [1, 2],
+      [3, [4, 5]],
+      []
+    ]
+  },
+  {
+    "nome": "lista_de_mapas",
+    "valor": [
+      { "a": 1, "b": 2 },
+      {},
+      { "c": [{ "d": 3 }] }
+    ]
+  },
+  {
+    "nome": "lista_com_mapas_e_multilinha",
+    "valor": [
+      {
+        "nome": "primeiro",
+        "corpo": "l1\nl2",
+        "itens": ["x", "y"]
+      },
+      {
+        "nome": "segundo",
+        "meta": {}
+      }
+    ]
+  },
+  {
+    "nome": "mapa_com_valor_null",
+    "valor": {
+      "a": null,
+      "b": 1,
+      "c": null
+    }
+  },
+  {
+    "nome": "chaves_especiais",
+    "valor": {
+      "": "vazia",
+      " ": "espaco",
+      "kanban-done-columns": ["Feito"],
+      "chave com espaco": "ok",
+      "true": "bool_chave",
+      "123": "num_chave",
+      "- hifen": "hifen_chave",
+      "a: b": "dois_pontos_chave"
+    }
+  },
+  {
+    "nome": "numeros_diversos",
+    "valor": {
+      "um": 1,
+      "decimal": 1.5,
+      "zero": 0,
+      "neg": -3,
+      "cientifico": 1e3,
+      "muito_pequeno": 1e-7,
+      "muito_grande": 1e21
+    }
+  },
+  {
+    "nome": "booleanos_raiz_e_mapa",
+    "valor": {
+      "verdadeiro": true,
+      "falso": false
+    }
+  },
+  {
+    "nome": "raiz_null",
+    "valor": null
+  },
+  {
+    "nome": "raiz_true",
+    "valor": true
+  },
+  {
+    "nome": "raiz_false",
+    "valor": false
+  },
+  {
+    "nome": "raiz_numero",
+    "valor": 42
+  },
+  {
+    "nome": "raiz_string_simples",
+    "valor": "simples"
+  },
+  {
+    "nome": "raiz_string_vazia",
+    "valor": ""
+  },
+  {
+    "nome": "raiz_string_multilinha",
+    "valor": "linha 1\nlinha 2"
+  },
+  {
+    "nome": "raiz_string_marcador_hifens",
+    "valor": "---"
+  },
+  {
+    "nome": "raiz_string_marcador_pontos",
+    "valor": "..."
+  },
+  {
+    "nome": "lista_escalares_variados",
+    "valor": ["", null, true, 0, -5, 2.5, "b: c", "l1\nl2", "---"]
+  },
+  {
+    "nome": "aspas_simples_dobrada_em_80",
+    "valor": {
+      "texto": "uma frase longa com \"aspas\" duplas e vários espaços no meio para testar aspas simples dobradas em oitenta colunas "
+    }
+  },
+  {
+    "nome": "aspas_duplas_dobrada_palavra_gigante",
+    "valor": {
+      "texto": "\u0001a\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  {
+    "nome": "aspas_duplas_quebras_espacos",
+    "valor": {
+      "texto": "\u0001primeira linha \n segunda linha com texto suficiente para dobrar em múltiplas linhas no YAML"
+    }
+  },
+  {
+    "nome": "chave_implicita_muito_longa_explicita",
+    "valor": {
+      "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk": 1
+    }
+  },
+  {
+    "nome": "escape_barra_n_e_barra_u_literal_em_string_longa",
+    "valor": {
+      "a": "\u0001aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\nbbbb",
+      "b": "\u0001aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\u0001bbbb"
+    }
+  },
+  {
+    "nome": "bloco_mapa_iniciado_com_nl_e_espaco",
+    "valor": {
+      "a": "\n linha1\nlinha2"
+    }
+  },
+  {
+    "nome": "bloco_mapa_iniciado_com_espaco",
+    "valor": {
+      "a": " linha1\nlinha2"
+    }
+  },
+  {
+    "nome": "bloco_com_espaco_antes_de_nl_final",
+    "valor": {
+      "a": "texto\n \n",
+      "b": 1
+    }
+  },
+  {
+    "nome": "raiz_marcador_apos_quebra_linha",
+    "valor": "abc\n---"
+  },
+  {
+    "nome": "raiz_marcador_fim_apos_quebra_linha",
+    "valor": "abc\n..."
+  },
+  {
+    "nome": "raiz_marcador_diretiva_apos_quebra_linha",
+    "valor": "abc\n%YAML 1.2"
+  },
+  {
+    "nome": "mapa_com_chaves_marcador",
+    "valor": {
+      "---": 1,
+      "...": 2,
+      "%diretiva": 3,
+      "a": "abc\n---"
+    }
+  },
+  {
+    "nome": "dobra_escalar_longo_em_lista_raiz_e_mapa",
+    "valor": {
+      "raiz_lista_plain": [
+        "uma frase suficientemente longa dentro de uma lista na raiz que precisa dobrar com dois espacos e nao quatro espacos"
+      ],
+      "mapa_lista_plain": {
+        "itens": [
+          "uma frase suficientemente longa dentro de uma lista em um mapa que precisa dobrar com quatro espacos"
+        ]
+      }
+    }
+  },
+  {
+    "nome": "dobra_escalar_plain_na_raiz",
+    "valor": "uma frase suficientemente longa diretamente na raiz do documento que deve dobrar sem recuo inicial nenhum"
+  },
+  {
+    "nome": "dobra_aspas_simples_na_raiz_e_lista",
+    "valor": [
+      "um texto longo com \"aspas\" duplas dentro de uma lista na raiz para validar recuo dois e nao quatro espacos"
+    ]
+  },
+  {
+    "nome": "dobra_aspas_duplas_na_raiz",
+    "valor": "\u0001um texto longo com caractere de controle diretamente na raiz do documento para conferir recuo zero na dobra"
+  },
+  {
+    "nome": "dobra_chave_maior_que_sessenta_caracteres",
+    "valor": {
+      "chave_muito_longa_com_mais_de_sessenta_caracteres_para_disparar_dobra_inicial": "valor longo o suficiente para disparar a dobra inicial quando inicio de indentacao passa de sessenta"
+    }
+  },
+  {
+    "nome": "dobra_respeita_end_step_79_sem_quebrar_curto",
+    "valor": {
+      "chave_com_trinta_caracteres_12": "texto com setenta e cinco caracteres exatamente para checar regra do endStep."
+    }
+  }
+]

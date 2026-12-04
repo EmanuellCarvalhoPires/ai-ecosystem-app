@@ -1,0 +1,838 @@
+/* Visualizador de canvas (.canvas do Obsidian). Só variáveis do tema; as cores
+   numeradas vêm de --canvas-cor-1 a --canvas-cor-6 em tokens.css. */
+
+/* Página do canvas: banners do salvamento em cima, área do canvas embaixo. */
+.canvas-pagina {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.canvas-banners {
+  flex: none;
+}
+
+.canvas-pagina > .tela-canvas {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.tela-canvas {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  container-type: inline-size;
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+  background-color: var(--bg);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--text-muted) 35%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
+}
+
+.tela-canvas:focus {
+  outline: none;
+}
+
+.tela-canvas:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.canvas-camada {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+/* Ligações: o svg tem 1 unidade (atributos width e height) e deixa as curvas transbordarem. */
+.canvas-ligacoes {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.canvas-rotulo-ligacao {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0 var(--space-1);
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Nós. */
+.no-canvas {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--cor-no, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--cor-no, var(--surface)) 8%, var(--surface));
+  color: var(--text);
+  overflow: clip;
+  padding: var(--space-2) var(--space-3);
+  font-size: 14px;
+  user-select: text;
+}
+
+.no-canvas > :first-child,
+.no-canvas-nota > :first-child {
+  margin-top: 0;
+}
+
+.no-canvas p,
+.no-canvas ul,
+.no-canvas ol,
+.no-canvas blockquote,
+.no-canvas pre,
+.no-canvas h1,
+.no-canvas h2,
+.no-canvas h3,
+.no-canvas h4,
+.no-canvas h5,
+.no-canvas h6 {
+  margin: 0 0 var(--space-2);
+}
+
+.no-canvas ul,
+.no-canvas ol {
+  padding-left: var(--space-6);
+}
+
+.no-canvas li.no-canvas-tarefa {
+  list-style: none;
+}
+
+.no-canvas li.no-canvas-tarefa > input {
+  margin: 0 var(--space-1) 0 0;
+}
+
+.no-canvas blockquote {
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--cor-no, var(--border));
+  color: var(--text-muted);
+}
+
+.no-canvas code {
+  font-family: var(--font-mono);
+}
+
+.no-canvas pre {
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+.no-canvas hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.no-canvas a {
+  color: var(--accent);
+}
+
+/* Grupo: área com borda, rótulo acima. */
+.no-canvas-group {
+  border-width: 1.5px;
+  background: color-mix(in srgb, var(--cor-no, var(--text-muted)) 10%, transparent);
+  padding: 0;
+  overflow: visible;
+  user-select: none;
+}
+
+.no-canvas-rotulo {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  padding: var(--space-1) var(--space-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.no-canvas-recolhido {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.no-canvas-recolhido svg {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+/* Arquivos. */
+.no-canvas-file:has(> .no-canvas-imagem) {
+  padding: 0;
+}
+
+.no-canvas-imagem {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.no-canvas-nota-titulo {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.no-canvas-outro-arquivo,
+.no-canvas-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.no-canvas-outro-arquivo > span,
+.no-canvas-link > span,
+.no-canvas-link > a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.no-canvas-outro-arquivo svg,
+.no-canvas-link svg {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--text-muted);
+}
+
+/* Cabeçalho, avisos e controles por cima do canvas. */
+.canvas-cabecalho {
+  position: absolute;
+  left: var(--space-3);
+  top: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  font-size: 13px;
+}
+
+.canvas-cabecalho svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--text-muted);
+}
+
+.canvas-nome {
+  font-weight: 600;
+}
+
+.canvas-aviso {
+  position: absolute;
+  left: var(--space-3);
+  top: calc(var(--space-8) + var(--space-6));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.canvas-controles {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-1);
+  box-shadow: var(--shadow-sm);
+}
+
+.canvas-controles button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-8);
+  height: var(--space-8);
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.canvas-controles button:hover,
+.canvas-controles button[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.canvas-controles button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.canvas-controles button svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.canvas-zoom {
+  min-width: calc(var(--space-8) + var(--space-4));
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Edição ---- */
+
+/* Com o canvas editável, arrastar um nó não seleciona o texto dele. */
+.tela-canvas-editavel .no-canvas {
+  user-select: none;
+}
+
+.tela-canvas-gesto-vista {
+  cursor: grabbing;
+}
+
+.tela-canvas-gesto-mover {
+  cursor: move;
+}
+
+.tela-canvas-gesto-ligar {
+  cursor: crosshair;
+}
+
+.no-canvas-selecionado,
+.no-canvas-foco {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.no-canvas-foco {
+  outline-color: var(--focus-ring);
+}
+
+/* Campo de texto do cartão em edição, por cima do nó inteiro. */
+.no-canvas-editando {
+  padding: 0;
+}
+
+.no-canvas-edicao {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  resize: none;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  outline: none;
+  background: var(--surface);
+  user-select: text;
+}
+
+/* Rótulo de grupo ou de ligação em edição. */
+.canvas-edicao-rotulo {
+  min-width: 120px;
+  margin: 0;
+  padding: 0 var(--space-1);
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  outline: none;
+  user-select: text;
+}
+
+/* Ligações: linha, seta, área de clique e seleção. */
+.ligacao-linha {
+  stroke: var(--cor-no, var(--text-muted));
+}
+
+.ligacao-seta {
+  fill: var(--cor-no, var(--text-muted));
+}
+
+.ligacao-alvo {
+  cursor: pointer;
+}
+
+.ligacao-selecionada .ligacao-linha {
+  stroke: var(--accent);
+}
+
+.ligacao-selecionada .ligacao-seta {
+  fill: var(--accent);
+}
+
+.canvas-rotulo-ligacao.ligacao-selecionada {
+  color: var(--accent);
+}
+
+/* Sobreposição em px de tela: alças, pontos de conexão, seleção e ligação provisória. */
+.canvas-sobreposicao {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.canvas-moldura {
+  position: absolute;
+  pointer-events: none;
+}
+
+.alca-canvas {
+  position: absolute;
+  box-sizing: border-box;
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: calc(var(--radius-sm) / 2);
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+.alca-nw {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+
+.alca-n {
+  left: 50%;
+  top: 0;
+  cursor: ns-resize;
+}
+
+.alca-ne {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+
+.alca-e {
+  left: 100%;
+  top: 50%;
+  cursor: ew-resize;
+}
+
+.alca-se {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+
+.alca-s {
+  left: 50%;
+  top: 100%;
+  cursor: ns-resize;
+}
+
+.alca-sw {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+
+.alca-w {
+  left: 0;
+  top: 50%;
+  cursor: ew-resize;
+}
+
+.ponto-conexao {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 3px var(--surface);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.ponto-conexao svg {
+  width: var(--space-3);
+  height: var(--space-3);
+  stroke-width: 2.5;
+}
+
+.canvas-selecao-retangulo {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed var(--accent);
+  /* O fundo é translúcido para os nós continuarem visíveis por baixo. */
+  background: color-mix(in srgb, var(--accent-soft) 50%, transparent);
+}
+
+.canvas-ligacao-provisoria-camada {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.canvas-ligacao-provisoria {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+/* ---- Barra de ferramentas ---- */
+
+.canvas-barra {
+  position: absolute;
+  bottom: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-1);
+  box-shadow: var(--shadow-pop);
+}
+
+.canvas-barra > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-8);
+  height: var(--space-8);
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.canvas-barra > button:hover:not(:disabled),
+.canvas-barra > button[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.canvas-barra > button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.canvas-barra > button:disabled {
+  color: color-mix(in srgb, var(--text-muted) 42%, transparent);
+  cursor: default;
+}
+
+.canvas-barra > button svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.canvas-barra-separador {
+  align-self: stretch;
+  width: 1px;
+  margin: 0 var(--space-1);
+  background: var(--border);
+}
+
+/* Menus que abrem acima da barra (cores e seletor de nota). */
+.canvas-barra-menu {
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  padding: var(--space-2);
+}
+
+.canvas-menu-cores {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.canvas-sem-cor {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.canvas-sem-cor:hover {
+  background: var(--hover);
+}
+
+.canvas-cor-bolinha {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.canvas-cor-bolinha:hover,
+.canvas-cor-bolinha:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.canvas-seletor-nota {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 320px;
+}
+
+.canvas-seletor-nota input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.canvas-seletor-nota input:focus {
+  border-color: var(--accent);
+}
+
+.canvas-seletor-nota ul {
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.canvas-seletor-nota li button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.canvas-seletor-nota li button[aria-selected="true"] {
+  background: var(--hover);
+}
+
+.canvas-seletor-pasta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.canvas-seletor-nota .legenda {
+  margin: 0;
+}
+
+/* ---- Estados de vazio, erro, ajuda, leitor e modo texto ---- */
+
+.canvas-leitor-oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.canvas-estado-vazio {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100% - var(--space-6)));
+  padding: var(--space-6);
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.canvas-estado-vazio h2,
+.canvas-erro-painel h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 16px;
+  color: var(--text);
+}
+
+.canvas-erro-painel h2 {
+  color: var(--danger);
+}
+
+.canvas-estado-vazio p,
+.canvas-erro-painel p {
+  margin: 0 0 var(--space-3);
+}
+
+.canvas-estado-vazio ul,
+.canvas-ajuda ul {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+  color: var(--text);
+}
+
+.canvas-estado-vazio kbd,
+.canvas-ajuda kbd {
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
+.canvas-erro-painel {
+  position: absolute;
+  left: var(--space-4);
+  top: calc(var(--space-8) + var(--space-6));
+  max-width: min(520px, calc(100% - var(--space-8)));
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.canvas-ajuda {
+  position: absolute;
+  right: var(--space-3);
+  bottom: calc(var(--space-8) + var(--space-6));
+  width: min(360px, calc(100% - var(--space-6)));
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+
+.canvas-ajuda-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.canvas-ajuda ul {
+  margin-bottom: 0;
+  font-size: 13px;
+}
+
+.canvas-modo-texto-barra {
+  justify-content: flex-start;
+}
+
+.canvas-modo-texto-barra .botao {
+  margin-left: auto;
+}
+
+.canvas-modo-texto-corpo {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- Responsividade: evita sobreposição da barra com os controles de zoom ---- */
+
+@media (max-width: 900px) {
+  .canvas-barra {
+    left: var(--space-3);
+    transform: none;
+  }
+
+  .canvas-barra-menu {
+    left: 0;
+    transform: none;
+  }
+}
+
+@container (max-width: 780px) {
+  .canvas-barra {
+    left: var(--space-3);
+    transform: none;
+  }
+
+  .canvas-barra-menu {
+    left: 0;
+    transform: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .canvas-controles {
+    flex-direction: column;
+  }
+}
+
+@container (max-width: 580px) {
+  .canvas-controles {
+    flex-direction: column;
+  }
+}

@@ -1,0 +1,234 @@
+/* Seleção múltipla na árvore de arquivos (tema Areia). */
+
+.arvore-linha.arvore-multi-selecionada {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.arvore-barra-selecao {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.arvore-barra-selecao-texto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arvore-barra-selecao-limpar {
+  flex: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 0 var(--space-1);
+}
+
+.arvore-barra-selecao-limpar:hover,
+.arvore-barra-selecao-limpar:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+/* Diálogos "Criar board Kanban" e "Criar canvas" (AIE-60). */
+
+.modal.modal-novo-item {
+  max-width: 440px;
+}
+
+.modal.modal-novo-kanban {
+  max-width: 560px;
+  max-height: calc(100vh - var(--space-8));
+  overflow-y: auto;
+}
+
+.novo-item-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.novo-item-topo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.novo-item-topo h2 {
+  margin: 0;
+}
+
+.novo-item-chave {
+  max-width: 8em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.novo-item-colunas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.novo-item-colunas legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+.novo-item-lista-colunas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.novo-item-coluna {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.novo-item-coluna .campo[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.novo-item-coluna-mensagem {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.novo-item-conclusao {
+  font: inherit;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 40px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.novo-item-conclusao:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.novo-item-conclusao[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.novo-item-conclusao:focus-visible,
+.novo-item-coluna .botao-icone-modulo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.novo-item-coluna .botao-icone-modulo:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.novo-item-adicionar {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+@media (max-width: 520px) {
+  .novo-item-coluna {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+
+  .novo-item-conclusao {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+/* Arquivo único .graphify na árvore de arquivos. */
+.arvore-linha .logo-graphify {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--accent);
+}
+
+.arvore-rotulo-graphify {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  flex: 1;
+}
+
+.arvore-rotulo-graphify-nome {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arvore-rotulo-graphify-ext {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.arvore-status-graphify {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  flex: none;
+  margin-left: auto;
+}
+
+.arvore-status-graphify-ok {
+  background: var(--success);
+}
+
+.arvore-status-graphify-aviso {
+  background: var(--warning);
+}
+
+.arvore-status-graphify-erro {
+  background: var(--danger);
+}
+
+.arvore-selo-graphify-alerta {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 35%, transparent);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+
+.arvore-selo-graphify-erro {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}

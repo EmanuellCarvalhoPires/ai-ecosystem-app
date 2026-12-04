@@ -1,0 +1,55 @@
+/* Tema Lavanda, incluído no AI Ecosystem. */
+:root {
+  --font-sans: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, ui-monospace, monospace;
+  --font-note: var(--font-sans);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  --icon-stroke: 1.75;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #faf9fc;
+  --sidebar: #f1eff6;
+  --surface: #ffffff;
+  --border: #e2dfeb;
+  --text: #2c2935;
+  --text-muted: #645f72;
+  --accent: #6e5ca3;
+  --accent-hover: #5c4c8c;
+  --on-accent: #ffffff;
+  --accent-soft: #e9e4f5;
+  --hover: #e8e5ef;
+  --focus-ring: var(--accent);
+  --success: #3f7a4e;
+  --warning: #8f610f;
+  --danger: #b03a2e;
+  --info: #3d6a8a;
+  --shadow-sm: 0 1px 2px rgba(51, 44, 37, 0.06);
+  --shadow-pop: 0 8px 24px -12px rgba(51, 44, 37, 0.25);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1d1b22;
+  --sidebar: #18161c;
+  --surface: #24222a;
+  --border: #34313d;
+  --text: #e7e4ee;
+  --text-muted: #a19bb0;
+  --accent: #aa99de;
+  --accent-hover: #bbaee6;
+  --on-accent: #19142a;
+  --accent-soft: #2d2840;
+  --hover: #201e25;
+  --focus-ring: var(--accent);
+  --success: #8cc79a;
+  --warning: #e2b45c;
+  --danger: #f08a7e;
+  --info: #8db7d6;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-pop: 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+}

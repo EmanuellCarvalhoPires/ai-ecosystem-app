@@ -1,0 +1,55 @@
+[workspace]
+members = ["crates/consultas", "crates/core", "crates/documentos", "crates/git", "crates/hook", "crates/index", "crates/kanban", "crates/logs", "crates/modulo-sdk", "crates/notas", "crates/relatorio", "crates/scripts", "crates/vault", "src-tauri"]
+resolver = "2"
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "time", "process", "io-util"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+hex = "0.4"
+chacha20poly1305 = "0.10"
+
+# O hash de senha (Argon2) fica lento demais sem otimização; acelera os testes em modo debug.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+# O índice do cofre (varredura, leitura do banco e busca) e as bibliotecas que ele usa ficavam
+# 5 a 10 vezes mais lentos sem otimização: o desbloqueio do app em `tauri dev` levava quase
+# 30 s. As dependências de terceiros compilam uma vez; os crates do próprio app, com nível 1,
+# compilam rápido e ganham o grosso da velocidade.
+[profile.dev.package.ai-ecosystem-index]
+opt-level = 1
+
+[profile.dev.package.ai-ecosystem-vault]
+opt-level = 1
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.rusqlite]
+opt-level = 3
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.dev.package.regex]
+opt-level = 3
+
+[profile.dev.package.regex-automata]
+opt-level = 3
+
+[profile.dev.package.regex-syntax]
+opt-level = 3

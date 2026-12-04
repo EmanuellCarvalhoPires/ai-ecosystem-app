@@ -1,0 +1,17 @@
+[package]
+name = "ai-ecosystem-hook"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ai-ecosystem-hook"
+path = "src/main.rs"
+
+[dependencies]
+ai-ecosystem-core = { path = "../core" }
+ai-ecosystem-scripts = { path = "../scripts" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

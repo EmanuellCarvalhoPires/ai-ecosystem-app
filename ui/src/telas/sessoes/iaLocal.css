@@ -1,0 +1,460 @@
+/* Logs da IA local (AIE-71): conversa com Raciocínio, Ferramentas usadas e Arquivos gerados, selos da
+   lista e o painel direito "Resumo da execução". Só variáveis do tema Areia (tokens.css). */
+
+/* Selo de raciocínio na lista de sessões */
+.sessao-selo-ia {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sessao-selo-ia-sem_raciocinio {
+  background: var(--hover);
+  color: var(--text-muted);
+}
+
+.sessao-selo-ia-sem_log {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+  color: var(--warning);
+}
+
+/* Corpo da resposta da IA local: recuado como o texto das outras origens */
+.ia-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  padding-left: calc(24px + var(--space-2));
+}
+
+.ia-corpo .ia-resposta {
+  padding-left: 0;
+}
+
+.ia-gravando {
+  margin: 0;
+}
+
+/* Seções recolhíveis */
+.ia-secao {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--sidebar);
+  overflow: hidden;
+}
+
+.ia-secao-resumo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  min-height: 32px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.ia-secao-resumo::-webkit-details-marker {
+  display: none;
+}
+
+.ia-secao-resumo:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.ia-secao-resumo:focus-visible,
+.ia-ferramenta-resumo:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.ia-secao-seta {
+  flex: none;
+  transition: transform var(--duracao-micro-rapida) var(--curva-micro-entrada);
+}
+
+.ia-secao[open] > .ia-secao-resumo .ia-secao-seta,
+.ia-ferramenta[open] > .ia-ferramenta-resumo .ia-secao-seta {
+  transform: rotate(90deg);
+}
+
+.ia-secao-titulo {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ia-secao-selo {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ia-secao-direita {
+  margin-left: auto;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.ia-secao-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.ia-rotulo {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ia-chamada {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ia-chamada + .ia-chamada {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.ia-texto-raciocinio {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ia-justificativas {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text);
+}
+
+/* Ferramentas */
+.ia-ferramentas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ia-ferramenta {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--sidebar);
+}
+
+.ia-ferramenta-erro {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+.ia-ferramenta-resumo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 2px var(--space-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ia-ferramenta-resumo::-webkit-details-marker {
+  display: none;
+}
+
+.ia-ferramenta-resumo:hover {
+  background: var(--hover);
+}
+
+.ia-ferramenta-nome {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ia-ferramenta-descricao {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.ia-ferramenta-tempo {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ia-ferramenta-externo,
+.ia-ferramenta-falha {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.ia-ferramenta-externo {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ia-ferramenta-falha {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
+.ia-ferramenta-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.ia-codigo {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--sidebar);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* Arquivos gerados */
+.ia-arquivos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ia-arquivo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.ia-arquivo-caminho {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+
+.ia-arquivo .botao {
+  margin-left: auto;
+}
+
+/* Avisos dentro da conversa */
+.ia-aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--warning) 9%, var(--surface));
+  font-size: 12.5px;
+  line-height: 19px;
+  color: var(--text);
+}
+
+.ia-aviso svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
+
+.ia-aviso-leve {
+  border-color: var(--border);
+  background: var(--sidebar);
+  color: var(--text-muted);
+}
+
+.ia-aviso-erro {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+}
+
+.ia-aviso-erro svg {
+  color: var(--danger);
+}
+
+.ia-erro-log {
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
+.ia-erro-log p {
+  flex: 1;
+  margin: 0;
+}
+
+/* Painel direito "Resumo da execução": nos Logs de Sessão ele toma o lugar do painel de notas */
+.painel-direito[data-modulo="sessoes"] > .painel-direito-conteudo:not(.resumo-exec) {
+  display: none;
+}
+
+.resumo-exec-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.resumo-exec-vivo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--success);
+}
+
+.resumo-exec-campos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+
+.resumo-exec-linha {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.resumo-exec-linha dt {
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.resumo-exec-linha dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.resumo-exec-aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--sidebar);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+
+.resumo-exec-aviso svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.resumo-exec-secao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+}
+
+.resumo-exec-guardado {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resumo-exec-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text);
+  text-align: left;
+}
+
+.resumo-exec-item-botao {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.resumo-exec-item-botao:hover {
+  color: var(--accent);
+  background: var(--hover);
+}
+
+.resumo-exec-item svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.resumo-exec-acoes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.resumo-exec-acoes .botao {
+  justify-content: center;
+}

@@ -1,0 +1,19 @@
+{
+  "_fixture": {
+    "agente": "Claude Code",
+    "evento": "PreToolUse",
+    "origem": "formato documentado do Claude Code e usado pelo hook desde o M1 (13/11/2026); campos de caminho e sessão mascarados",
+    "versao_do_agente": "2.x (versão exata não registrada: regravar com o modo de gravação do AIE-148)"
+  },
+  "session_id": "00000000-0000-0000-0000-000000000002",
+  "transcript_path": "C:\\Users\\usuario\\.claude\\projects\\projeto\\00000000-0000-0000-0000-000000000002.jsonl",
+  "cwd": "C:\\Users\\usuario\\projeto",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "rg -n montar_estado crates",
+    "description": "Procura o uso de montar_estado"
+  },
+  "tool_use_id": "toolu_0000000000000000000001"
+}

@@ -1,0 +1,182 @@
+/* Estilos dedicados da tela Logs de Sessão (imagens na conversa/markdown e lightbox).
+   Apenas variáveis CSS do tema Areia (tokens.css). */
+
+.log-imagens-grade {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.log-imagens-grade-ia {
+  padding-left: calc(var(--space-6) + var(--space-2));
+}
+
+.log-chat-usuario .log-imagens-grade {
+  justify-content: flex-end;
+  max-width: 72%;
+}
+
+.log-imagem-cartao {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  cursor: zoom-in;
+  box-shadow: var(--shadow-sm);
+  max-width: 100%;
+}
+
+.log-imagem-cartao:hover {
+  border-color: var(--accent);
+}
+
+.log-imagem-miniatura {
+  display: block;
+  max-width: min(100%, 340px);
+  max-height: 260px;
+  width: auto;
+  height: auto;
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+  background: var(--bg);
+}
+
+.log-imagem-legenda {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-muted);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 var(--space-1);
+}
+
+.log-markdown-imagem-wrap {
+  display: block;
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.log-markdown-imagem-botao {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: zoom-in;
+  box-shadow: var(--shadow-sm);
+  max-width: 100%;
+}
+
+.log-markdown-imagem-botao:hover {
+  border-color: var(--accent);
+}
+
+.log-markdown-imagem {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  width: auto;
+  height: auto;
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+  background: var(--bg);
+}
+
+.log-imagem-ausente {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--sidebar);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Lightbox da tela de sessões dentro de Modal */
+.modal.sessoes-lightbox-modal {
+  width: auto;
+  min-width: min(360px, 90vw);
+  max-width: min(92vw, 1120px);
+  max-height: 90vh;
+  padding: var(--space-4);
+  gap: var(--space-3);
+}
+
+.sessoes-lightbox-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--space-2);
+}
+
+.sessoes-lightbox-titulo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.sessoes-lightbox-controles {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.sessoes-lightbox-controles .botao {
+  height: 30px;
+  padding: 0 var(--space-2);
+  font-size: 12px;
+}
+
+.sessoes-lightbox-contador {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 0 var(--space-1);
+}
+
+.sessoes-lightbox-palco {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+
+.sessoes-lightbox-imagem {
+  display: block;
+  max-width: 100%;
+  max-height: 72vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+}
+
+.sessoes-lightbox-imagem-real {
+  max-width: none;
+  max-height: none;
+}

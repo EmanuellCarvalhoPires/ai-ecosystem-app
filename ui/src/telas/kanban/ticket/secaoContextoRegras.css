@@ -1,0 +1,9 @@
+/* Seção "Contexto e Regras" do ticket (AIE-56): legenda de uso sob o título do campo. */
+
+.ai-kanban-contexto-legenda {
+  margin: 0;
+  max-width: 68ch;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  color: var(--kanban-text-muted);
+}

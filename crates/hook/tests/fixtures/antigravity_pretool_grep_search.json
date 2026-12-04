@@ -1,0 +1,20 @@
+{
+  "_fixture": {
+    "agente": "Antigravity",
+    "evento": "PreToolUse",
+    "origem": "contrato documentado do hooks.json do Antigravity (plano do M1, verificado em 13/11/2026); o nome real dos argumentos de grep_search não está documentado (NT-001-01), por isso o hook procura o caminho de forma tolerante; ids e caminhos mascarados",
+    "versao_do_agente": "não registrada: regravar com o modo de gravação do AIE-148"
+  },
+  "toolCall": {
+    "name": "grep_search",
+    "args": {
+      "SearchPath": "C:\\Users\\usuario\\projeto\\crates",
+      "Query": "montar_estado"
+    }
+  },
+  "stepIdx": 19,
+  "conversationId": "00000000-0000-0000-0000-0000000000a1",
+  "workspacePaths": ["C:\\Users\\usuario\\projeto"],
+  "transcriptPath": "C:\\Users\\usuario\\.gemini\\antigravity\\conversations\\00000000-0000-0000-0000-0000000000a1.pb",
+  "modelName": "auto"
+}
