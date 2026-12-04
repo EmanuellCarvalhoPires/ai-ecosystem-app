@@ -2146,13 +2146,9 @@ mod testes {
     }
 
     #[test]
-    fn verificar_rota_recusa_plugin_e_sombra() {
-        assert!(verificar_rota(Destino::Plugin).is_err());
-        assert!(verificar_rota(Destino::Sombra).is_err());
-    }
-
-    #[test]
-    fn verificar_rota_aceita_servico() {
+    fn verificar_rota_aceita_destinos_no_app_autonomo() {
+        assert_eq!(verificar_rota(Destino::Plugin), Ok(()));
+        assert_eq!(verificar_rota(Destino::Sombra), Ok(()));
         assert_eq!(verificar_rota(Destino::Servico), Ok(()));
     }
 

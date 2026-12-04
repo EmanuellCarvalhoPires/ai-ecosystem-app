@@ -367,7 +367,7 @@ mod testes {
     fn mesmo_caminho_ignora_caixa_e_barras() {
         assert!(mesmo_caminho(
             Path::new("C:/Users/X/AppData/Local/AI Ecosystem/app.exe"),
-            Path::new(r"c:\users\x\appdata\local\ai ecosystem 2.0\APP.exe"),
+            Path::new(r"c:\users\x\appdata\local\ai ecosystem\APP.exe"),
         ));
         assert!(!mesmo_caminho(
             Path::new(r"C:\a\app.exe"),

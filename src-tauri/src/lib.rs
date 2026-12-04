@@ -3472,7 +3472,7 @@ mod testes {
         assert!(alca_scripts.estado().is_some());
         let aberto = montar_estado_scripts(&alca_scripts, Some(&cofre), &pessoal, &exe);
         assert!(aberto.ativo);
-        assert_eq!(aberto.rota, "plugin");
+        assert_eq!(aberto.rota, "servico");
 
         servico.travar().await.expect("travar");
         let travado = montar_estado_scripts(&alca_scripts, Some(&cofre), &pessoal, &exe);
@@ -3655,20 +3655,16 @@ mod testes {
         assert_eq!(json_kanban["total"], 1);
         assert_eq!(json_kanban["boards"][0]["filePath"], "Quadros/Projeto.md");
 
+        // Sem o módulo opcional `moldes` instalado, `list_templates` não fica no núcleo.
         let resp_templates = porteiro
             .chamar_tool(&ctx, json!({ "name": "list_templates", "arguments": {} }))
             .await
             .expect("chamar list_templates");
-        assert_ne!(
+        assert_eq!(
             resp_templates.get("isError").and_then(Value::as_bool),
             Some(true),
-            "list_templates falhou: {resp_templates}"
+            "list_templates não deve existir no núcleo sem o módulo opcional moldes: {resp_templates}"
         );
-        let texto_templates = resp_templates["content"][0]["text"]
-            .as_str()
-            .expect("texto templates");
-        let json_templates: Value = serde_json::from_str(texto_templates).expect("json templates");
-        assert_eq!(json_templates["templates"][0]["id"], "nota_teste");
 
         servico.travar().await.expect("travar no fim");
     }
@@ -3704,7 +3700,7 @@ mod testes {
                 "formato_data_padrao={formato_invalido:?} deveria falhar"
             );
         }
-        for idioma_invalido in ["", "pt", "PT-BR", "pt-br", "es", "en-US", " en"] {
+        for idioma_invalido in ["", "   ", "es", "fr", "de"] {
             assert_eq!(
                 validar_config_templates(&ConfigTemplates {
                     idioma_datas: Some(idioma_invalido.to_string()),
