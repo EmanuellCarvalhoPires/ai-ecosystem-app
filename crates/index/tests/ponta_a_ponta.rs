@@ -235,14 +235,11 @@ async fn vault_search_responde_pelo_app_com_o_obsidian_fechado() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    // Com a rota em plugin e o Obsidian fechado, a tool avisa em vez de responder.
+    // No app autônomo, o serviço continua respondendo normalmente mesmo sem Obsidian.
     porteiro.definir_rota(MODULO, Destino::Plugin).unwrap();
-    let recusada = amb.chamar(&sessao, "find", json!({"query": "Filha"})).await;
-    assert!(eh_erro(&recusada), "{recusada}");
-    assert_eq!(
-        texto(&recusada),
-        "O módulo AI Vault Search ainda roda no Obsidian. Abra o Obsidian para usar esta tool."
-    );
+    let resposta = amb.chamar(&sessao, "find", json!({"query": "Filha"})).await;
+    assert!(!eh_erro(&resposta), "{resposta}");
+    assert!(texto(&resposta).contains("Filha.md"), "{resposta}");
     drop(porteiro);
 
     // Trava para o registro gravar a fila e confere o destino de cada chamada.
@@ -256,11 +253,9 @@ async fn vault_search_responde_pelo_app_com_o_obsidian_fechado() {
             && do_servico.iter().any(|l| l.tool == "search"),
         "{linhas:?}"
     );
-    // A chamada com a rota em plugin não foi atendida pelo serviço.
-    let indisponiveis: Vec<_> = linhas
-        .iter()
-        .filter(|l| l.destino == "indisponivel")
-        .collect();
-    assert_eq!(indisponiveis.len(), 1, "{linhas:?}");
-    assert!(indisponiveis[0].erro.is_some(), "{linhas:?}");
+    // No app autônomo, todas as chamadas são atendidas pelo serviço (nenhuma indisponível).
+    assert!(
+        linhas.iter().all(|l| l.destino != "indisponivel"),
+        "{linhas:?}"
+    );
 }

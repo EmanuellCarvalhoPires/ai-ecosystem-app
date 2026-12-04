@@ -171,6 +171,7 @@ mod testes {
             .unwrap();
         assert!(kanban
             .conteudo
+            .replace("\r\n", "\n")
             .starts_with("---\nname: trabalhar-com-kanban\n"));
         for trecho in [
             "Em Andamento",
@@ -192,6 +193,7 @@ mod testes {
             .unwrap();
         assert!(setup
             .conteudo
+            .replace("\r\n", "\n")
             .starts_with("---\nname: configurar-ai-ecosystem\n"));
         for trecho in [
             "configuracao-inicial.md",

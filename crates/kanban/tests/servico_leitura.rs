@@ -453,7 +453,7 @@ fn servico_mover_card_preserva_edicao_do_usuario() {
 }
 
 #[test]
-fn configuracao_le_data_json_do_plugin() {
+fn configuracao_ignora_data_json_legado_do_plugin() {
     let dir = tempfile::tempdir().unwrap();
     escrever_arquivo(
         dir.path(),
@@ -462,77 +462,40 @@ fn configuracao_le_data_json_do_plugin() {
   "cardsFolderTemplate": "Cards/{{boardName}}",
   "activeUserName": "Alexandre",
   "boardKeys": {
-    "lis": "Meus Cards.md",
-    "invalido": 123
+    "lis": "Meus Cards.md"
   }
 }"#,
     );
 
     let config = ConfiguracaoKanban::carregar(dir.path(), &ConfigKanban::default());
-    assert_eq!(config.pasta_dos_cards_modelo, "Cards/{{boardName}}");
-    assert_eq!(config.usuario_ativo, "Alexandre");
-    assert_eq!(
-        config.chaves_registradas.get("LIS").map(String::as_str),
-        Some("Meus Cards.md")
-    );
-    assert!(!config.chaves_registradas.contains_key("INVALIDO"));
-
-    // Tipo errado ou JSON inválido nunca falha e mantém padrões.
-    escrever_arquivo(
-        dir.path(),
-        CAMINHO_DADOS_PLUGIN,
-        r#"{ "cardsFolderTemplate": 42, "activeUserName": false }"#,
-    );
-    let padrao = ConfiguracaoKanban::carregar(dir.path(), &ConfigKanban::default());
-    assert_eq!(padrao.pasta_dos_cards_modelo, "{{boardName}} - Cards");
-    assert_eq!(padrao.usuario_ativo, "Usuário");
-
-    // Se ler_dados_do_plugin for false, ignora o data.json mesmo quando válido.
-    escrever_arquivo(
-        dir.path(),
-        CAMINHO_DADOS_PLUGIN,
-        r#"{ "cardsFolderTemplate": "Outro", "activeUserName": "Fulano" }"#,
-    );
-    let sem_plugin = ConfiguracaoKanban::carregar(
-        dir.path(),
-        &ConfigKanban {
-            ler_dados_do_plugin: false,
-            ..ConfigKanban::default()
-        },
-    );
-    assert_eq!(sem_plugin.pasta_dos_cards_modelo, "{{boardName}} - Cards");
-    assert_eq!(sem_plugin.usuario_ativo, "Usuário");
+    assert_eq!(config.pasta_dos_cards_modelo, "{{boardName}} - Cards");
+    assert_eq!(config.usuario_ativo, "Usuário");
 }
 
 #[test]
 fn configuracao_sobrepoe_com_config_do_app() {
     let dir = tempfile::tempdir().unwrap();
-    escrever_arquivo(
-        dir.path(),
-        CAMINHO_DADOS_PLUGIN,
-        r#"{ "cardsFolderTemplate": "CardsPlugin", "activeUserName": "PluginUser" }"#,
-    );
 
     let app = ConfigKanban {
         pasta_dos_cards: Some("CardsApp/{{boardName}}".to_string()),
         usuario_ativo: Some("AppUser".to_string()),
-        ler_dados_do_plugin: true,
+        ler_dados_do_plugin: false,
         ..ConfigKanban::default()
     };
     let config = ConfiguracaoKanban::carregar(dir.path(), &app);
     assert_eq!(config.pasta_dos_cards_modelo, "CardsApp/{{boardName}}");
     assert_eq!(config.usuario_ativo, "AppUser");
 
-    // Strings vazias no ConfigKanban não apagam o valor herdado do plugin.
+    // Strings vazias no ConfigKanban mantêm o padrão do app.
     let app_vazio = ConfigKanban {
         pasta_dos_cards: Some("   ".to_string()),
         usuario_ativo: Some(String::new()),
-        ler_dados_do_plugin: true,
+        ler_dados_do_plugin: false,
         ..ConfigKanban::default()
     };
-    let herdado = ConfiguracaoKanban::carregar(dir.path(), &app_vazio);
-    assert_eq!(herdado.pasta_dos_cards_modelo, "CardsPlugin");
-    assert_eq!(herdado.usuario_ativo, "PluginUser");
+    let padrao = ConfiguracaoKanban::carregar(dir.path(), &app_vazio);
+    assert_eq!(padrao.pasta_dos_cards_modelo, "{{boardName}} - Cards");
+    assert_eq!(padrao.usuario_ativo, "Usuário");
 }
 
 #[test]

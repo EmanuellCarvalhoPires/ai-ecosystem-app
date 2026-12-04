@@ -614,6 +614,7 @@ async fn servico_responde_com_o_plugin_desligado() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn sombra_com_respostas_diferentes_registra_a_diferenca() {
     let (porta_plugin, plugin) = plugin_falso(Some("texto do plugin")).await;
     let mut amb = Ambiente::novo(porta_plugin, true).await;
@@ -652,6 +653,7 @@ async fn sombra_com_respostas_diferentes_registra_a_diferenca() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn sombra_com_respostas_iguais_nao_registra() {
     let (porta_plugin, plugin) =
         plugin_falso(Some(r#"{"total":1,"tempo_ms":5,"resultados":["a"]}"#)).await;
@@ -732,6 +734,7 @@ async fn lote_com_dois_itens_nativos() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn lote_com_item_do_plugin_vai_inteiro_ao_plugin() {
     let (porta_plugin, plugin) = plugin_falso(Some("do plugin")).await;
     let mut amb = Ambiente::novo(porta_plugin, true).await;
@@ -759,6 +762,7 @@ async fn lote_com_item_do_plugin_vai_inteiro_ao_plugin() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn rota_servico_sem_nativo_cai_no_plugin_com_aviso() {
     let (porta_plugin, plugin) = plugin_falso(Some("do plugin")).await;
     let mut amb = Ambiente::novo(porta_plugin, true).await;
@@ -779,6 +783,7 @@ async fn rota_servico_sem_nativo_cai_no_plugin_com_aviso() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn rotas_mostram_portado_so_para_vault_search() {
     let amb = Ambiente::novo(porta_livre(), false).await;
     let nativo = ModuloNativoFalso::novo("x");
@@ -814,6 +819,7 @@ async fn rotas_mostram_portado_so_para_vault_search() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn tool_assumida_troca_modulo_da_entrada_e_segue_rota_do_modulo() {
     let cofre = cofre_de_teste(porta_livre());
     inserir_tool_com_efeito(
@@ -865,6 +871,7 @@ async fn tool_assumida_troca_modulo_da_entrada_e_segue_rota_do_modulo() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn rota_sombra_com_tool_externo_chama_so_plugin_e_nao_grava_diferenca() {
     let (porta_plugin, plugin) = plugin_falso(Some("resposta do plugin")).await;
     let cofre = cofre_de_teste(porta_plugin);
@@ -919,6 +926,7 @@ async fn rota_sombra_com_tool_externo_chama_so_plugin_e_nao_grava_diferenca() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn rota_sombra_com_tool_leitura_compara_e_registra_diferenca() {
     let (porta_plugin, plugin) = plugin_falso(Some("leitura do plugin")).await;
     let mut amb = Ambiente::novo(porta_plugin, true).await;
@@ -998,6 +1006,7 @@ async fn nativo_recebe_nome_do_agente_em_chamar_com_contexto() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn redator_do_nativo_redige_diferenca_erro_e_aprovacao() {
     let (porta_plugin, _plugin) = plugin_falso(Some("plugin com segredo-de-teste")).await;
     let mut amb = Ambiente::novo(porta_plugin, true).await;
@@ -1136,6 +1145,7 @@ async fn ambiente_com_x_ler(
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn sombra_com_tool_que_o_modulo_nao_compara_vai_so_ao_plugin() {
     let (mut amb, plugin, nativo) = ambiente_com_x_ler("do plugin", "do nativo").await;
     nativo.nao_comparar("x_ler");
@@ -1158,6 +1168,7 @@ async fn sombra_com_tool_que_o_modulo_nao_compara_vai_so_ao_plugin() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn sombra_com_tool_que_o_modulo_compara_segue_na_sombra() {
     let (mut amb, plugin, nativo) = ambiente_com_x_ler("igual", "igual").await;
     amb.preparar(Some(&nativo), Destino::Sombra);
@@ -1177,6 +1188,7 @@ async fn sombra_com_tool_que_o_modulo_compara_segue_na_sombra() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn definir_nativos_e_definir_rota_avisam_rota_mudou() {
     let amb = Ambiente::novo(porta_livre(), false).await;
     let nativo = ModuloNativoFalso::novo("x");
@@ -1239,6 +1251,7 @@ async fn ambiente_logs(
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn catalogo_oculta_logs_em_servico() {
     let (porta_plugin, _plugin) = plugin_falso(Some("do plugin")).await;
     let (amb, nativo) = ambiente_logs(porta_plugin, true).await;
@@ -1270,6 +1283,7 @@ async fn catalogo_oculta_logs_em_servico() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn catalogo_mantem_logs_em_plugin_e_sombra() {
     let (porta_plugin, plugin) = plugin_falso(Some("do plugin")).await;
     let (mut amb, nativo) = ambiente_logs(porta_plugin, true).await;
@@ -1296,6 +1310,7 @@ async fn catalogo_mantem_logs_em_plugin_e_sombra() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn troca_de_rota_reaparece_a_tool() {
     let (porta_plugin, plugin) = plugin_falso(Some("do plugin")).await;
     let (amb, nativo) = ambiente_logs(porta_plugin, true).await;
@@ -1360,6 +1375,7 @@ async fn troca_de_rota_reaparece_a_tool() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn ocultacao_sobrevive_a_recarga_do_catalogo() {
     let (porta_plugin, _plugin) = plugin_falso(Some("do plugin")).await;
     let (amb, nativo) = ambiente_logs(porta_plugin, true).await;
@@ -1401,6 +1417,7 @@ async fn ocultacao_sobrevive_a_recarga_do_catalogo() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn tool_oculta_responde_mensagem_clara() {
     let (porta_plugin, plugin) = plugin_falso(Some("do plugin")).await;
     let (mut amb, nativo) = ambiente_logs(porta_plugin, true).await;
@@ -1433,6 +1450,7 @@ async fn tool_oculta_responde_mensagem_clara() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn outros_modulos_nao_mudam() {
     let (porta_plugin, plugin) = plugin_falso(Some("do plugin")).await;
     let cofre = cofre_de_teste(porta_plugin);
@@ -1522,6 +1540,7 @@ async fn ambiente_scripts(
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn modulos_extras_somem_do_catalogo_em_servico() {
     let (porta_plugin, _plugin) = plugin_falso(Some("do plugin")).await;
     let (amb, nativo) = ambiente_scripts(porta_plugin, true).await;
@@ -1545,6 +1564,7 @@ async fn modulos_extras_somem_do_catalogo_em_servico() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn modulos_extras_voltam_fora_de_servico() {
     let (porta_plugin, plugin) = plugin_falso(Some("do plugin")).await;
     let (mut amb, nativo) = ambiente_scripts(porta_plugin, true).await;
@@ -1580,6 +1600,7 @@ async fn modulos_extras_voltam_fora_de_servico() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn modulos_extras_nao_afetam_os_modulos_proprios() {
     let (porta_plugin, _plugin) = plugin_falso(Some("do plugin")).await;
     let (mut amb, nativo) = ambiente_scripts(porta_plugin, true).await;

@@ -393,56 +393,24 @@ impl Catalogo {
 mod testes {
     use super::*;
 
-    const CRIAR: &str = "CREATE TABLE tools (name TEXT PRIMARY KEY, module_id TEXT NOT NULL, title TEXT, description TEXT NOT NULL DEFAULT '', categoria TEXT NOT NULL DEFAULT '', resumo TEXT NOT NULL DEFAULT '', efeito TEXT NOT NULL DEFAULT 'externo', exposicao TEXT NOT NULL DEFAULT 'indice', aprovacao TEXT, input_schema TEXT, hash TEXT NOT NULL, updated_at INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'tool', exemplo_json TEXT)";
-
-    fn pasta_modulo(cofre: &Path, modulo: &str) -> PathBuf {
-        let p = cofre
-            .join(".obsidian")
-            .join("plugins")
-            .join(modulo)
-            .join("tools.db");
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        p
+    fn tool_de_teste(modulo: &str, id: &str, resumo: &str, exposicao: &str) -> ToolCatalogo {
+        ToolCatalogo {
+            id: id.to_string(),
+            modulo: modulo.to_string(),
+            titulo: None,
+            resumo: resumo.to_string(),
+            descricao: "Tool de teste".to_string(),
+            categoria: "teste".to_string(),
+            efeito: "leitura".to_string(),
+            exposicao: exposicao.to_string(),
+            kind: "tool".to_string(),
+            schema: None,
+            substituta: extrair_substituta(resumo),
+        }
     }
 
-    fn inserir(
-        cofre: &Path,
-        modulo: &str,
-        nome: &str,
-        resumo: &str,
-        exposicao: &str,
-        schema: Option<&str>,
-    ) {
-        let p = pasta_modulo(cofre, modulo);
-        let c = Connection::open(&p).unwrap();
-        c.execute_batch(CRIAR).ok();
-        c.execute(
-            "INSERT INTO tools (name, module_id, resumo, exposicao, input_schema, hash, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, 'h', 0)",
-            rusqlite::params![nome, modulo, resumo, exposicao, schema],
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn carrega_tool_com_modulo_e_schema() {
-        let d = tempfile::tempdir().unwrap();
-        inserir(
-            d.path(),
-            "ai-kanban",
-            "kanban_list_boards",
-            "Lista quadros",
-            "indice",
-            Some(r#"{"type":"object","properties":{"board":{"type":"string"}}}"#),
-        );
-        let cat = Catalogo::carregar(d.path());
-        let t = cat.obter("kanban_list_boards").unwrap();
-        assert_eq!(t.modulo, "ai-kanban");
-        assert_eq!(
-            t.schema,
-            Some(json!({"type":"object","properties":{"board":{"type":"string"}}}))
-        );
-        assert!(cat.avisos().is_empty());
-        assert_eq!(cat.contar_do_modulo("ai-kanban"), 1);
+    fn nativa(id: &str) -> ToolCatalogo {
+        tool_de_teste("ai-vault-search", id, "Nativa", "fixa")
     }
 
     #[test]
@@ -454,28 +422,30 @@ mod testes {
     }
 
     #[test]
-    fn banco_sem_tabela_e_pulado_com_aviso() {
+    fn carregar_ignora_bancos_de_plugins_do_obsidian() {
         let d = tempfile::tempdir().unwrap();
-        let p = pasta_modulo(d.path(), "ai-vazio");
-        Connection::open(&p).unwrap();
+        let banco = d
+            .path()
+            .join(".obsidian")
+            .join("plugins")
+            .join("ai-kanban")
+            .join("tools.db");
+        std::fs::create_dir_all(banco.parent().unwrap()).unwrap();
+        Connection::open(&banco).unwrap();
         let cat = Catalogo::carregar(d.path());
         assert_eq!(cat.todas().count(), 3);
-        assert_eq!(cat.avisos().len(), 1);
-        assert!(cat.avisos()[0].starts_with("Não consegui ler "));
+        assert!(cat.avisos().is_empty());
     }
 
     #[test]
     fn obsoleta_aponta_substituta() {
-        let d = tempfile::tempdir().unwrap();
-        inserir(
-            d.path(),
+        let t = tool_de_teste(
             "ai-log-manager",
             "logs_create",
             "Obsoleta: use logs_set (mesmos argumentos)",
             "indice",
-            None,
         );
-        let cat = Catalogo::carregar(d.path());
+        let cat = Catalogo::a_partir_de(vec![t]);
         assert_eq!(
             cat.obter("logs_create").unwrap().substituta,
             Some("logs_set".to_string())
@@ -484,81 +454,26 @@ mod testes {
     }
 
     #[test]
-    fn recarrega_quando_o_banco_muda() {
+    fn nativa_entra_e_sobrevive_a_ler_tudo() {
         let d = tempfile::tempdir().unwrap();
-        inserir(d.path(), "ai-kanban", "kanban_a", "A", "indice", None);
-        let mut cat = Catalogo::carregar(d.path());
-        assert!(!cat.recarregar_se_mudou());
-        std::thread::sleep(Duration::from_millis(1100));
-        inserir(d.path(), "ai-kanban", "kanban_b", "B", "indice", None);
-        assert!(cat.recarregar_se_mudou());
-        assert!(cat.obter("kanban_b").is_some());
-        assert!(!cat.recarregar_se_mudou());
-    }
-
-    fn nativa(id: &str) -> ToolCatalogo {
-        ToolCatalogo {
-            id: id.to_string(),
-            modulo: "ai-vault-search".to_string(),
-            titulo: None,
-            resumo: "Nativa".to_string(),
-            descricao: "Tool nativa".to_string(),
-            categoria: "busca".to_string(),
-            efeito: "leitura".to_string(),
-            exposicao: "fixa".to_string(),
-            kind: "tool".to_string(),
-            schema: None,
-            substituta: None,
-        }
-    }
-
-    #[test]
-    fn nativa_entra_so_onde_falta_e_sobrevive_ao_recarregar() {
-        // Sem a tool search no plugin: a nativa entra.
-        let d = tempfile::tempdir().unwrap();
-        inserir(d.path(), "ai-kanban", "kanban_a", "A", "indice", None);
         let mut cat = Catalogo::carregar(d.path());
         assert!(cat.obter("search").is_none());
         cat.registrar_nativas(vec![nativa("search")]);
         assert_eq!(cat.obter("search").unwrap().resumo, "Nativa");
         assert_eq!(cat.contar_do_modulo("ai-vault-search"), 1);
 
-        // Depois de ler os bancos de novo, a nativa continua.
         cat.ler_tudo();
         assert_eq!(cat.obter("search").unwrap().resumo, "Nativa");
-        assert!(cat.obter("kanban_a").is_some());
-
-        // Com a tool do plugin: mantém a do plugin.
-        let d2 = tempfile::tempdir().unwrap();
-        inserir(
-            d2.path(),
-            "ai-vault-search",
-            "search",
-            "Do plugin",
-            "fixa",
-            None,
-        );
-        let mut cat2 = Catalogo::carregar(d2.path());
-        cat2.registrar_nativas(vec![nativa("search"), nativa("find")]);
-        assert_eq!(cat2.obter("search").unwrap().resumo, "Do plugin");
-        assert_eq!(cat2.obter("find").unwrap().resumo, "Nativa");
-        cat2.ler_tudo();
-        assert_eq!(cat2.obter("search").unwrap().resumo, "Do plugin");
-        assert_eq!(cat2.obter("find").unwrap().resumo, "Nativa");
     }
 
     #[test]
-    fn nativa_assumida_substitui_entrada_do_plugin_e_sobrevive_a_ler_tudo() {
-        let d = tempfile::tempdir().unwrap();
-        inserir(
-            d.path(),
+    fn nativa_assumida_substitui_entrada_e_sobrevive_a_ler_tudo() {
+        let mut cat = Catalogo::a_partir_de(vec![tool_de_teste(
             "ai-ecosystem",
             "jira_get_issue",
-            "Do plugin",
+            "Antiga",
             "indice",
-            None,
-        );
-        let mut cat = Catalogo::carregar(d.path());
+        )]);
         assert_eq!(cat.obter("jira_get_issue").unwrap().modulo, "ai-ecosystem");
 
         let mut assumida = nativa("jira_get_issue");
@@ -570,7 +485,6 @@ mod testes {
         assert_eq!(entrada.modulo, "environment-variables");
         assert_eq!(entrada.resumo, "Do nativo");
 
-        // Depois de ler os bancos de novo, a nativa assumida continua substituindo a do plugin.
         cat.ler_tudo();
         let entrada = cat.obter("jira_get_issue").unwrap();
         assert_eq!(entrada.modulo, "environment-variables");
@@ -579,11 +493,11 @@ mod testes {
 
     #[test]
     fn fixas_e_modulos_ordenados() {
-        let d = tempfile::tempdir().unwrap();
-        inserir(d.path(), "ai-kanban", "kanban_z", "Z", "fixa", None);
-        inserir(d.path(), "ai-kanban", "kanban_a", "A", "fixa", None);
-        inserir(d.path(), "ai-git-tools", "git_x", "X", "indice", None);
-        let cat = Catalogo::carregar(d.path());
+        let cat = Catalogo::a_partir_de(vec![
+            tool_de_teste("ai-kanban", "kanban_z", "Z", "fixa"),
+            tool_de_teste("ai-kanban", "kanban_a", "A", "fixa"),
+            tool_de_teste("ai-git-tools", "git_x", "X", "indice"),
+        ]);
         let ids: Vec<&str> = cat.fixas().iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, vec!["kanban_a", "kanban_z"]);
         assert_eq!(
@@ -608,25 +522,11 @@ mod testes {
 
     #[test]
     fn ocultar_e_mostrar_modulo_filtra_consultas_e_marca_ids_ocultos() {
-        let d = tempfile::tempdir().unwrap();
-        inserir(
-            d.path(),
-            "ai-log-manager",
-            "logs_set",
-            "Grava",
-            "fixa",
-            None,
-        );
-        inserir(
-            d.path(),
-            "ai-log-manager",
-            "logs_status",
-            "Estado",
-            "indice",
-            None,
-        );
-        inserir(d.path(), "ai-kanban", "kanban_a", "Quadro", "fixa", None);
-        let mut cat = Catalogo::carregar(d.path());
+        let mut cat = Catalogo::a_partir_de(vec![
+            tool_de_teste("ai-log-manager", "logs_set", "Grava", "fixa"),
+            tool_de_teste("ai-log-manager", "logs_status", "Estado", "indice"),
+            tool_de_teste("ai-kanban", "kanban_a", "Quadro", "fixa"),
+        ]);
 
         assert_eq!(cat.contar_do_modulo("ai-log-manager"), 2);
         assert!(!cat.esta_oculta("logs_set"));
@@ -663,37 +563,5 @@ mod testes {
         );
         assert!(!cat.esta_oculta("logs_set"));
         assert!(!cat.esta_oculta("logs_status"));
-    }
-
-    #[test]
-    fn ocultacao_sobrevive_a_recarregar_se_mudou_e_funciona_em_a_partir_de() {
-        let d = tempfile::tempdir().unwrap();
-        inserir(d.path(), "ai-log-manager", "logs_a", "A", "indice", None);
-        let mut cat = Catalogo::carregar(d.path());
-        cat.ocultar_modulo("ai-log-manager");
-        assert!(cat.esta_oculta("logs_a"));
-
-        std::thread::sleep(Duration::from_millis(1100));
-        inserir(d.path(), "ai-log-manager", "logs_b", "B", "fixa", None);
-        assert!(cat.recarregar_se_mudou());
-
-        assert!(cat.obter("logs_a").is_none());
-        assert!(cat.obter("logs_b").is_none());
-        assert_eq!(cat.contar_do_modulo("ai-log-manager"), 0);
-        assert!(cat.fixas().is_empty());
-        assert!(cat.esta_oculta("logs_a"));
-        assert!(cat.esta_oculta("logs_b"));
-
-        let mut em_memoria = Catalogo::a_partir_de(vec![ToolCatalogo {
-            modulo: "ai-log-manager".to_string(),
-            ..nativa("logs_mem")
-        }]);
-        em_memoria.ocultar_modulo("ai-log-manager");
-        assert!(!em_memoria.recarregar_se_mudou());
-        assert!(em_memoria.obter("logs_mem").is_none());
-        assert!(em_memoria.esta_oculta("logs_mem"));
-        em_memoria.mostrar_modulo("ai-log-manager");
-        assert!(em_memoria.obter("logs_mem").is_some());
-        assert!(!em_memoria.esta_oculta("logs_mem"));
     }
 }

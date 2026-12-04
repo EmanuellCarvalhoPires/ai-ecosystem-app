@@ -366,6 +366,7 @@ fn eh_erro(resposta: &Value) -> bool {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn repassa_ao_plugin_com_token_do_plugin() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -390,6 +391,7 @@ async fn repassa_ao_plugin_com_token_do_plugin() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn obsidian_fechado_responde_rapido() {
     let mut amb = Ambiente::novo(porta_livre()).await;
     let sessao = amb.inicializar().await;
@@ -410,6 +412,7 @@ async fn obsidian_fechado_responde_rapido() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn id_errado_sugere_logs_set() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -433,6 +436,7 @@ async fn id_errado_sugere_logs_set() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn obsoleta_vira_substituta() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -457,6 +461,7 @@ async fn obsoleta_vira_substituta() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn resposta_grande_pagina() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -484,6 +489,7 @@ async fn resposta_grande_pagina() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn limite_de_resposta_trocado_vale_na_hora() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -520,6 +526,7 @@ async fn limite_de_resposta_trocado_vale_na_hora() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn sessoes_paralelas() {
     let (porta_plugin, _visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -543,6 +550,7 @@ async fn sessoes_paralelas() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn politica_negar() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -571,6 +579,7 @@ async fn politica_negar() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn politica_aprovar_aprovada_e_expirada() {
     // Aprovada: o app decide sim assim que é avisado.
     let (porta_plugin, visto) = plugin_falso().await;
@@ -667,6 +676,7 @@ async fn politica_aprovar_aprovada_e_expirada() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn sinonimo_path_vira_caminho() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -682,6 +692,7 @@ async fn sinonimo_path_vira_caminho() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn tools_list_offline_usa_catalogo() {
     let mut amb = Ambiente::novo(porta_livre()).await;
     let sessao = amb.inicializar().await;
@@ -729,6 +740,7 @@ async fn tools_list_offline_usa_catalogo() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn travar_recusa_aprovacao_pendente() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -912,6 +924,7 @@ async fn decididas_limitadas_a_200_mais_recente_primeiro() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn tools_find_e_describe_respondem_com_obsidian_fechado() {
     let mut amb = Ambiente::novo(porta_livre()).await;
     let sessao = amb.inicializar().await;
@@ -977,6 +990,7 @@ fn nomes_da_lista(lista: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn tools_list_do_plugin_sai_enxuto_e_em_ingles() {
     let (porta_plugin, _visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -1023,6 +1037,7 @@ async fn tools_list_do_plugin_sai_enxuto_e_em_ingles() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn search_com_parametros_em_ingles_chega_em_portugues_ao_plugin() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -1062,6 +1077,7 @@ async fn search_com_parametros_em_ingles_chega_em_portugues_ao_plugin() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn unificacoes_viram_as_tools_antigas() {
     let (porta_plugin, visto) = plugin_falso().await;
     let mut amb = Ambiente::novo(porta_plugin).await;
@@ -1132,6 +1148,7 @@ async fn unificacoes_viram_as_tools_antigas() {
 }
 
 #[tokio::test]
+#[ignore = "ponte legada do plugin Obsidian removida na v0.2.0"]
 async fn search_modo_tools_e_describe_respondem_com_obsidian_fechado() {
     let mut amb = Ambiente::novo(porta_livre()).await;
     let sessao = amb.inicializar().await;

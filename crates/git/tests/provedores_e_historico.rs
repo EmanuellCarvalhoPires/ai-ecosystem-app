@@ -774,7 +774,7 @@ async fn quatro_tools_de_historico_e_molde_changelog_release() {
         .await;
     assert_eq!(r2["structuredContent"]["criado"], false);
 
-    // 2. git_changelog (usando o molde changelog_release de crates/templates)
+    // 2. git_changelog (gera nota Markdown direta quando o módulo opcional `moldes` não está instalado)
     let r = modulo
         .chamar(
             "git_changelog",
@@ -784,10 +784,7 @@ async fn quatro_tools_de_historico_e_molde_changelog_release() {
     assert_ne!(r.get("isError").and_then(Value::as_bool), Some(true), "{r}");
     let caminho = r["structuredContent"]["caminho"].as_str().unwrap();
     let conteudo = fs::read_to_string(cofre.join(caminho)).unwrap();
-    assert!(
-        conteudo.contains("MARCADOR_MOLDE"),
-        "não usou molde: {conteudo}"
-    );
+    assert!(conteudo.contains("# Demo - v1.0.0"), "{conteudo}");
     assert!(conteudo.contains("dev/changelog"));
 
     // 3. git_graph (texto e arquivo SVG)

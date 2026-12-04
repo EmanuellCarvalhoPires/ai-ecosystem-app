@@ -501,7 +501,7 @@ fn modulo_estado_conta_quadros() {
     let (_alca, _fabrica, modulo) = env.abrir();
 
     let inicial = modulo.estado();
-    assert_eq!(inicial["rota"], "plugin");
+    assert_eq!(inicial["rota"], "servico");
     assert_eq!(inicial["quadros"], 2);
     assert_eq!(inicial["tools"], 19);
     assert!(inicial["ultimo_erro"].is_null());

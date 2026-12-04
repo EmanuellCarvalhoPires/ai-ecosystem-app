@@ -719,7 +719,7 @@ fn estado_mostra_rota_e_contagens() {
     let (alca, _fabrica, modulo) = env.abrir();
     let antes = modulo.estado();
     assert_eq!(antes["modulo"], json!(MODULO));
-    assert_eq!(antes["rota"], json!("plugin"));
+    assert_eq!(antes["rota"], json!("servico"));
     assert_eq!(antes["restricoes_ligadas"], json!(true));
     assert_eq!(antes["pastas_permitidas"], json!(["scripts"]));
     assert_eq!(antes["timeout_maximo_segundos"], json!(240));

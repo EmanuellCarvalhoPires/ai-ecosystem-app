@@ -14,6 +14,20 @@ use crate::inicio::workspace_e_do_cofre;
 
 /// Decide o `UserPromptSubmit` do Claude Code. `None`: libera sem dizer nada.
 pub fn decidir_claude(entrada: &Value, pasta_cofre: &Path, exe_hook: &Path) -> Option<Value> {
+    decidir_claude_em(
+        entrada,
+        pasta_cofre,
+        &pastas::pasta_dados_leitura(),
+        exe_hook,
+    )
+}
+
+fn decidir_claude_em(
+    entrada: &Value,
+    pasta_cofre: &Path,
+    pasta_dados: &Path,
+    exe_hook: &Path,
+) -> Option<Value> {
     // O settings fica no cofre, mas o `cwd` confirma (subpasta do cofre também conta).
     if let Some(cwd) = entrada.get("cwd").and_then(Value::as_str) {
         if !workspace_e_do_cofre(cwd, pasta_cofre) {
@@ -21,12 +35,7 @@ pub fn decidir_claude(entrada: &Value, pasta_cofre: &Path, exe_hook: &Path) -> O
         }
     }
     if ci::esta_configurado(pasta_cofre) {
-        return crate::modulos::decidir_claude(
-            entrada,
-            pasta_cofre,
-            &pastas::pasta_dados_leitura(),
-            exe_hook,
-        );
+        return crate::modulos::decidir_claude(entrada, pasta_cofre, pasta_dados, exe_hook);
     }
     let prompt = entrada.get("prompt").and_then(Value::as_str).unwrap_or("");
     if liberar(pasta_cofre, prompt) {
@@ -93,6 +102,20 @@ pub fn decidir_antigravity(entrada: &Value, pasta_cofre: &Path, exe_hook: &Path)
 /// Conferido no código do Grok Build 3.32.25: a resposta aceita `continue`, `user_message` (mostrado
 /// ao usuário quando barra) e `additional_context` (entra no contexto do modelo quando passa).
 pub fn decidir_grok(entrada: &Value, pasta_cofre: &Path, exe_hook: &Path) -> Option<Value> {
+    decidir_grok_em(
+        entrada,
+        pasta_cofre,
+        &pastas::pasta_dados_leitura(),
+        exe_hook,
+    )
+}
+
+fn decidir_grok_em(
+    entrada: &Value,
+    pasta_cofre: &Path,
+    pasta_dados: &Path,
+    exe_hook: &Path,
+) -> Option<Value> {
     let mut pastas: Vec<&str> = entrada
         .get("workspace_roots")
         .and_then(Value::as_array)
@@ -105,12 +128,7 @@ pub fn decidir_grok(entrada: &Value, pasta_cofre: &Path, exe_hook: &Path) -> Opt
         return None;
     }
     if ci::esta_configurado(pasta_cofre) {
-        return crate::modulos::decidir_grok(
-            entrada,
-            pasta_cofre,
-            &pastas::pasta_dados_leitura(),
-            exe_hook,
-        );
+        return crate::modulos::decidir_grok(entrada, pasta_cofre, pasta_dados, exe_hook);
     }
     let prompt = entrada.get("prompt").and_then(Value::as_str).unwrap_or("");
     if liberar(pasta_cofre, prompt) {
@@ -159,7 +177,7 @@ mod testes {
         let r = decidir_claude(&pedido("1a"), c, exe).unwrap();
         assert!(r.get("decision").is_none());
         ci::marcar_configurado(c, "teste").unwrap();
-        assert!(decidir_claude(&pedido("qualquer coisa"), c, exe).is_none());
+        assert!(decidir_claude_em(&pedido("qualquer coisa"), c, c, exe).is_none());
     }
 
     #[test]
@@ -188,7 +206,7 @@ mod testes {
             .unwrap()
             .contains("configuracao concluir"));
         ci::marcar_configurado(c, "teste").unwrap();
-        assert!(decidir_grok(&pedido("oi"), c, exe).is_none());
+        assert!(decidir_grok_em(&pedido("oi"), c, c, exe).is_none());
         let fora = json!({"prompt": "oi", "workspace_roots": ["/c:/outra"]});
         assert!(decidir_grok(&fora, c, exe).is_none());
     }

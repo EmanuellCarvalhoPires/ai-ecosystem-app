@@ -342,7 +342,7 @@ fn modulo_sem_tools_e_estado() {
     assert_eq!(resp["isError"], json!(true));
 
     let estado = modulo_dyn.estado();
-    assert_eq!(estado["rota"], json!("plugin"));
+    assert_eq!(estado["rota"], json!("servico"));
     assert_eq!(estado["ativo"], json!(false));
     assert_eq!(estado["modo"], json!("ativo"));
     assert_eq!(estado["observando"], json!(false));
