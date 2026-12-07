@@ -48,7 +48,7 @@ const AGENTES_HOOK_INICIO: { id: AgenteHookInicio; nome: string }[] = [
   { id: "antigravity", nome: "Antigravity" },
 ];
 
-export function SecaoScripts({ revisaoRota = 0 }: { revisaoRota?: number }) {
+export function SecaoScripts() {
   const [estado, setEstado] = useState<EstadoScripts | null>(null);
   const [scriptsPermitidos, setScriptsPermitidos] = useState<ScriptListado[]>([]);
   const [configSalva, setConfigSalva] = useState(false);
@@ -102,10 +102,6 @@ export function SecaoScripts({ revisaoRota = 0 }: { revisaoRota?: number }) {
   }, [aplicarValores, mostrarErro]);
 
   useAoMudarEstado(() => void carregarEstado());
-
-  useEffect(() => {
-    if (revisaoRota > 0) void carregarEstado();
-  }, [revisaoRota, carregarEstado]);
 
   async function atualizar() {
     setOcupado(true);

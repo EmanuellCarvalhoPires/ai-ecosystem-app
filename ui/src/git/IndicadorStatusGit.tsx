@@ -6,9 +6,7 @@ import { iniciarMonitorGit, useEstadoGit } from "./estadoGit";
 export function IndicadorStatusGit({ aoAbrirGit }: { aoAbrirGit: () => void }) {
   const git = useEstadoGit();
 
-  useEffect(() => {
-    iniciarMonitorGit();
-  }, []);
+  useEffect(() => iniciarMonitorGit(), []);
 
   if (git.ambiente && !git.ambiente.disponivel) {
     const baixando = Boolean(git.ambiente.instalando);

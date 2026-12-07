@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { mensagemDeErro } from "../../../api";
 import { avisar } from "../../comum/avisos";
-import { camposTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import type { DatasTicket, Ticket } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import { Popover } from "./Popover";
@@ -33,7 +33,7 @@ export function PopoverDatas({
   async function enviarDatas(datas: DatasTicket) {
     setSalvando(true);
     try {
-      const salvo = await camposTicketComHistorico(ticket, caminhoQuadro, { datas });
+      const salvo = await atualizarTicketComHistorico(ticket, caminhoQuadro, { datas });
       aoAdotarTicket(salvo);
       await recarregar();
       aoFechar();

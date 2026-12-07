@@ -7,7 +7,12 @@ import { confirmar } from "../../componentes/DialogoConfirmacao";
 import { formatarMomento } from "../../formatos";
 import { ModalAgrupamento } from "./ModalAgrupamento";
 import { ModalNovoTipo } from "./ModalNovoTipo";
-import { filtrarAgrupamentos, rotuloSensibilidade } from "./agrupamentos";
+import {
+  contarAgrupamentosPorTipo,
+  filtrarAgrupamentos,
+  motivoBloqueioExclusaoTipo,
+  rotuloSensibilidade,
+} from "./agrupamentos";
 import {
   listarAgrupamentos,
   listarTiposAgrupamento,
@@ -100,6 +105,11 @@ export function SecaoAgrupamentos({ aoMudar }: PropsSecaoAgrupamentos) {
     return mapa;
   }, [tipos]);
 
+  const contagemPorTipo = useMemo(
+    () => contarAgrupamentosPorTipo(agrupamentos),
+    [agrupamentos],
+  );
+
   const agrupamentosFiltrados = useMemo(
     () => filtrarAgrupamentos(agrupamentos, busca, filtroTipo, filtroSensibilidade),
     [agrupamentos, busca, filtroTipo, filtroSensibilidade],
@@ -158,6 +168,13 @@ export function SecaoAgrupamentos({ aoMudar }: PropsSecaoAgrupamentos) {
 
   async function excluirTipo(tipo: DefinicaoTipo) {
     if (tipo.predefinido) return;
+    const emUso = contagemPorTipo.get(tipo.id.toLowerCase()) ?? 0;
+    const motivo = motivoBloqueioExclusaoTipo(tipo, emUso);
+    if (motivo) {
+      setErro(motivo);
+      setSucesso(null);
+      return;
+    }
     const confirmado = await confirmar({
       titulo: "Excluir tipo personalizado",
       mensagem: `Excluir o tipo "${tipo.nome}" (${tipo.id})? Esta ação não pode ser desfeita.`,
@@ -381,44 +398,68 @@ export function SecaoAgrupamentos({ aoMudar }: PropsSecaoAgrupamentos) {
 
         {tipos.length > 0 && (
           <div className="tipos-agrupamento-lista">
-            {tipos.map((tipo) => (
-              <div key={tipo.id} className="tipo-agrupamento-cartao">
-                <div className="tipo-agrupamento-topo">
-                  <div className="agrupamento-cartao-identidade">
-                    <div className="agrupamento-cartao-titulo">
-                      <strong>{tipo.nome}</strong>
-                      <span className="tag mono">{tipo.id}</span>
-                      {tipo.predefinido && <span className="tag">Predefinido</span>}
+            {tipos.map((tipo) => {
+              const emUso = contagemPorTipo.get(tipo.id.toLowerCase()) ?? 0;
+              const motivoBloqueio = motivoBloqueioExclusaoTipo(tipo, emUso);
+              const bloqueadoPorUso = !tipo.predefinido && emUso > 0;
+              const idMotivo = `tipo-motivo-exclusao-${tipo.id}`;
+              return (
+                <div key={tipo.id} className="tipo-agrupamento-cartao">
+                  <div className="tipo-agrupamento-topo">
+                    <div className="agrupamento-cartao-identidade">
+                      <div className="agrupamento-cartao-titulo">
+                        <strong>{tipo.nome}</strong>
+                        <span className="tag mono">{tipo.id}</span>
+                        {tipo.predefinido && <span className="tag">Predefinido</span>}
+                        {emUso > 0 && (
+                          <span className="tag">
+                            {emUso === 1 ? "1 agrupamento" : `${emUso} agrupamentos`}
+                          </span>
+                        )}
+                      </div>
+                      {tipo.descricao && <p className="legenda">{tipo.descricao}</p>}
                     </div>
-                    {tipo.descricao && <p className="legenda">{tipo.descricao}</p>}
+
+                    {!tipo.predefinido && (
+                      <button
+                        type="button"
+                        className="botao"
+                        disabled={bloqueadoPorUso}
+                        title={motivoBloqueio ?? undefined}
+                        aria-label={
+                          bloqueadoPorUso
+                            ? `Excluir o tipo ${tipo.nome} — indisponível: ${motivoBloqueio}`
+                            : `Excluir o tipo ${tipo.nome}`
+                        }
+                        aria-describedby={bloqueadoPorUso ? idMotivo : undefined}
+                        onClick={() => void excluirTipo(tipo)}
+                      >
+                        <Trash2 className="icone-sm" strokeWidth={1.75} aria-hidden />
+                        Excluir
+                      </button>
+                    )}
                   </div>
 
-                  {!tipo.predefinido && (
-                    <button
-                      type="button"
-                      className="botao"
-                      aria-label={`Excluir o tipo ${tipo.nome}`}
-                      onClick={() => void excluirTipo(tipo)}
-                    >
-                      <Trash2 className="icone-sm" strokeWidth={1.75} aria-hidden />
-                      Excluir
-                    </button>
+                  {bloqueadoPorUso && motivoBloqueio && (
+                    <p id={idMotivo} className="legenda">
+                      {motivoBloqueio}
+                    </p>
+                  )}
+
+                  {tipo.campos.length > 0 ? (
+                    <div className="tipo-agrupamento-campos-tags">
+                      {tipo.campos.map((campo) => (
+                        <span key={campo.chave} className="tag mono">
+                          {campo.chave}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="legenda">Sem campos fixos.</p>
                   )}
                 </div>
-
-                {tipo.campos.length > 0 ? (
-                  <div className="tipo-agrupamento-campos-tags">
-                    {tipo.campos.map((campo) => (
-                      <span key={campo.chave} className="tag mono">
-                        {campo.chave}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="legenda">Sem campos fixos.</p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

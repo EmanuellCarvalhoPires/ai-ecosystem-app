@@ -6,7 +6,8 @@ import { mensagemDeErro } from "../api";
 import { MenuContexto } from "../casca/MenuContexto";
 import { itensMenuAbrirNota, propsAberturaItem } from "../casca/menuAbrirNota";
 import type { DestinoNota } from "../editor/registroEditores";
-import { aoMudarCofre, cofreBuscar, type ResultadoBusca } from "./apiNavegacao";
+import { useEventoTauri } from "../estado/armazem";
+import { cofreBuscar, EVENTO_COFRE, type ResultadoBusca } from "./apiNavegacao";
 import { agruparResultados, destacar } from "./busca";
 
 /** Atraso entre a digitação e a busca. */
@@ -122,54 +123,40 @@ export function PainelBusca({
   }, [consulta]);
 
   // Mudança no cofre: refaz a busca atual, com atraso, enquanto a visão existe.
-  useEffect(() => {
-    let vivo = true;
-    let timer: number | null = null;
-    let parar: (() => void) | null = null;
+  const vivoRef = useRef(true);
+  const timerCofreRef = useRef<number | null>(null);
 
-    function recarregar() {
+  useEffect(() => {
+    vivoRef.current = true;
+    const atual = contador;
+    return () => {
+      vivoRef.current = false;
+      // Descarta respostas que chegarem depois de a visão sair.
+      atual.current += 1;
+      if (timerCofreRef.current !== null) window.clearTimeout(timerCofreRef.current);
+    };
+  }, []);
+
+  useEventoTauri(EVENTO_COFRE, () => {
+    if (timerCofreRef.current !== null) window.clearTimeout(timerCofreRef.current);
+    timerCofreRef.current = window.setTimeout(() => {
+      timerCofreRef.current = null;
       const texto = consultaRef.current;
       if (texto.trim() === "") return;
       const pedido = ++contador.current;
       cofreBuscar(texto, LIMITE_RESULTADOS)
         .then((lista) => {
-          if (!vivo || pedido !== contador.current) return;
+          if (!vivoRef.current || pedido !== contador.current) return;
           setResultados(lista);
           setErro(null);
         })
         .catch((e: unknown) => {
-          if (!vivo || pedido !== contador.current) return;
+          if (!vivoRef.current || pedido !== contador.current) return;
           setResultados(null);
           setErro(mensagemDeErro(e));
         });
-    }
-
-    aoMudarCofre(() => {
-      if (!vivo) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        recarregar();
-      }, ATRASO_COFRE_MS);
-    })
-      .then((p) => {
-        if (vivo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
-
-    const atual = contador;
-    return () => {
-      vivo = false;
-      // Descarta respostas que chegarem depois de a visão sair.
-      atual.current += 1;
-      if (timer !== null) window.clearTimeout(timer);
-      parar?.();
-    };
-  }, []);
+    }, ATRASO_COFRE_MS);
+  });
 
   const grupos = useMemo(() => agruparResultados(resultados ?? []), [resultados]);
   const vazia = consulta.trim() === "";
@@ -219,9 +206,10 @@ export function PainelBusca({
         <p className="legenda">Nenhum resultado.</p>
       ) : (
         <>
-          <p className="legenda" role="status">
-            {resultados.length === 1 ? "1 resultado" : `${resultados.length} resultados`} em{" "}
-            {grupos.length === 1 ? "1 nota" : `${grupos.length} notas`}
+          <p className="legenda busca-contagem" role="status">
+            {resultados.length >= LIMITE_RESULTADOS
+              ? `Mostrando os ${LIMITE_RESULTADOS} primeiros em ${grupos.length === 1 ? "1 nota" : `${grupos.length} notas`} — refine a busca`
+              : `${resultados.length === 1 ? "1 resultado" : `${resultados.length} resultados`} em ${grupos.length === 1 ? "1 nota" : `${grupos.length} notas`}`}
           </p>
           <ul className="lista-painel" aria-label="Resultados da busca">
             {grupos.map((grupo) => {

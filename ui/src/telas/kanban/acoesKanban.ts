@@ -7,11 +7,10 @@
 import { historicoApp } from "../../historico/historicoAcoes";
 import {
   kanbanArquivarTicket,
-  kanbanCamposTicket,
+  kanbanAtualizarTicket,
   kanbanChecklist,
   kanbanColunaConcluida,
   kanbanAnexar,
-  kanbanEditarTicket,
   kanbanLerAnexo,
   kanbanMoverCard,
   kanbanMoverColuna,
@@ -19,9 +18,8 @@ import {
   kanbanRestaurarTicket,
   type AcaoChecklist,
   type Anexo,
-  type CamposTicket,
-  type EdicaoTicket,
   type ItemChecklist,
+  type PatchTicket,
   type Quadro,
   type Ticket,
 } from "./apiKanban";
@@ -32,91 +30,58 @@ export function contextoDoQuadro(caminho: string): string {
   return `kanban:${caminho}`;
 }
 
-/** Edição que devolve os campos de `campos` ao valor que tinham em `antes`. */
-export function inversoCamposTicket(antes: Ticket, campos: CamposTicket): CamposTicket {
-  const inverso: CamposTicket = {};
-  if (campos.titulo !== undefined && antes.title !== undefined) inverso.titulo = antes.title;
-  if (campos.etiquetas !== undefined) inverso.etiquetas = [...(antes.labels ?? [])];
-  if (campos.membros !== undefined) inverso.membros = [...(antes.members ?? [])];
-  if (campos.assignee !== undefined) inverso.assignee = antes.assignee ?? "";
-  if (campos.datas !== undefined) inverso.datas = { ...(antes.dates ?? {}) };
-  if (campos.capa !== undefined) inverso.capa = antes.coverColor ?? "";
-  if (campos.agentModel !== undefined) inverso.agentModel = antes.agentModel ?? "";
-  if (campos.agentEffort !== undefined) inverso.agentEffort = antes.agentEffort ?? "";
-  if (campos.contextoRegras !== undefined) inverso.contextoRegras = antes.contextRules ?? "";
-  if (campos.camposPersonalizados !== undefined) {
+/** Patch inverso que devolve os campos alterados em `patch` ao valor que tinham em `antes`. */
+export function inversoPatchTicket(antes: Ticket, patch: PatchTicket): PatchTicket {
+  const inverso: PatchTicket = {};
+  if (patch.titulo !== undefined && antes.title !== undefined) inverso.titulo = antes.title;
+  if (patch.status !== undefined) inverso.status = antes.status;
+  if (patch.descricao !== undefined) inverso.descricao = antes.description ?? "";
+  if (patch.etiquetas !== undefined) inverso.etiquetas = [...(antes.labels ?? [])];
+  if (patch.membros !== undefined) inverso.membros = [...(antes.members ?? [])];
+  if (patch.prazo !== undefined) inverso.prazo = antes.dates?.due ?? "";
+  if (patch.concluido !== undefined) inverso.concluido = Boolean(antes.dates?.completed);
+  if (patch.assignee !== undefined) inverso.assignee = antes.assignee ?? "";
+  if (patch.datas !== undefined) inverso.datas = { ...(antes.dates ?? {}) };
+  if (patch.capa !== undefined) inverso.capa = antes.coverColor ?? "";
+  if (patch.agentModel !== undefined) inverso.agentModel = antes.agentModel ?? "";
+  if (patch.agentEffort !== undefined) inverso.agentEffort = antes.agentEffort ?? "";
+  if (patch.contextoRegras !== undefined) inverso.contextoRegras = antes.contextRules ?? "";
+  if (patch.camposPersonalizados !== undefined) {
     inverso.camposPersonalizados = { ...(antes.customFields ?? {}) };
   }
   return inverso;
 }
 
-/** Edição que devolve os campos de `edicao` ao valor que tinham em `antes`. */
-export function inversoEdicaoTicket(antes: Ticket, edicao: EdicaoTicket): EdicaoTicket {
-  const inverso: EdicaoTicket = {};
-  if (edicao.titulo !== undefined && antes.title !== undefined) inverso.titulo = antes.title;
-  if (edicao.status !== undefined) inverso.status = antes.status;
-  if (edicao.descricao !== undefined) inverso.descricao = antes.description ?? "";
-  if (edicao.etiquetas !== undefined) inverso.etiquetas = [...(antes.labels ?? [])];
-  if (edicao.membros !== undefined) inverso.membros = [...(antes.members ?? [])];
-  if (edicao.prazo !== undefined) inverso.prazo = antes.dates?.due ?? "";
-  if (edicao.concluido !== undefined) inverso.concluido = Boolean(antes.dates?.completed);
-  if (edicao.corCapa !== undefined) inverso.corCapa = antes.coverColor ?? "";
-  return inverso;
-}
-
-/** Rótulo de uma edição de campos, para o aviso de desfeito ou refeito. */
-export function rotuloCamposTicket(campos: CamposTicket): string {
-  if (campos.titulo !== undefined) return "editar título";
-  if (campos.etiquetas !== undefined) return "alterar etiquetas";
-  if (campos.membros !== undefined) return "alterar membros";
-  if (campos.datas !== undefined) return "alterar datas";
-  if (campos.capa !== undefined) return "alterar capa";
-  if (campos.camposPersonalizados !== undefined) return "editar campos personalizados";
-  if (campos.agentModel !== undefined || campos.agentEffort !== undefined) return "alterar agente do ticket";
-  if (campos.assignee !== undefined) return "alterar responsável";
-  if (campos.contextoRegras !== undefined) return "editar contexto e regras";
+/** Rótulo legível de um `PatchTicket` para os avisos de desfazer e refazer. */
+export function rotuloPatchTicket(patch: PatchTicket, concluidoAntes = false): string {
+  if (patch.status !== undefined) return "mudar status";
+  if (patch.descricao !== undefined) return "editar descrição";
+  if (patch.concluido !== undefined) return concluidoAntes ? "reabrir card" : "concluir card";
+  if (patch.titulo !== undefined) return "editar título";
+  if (patch.etiquetas !== undefined) return "alterar etiquetas";
+  if (patch.membros !== undefined) return "alterar membros";
+  if (patch.datas !== undefined || patch.prazo !== undefined) return "alterar datas";
+  if (patch.capa !== undefined) return "alterar capa";
+  if (patch.camposPersonalizados !== undefined) return "editar campos personalizados";
+  if (patch.agentModel !== undefined || patch.agentEffort !== undefined) return "alterar agente do ticket";
+  if (patch.assignee !== undefined) return "alterar responsável";
+  if (patch.contextoRegras !== undefined) return "editar contexto e regras";
   return "editar ticket";
 }
 
-/** Rótulo de uma edição de ticket (`kanbanEditarTicket`). */
-export function rotuloEdicaoTicket(edicao: EdicaoTicket, concluidoAntes: boolean): string {
-  if (edicao.status !== undefined) return "mudar status";
-  if (edicao.descricao !== undefined) return "editar descrição";
-  if (edicao.concluido !== undefined) return concluidoAntes ? "reabrir card" : "concluir card";
-  if (edicao.titulo !== undefined) return "editar título";
-  return "editar ticket";
-}
-
-/** `kanbanCamposTicket` com registro no histórico. */
-export async function camposTicketComHistorico(
+/** `kanbanAtualizarTicket` com registro de desfazer e refazer no histórico ativo. */
+export async function atualizarTicketComHistorico(
   antes: Ticket,
   caminhoQuadro: string,
-  campos: CamposTicket,
-  rotulo: string = rotuloCamposTicket(campos),
+  patch: PatchTicket,
+  rotulo: string = rotuloPatchTicket(patch, Boolean(antes.dates?.completed)),
 ): Promise<Ticket> {
-  const salvo = await kanbanCamposTicket(antes.filePath, caminhoQuadro, campos);
-  const inverso = inversoCamposTicket(antes, campos);
+  const salvo = await kanbanAtualizarTicket(antes.filePath, caminhoQuadro, patch);
+  const inverso = inversoPatchTicket(antes, patch);
   historicoApp.registrarNoAtivo({
     rotulo,
-    desfazer: async () => void (await kanbanCamposTicket(antes.filePath, caminhoQuadro, inverso)),
-    refazer: async () => void (await kanbanCamposTicket(antes.filePath, caminhoQuadro, campos)),
-  });
-  return salvo;
-}
-
-/** `kanbanEditarTicket` com registro no histórico. */
-export async function editarTicketComHistorico(
-  antes: Ticket,
-  caminhoQuadro: string,
-  edicao: EdicaoTicket,
-  rotulo: string = rotuloEdicaoTicket(edicao, Boolean(antes.dates?.completed)),
-): Promise<Ticket> {
-  const salvo = await kanbanEditarTicket(antes.filePath, caminhoQuadro, edicao);
-  const inverso = inversoEdicaoTicket(antes, edicao);
-  historicoApp.registrarNoAtivo({
-    rotulo,
-    desfazer: async () => void (await kanbanEditarTicket(antes.filePath, caminhoQuadro, inverso)),
-    refazer: async () => void (await kanbanEditarTicket(antes.filePath, caminhoQuadro, edicao)),
+    desfazer: async () => void (await kanbanAtualizarTicket(antes.filePath, caminhoQuadro, inverso)),
+    refazer: async () => void (await kanbanAtualizarTicket(antes.filePath, caminhoQuadro, patch)),
   });
   return salvo;
 }

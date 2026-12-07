@@ -1,11 +1,16 @@
-// Cliente dos comandos da tela Templates (src-tauri/src/moldes.rs).
-import { invoke } from "@tauri-apps/api/core";
+// Cliente dos comandos da tela Templates via seam único `modulo_ui_comando` (ADR 0030).
+import { chamarComando } from "../../transporte/ipc";
 import type { SchemaDeMolde } from "./formularioMolde";
+
+const ID_MODULO = "moldes";
 
 /** Resumo de um molde na lista. */
 export interface ResumoDeMolde {
   id: string;
   description: string;
+  fields_count?: number;
+  field_count?: number;
+  fields?: unknown[];
 }
 
 /** Problema encontrado ao carregar os moldes. */
@@ -43,20 +48,36 @@ export type { SchemaDeMolde };
 
 /** Lista os moldes do cofre. */
 export function moldesListar(): Promise<ResultadoLista> {
-  return invoke<ResultadoLista>("moldes_listar");
+  return chamarComando<ResultadoLista>("modulo_ui_comando", {
+    id: ID_MODULO,
+    comando: "moldes_listar",
+    argumentos: {},
+  });
 }
 
 /** Schema de um molde. */
 export function moldeSchema(id: string): Promise<SchemaDeMolde> {
-  return invoke<SchemaDeMolde>("molde_schema", { id });
+  return chamarComando<SchemaDeMolde>("modulo_ui_comando", {
+    id: ID_MODULO,
+    comando: "molde_schema",
+    argumentos: { id },
+  });
 }
 
 /** Prévia da nota com os dados do formulário. */
 export function moldePrevia(id: string, dados: Record<string, unknown>): Promise<ResultadoPreview> {
-  return invoke<ResultadoPreview>("molde_previa", { id, dados });
+  return chamarComando<ResultadoPreview>("modulo_ui_comando", {
+    id: ID_MODULO,
+    comando: "molde_previa",
+    argumentos: { id, dados },
+  });
 }
 
 /** Cria a nota com os dados do formulário. */
 export function moldeCriarNota(id: string, dados: Record<string, unknown>): Promise<NotaCriada> {
-  return invoke<NotaCriada>("molde_criar_nota", { id, dados });
+  return chamarComando<NotaCriada>("modulo_ui_comando", {
+    id: ID_MODULO,
+    comando: "molde_criar_nota",
+    argumentos: { id, dados },
+  });
 }

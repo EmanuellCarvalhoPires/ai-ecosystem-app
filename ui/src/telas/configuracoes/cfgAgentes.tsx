@@ -2,12 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowRightLeft, RefreshCw, Undo2 } from "lucide-react";
 import {
   apontarAgente,
+  desconectarAgente,
   instalarHook,
   mensagemDeErro,
   removerHook,
   saudeAgentes,
   usoPorTool,
-  voltarAgente,
   type SaudeAgente,
   type UsoTool,
 } from "../../api";
@@ -29,8 +29,7 @@ function CartaoAgente({
   const retorno = useRetorno();
   const a = agente;
   const naApp = a.entradas.filter((e) => e.aponta_para === "app").length;
-  const noLegado = a.entradas.some((e) => e.aponta_para === "obsidian");
-  const conectado = naApp > 0 && !noLegado;
+  const conectado = naApp > 0;
   const nome = a.nome;
   const ehGrok = a.agente === "grok-build";
 
@@ -138,7 +137,7 @@ function CartaoAgente({
                 rotulo: "Remover registro",
                 sucesso: `Registro do ${nome} removido. Abra uma nova sessão do ${nome} para valer.`,
               },
-              () => voltarAgente(a.agente),
+              () => desconectarAgente(a.agente),
             )
           }
         >

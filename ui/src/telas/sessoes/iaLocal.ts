@@ -345,10 +345,78 @@ function textoRaciocinioUsado(meta: MetaLogIaLocal): string {
   return `${formatarTokens(meta.raciocinio_usado)} tokens em ${chamadas}, em ${meta.turnos} perguntas`;
 }
 
+/** Indica se o caminho é absoluto (Windows com letra/UNC ou POSIX começando por `/`). */
+export function ehCaminhoAbsoluto(caminho: string): boolean {
+  const limpo = caminho.trim();
+  return /^[A-Za-z]:[\\/]/.test(limpo) || limpo.startsWith("/") || limpo.startsWith("\\\\");
+}
+
+/** Indica se o caminho representa uma nota Markdown relativa ao cofre (aceita por `nota_ler`). */
+export function ehNotaDoCofre(caminho: string): boolean {
+  const limpo = caminho.trim();
+  return !ehCaminhoAbsoluto(limpo) && limpo.toLowerCase().endsWith(".md");
+}
+
+/** Rótulo legível da ação de arquivo, distinguindo notas do cofre de arquivos não-`.md`/externos. */
+export function rotuloAcaoArquivo(acao: string, caminho: string): string {
+  if (acao === "proposto") return "Proposto, esperando aprovação";
+  if (ehNotaDoCofre(caminho)) {
+    return acao === "editado" ? "Nota editada" : "Nota criada";
+  }
+  return acao === "editado" ? "Arquivo editado" : "Arquivo criado";
+}
+
+function normalizarBarras(caminho: string): string {
+  return caminho.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+}
+
+/**
+ * Deduplica arquivos gerados em um turno mantendo o último estado de cada arquivo.
+ * Também concilia logs antigos em que `"proposto"` veio relativo e `"criado"`/`"editado"` veio absoluto.
+ */
+export function deduplicarArquivosTurno(arquivos: readonly LinhaArquivo[]): LinhaArquivo[] {
+  const lista: LinhaArquivo[] = [];
+  for (const item of arquivos) {
+    const norm = normalizarBarras(item.caminho);
+    const chave = norm.toLowerCase();
+    const idx = lista.findIndex((existente) => {
+      const exNorm = normalizarBarras(existente.caminho);
+      const exChave = exNorm.toLowerCase();
+      if (exChave === chave) return true;
+      // Um relativo ("Notas/a.md") e um absoluto terminando em "/notas/a.md".
+      if (!ehCaminhoAbsoluto(exNorm) && ehCaminhoAbsoluto(norm) && chave.endsWith(`/${exChave}`)) {
+        return true;
+      }
+      if (ehCaminhoAbsoluto(exNorm) && !ehCaminhoAbsoluto(norm) && exChave.endsWith(`/${chave}`)) {
+        return true;
+      }
+      return false;
+    });
+    if (idx >= 0) {
+      const anterior = lista[idx]!;
+      // Se o anterior era relativo (do cofre) e o novo é absoluto do mesmo arquivo, preserva o caminho relativo
+      // para que "Abrir nota" funcione com `nota_ler`.
+      const caminhoFinal =
+        !ehCaminhoAbsoluto(anterior.caminho) && ehCaminhoAbsoluto(item.caminho)
+          ? normalizarBarras(anterior.caminho)
+          : ehCaminhoAbsoluto(item.caminho)
+            ? item.caminho
+            : norm;
+      lista[idx] = { ...item, caminho: caminhoFinal };
+    } else {
+      lista.push({
+        ...item,
+        caminho: ehCaminhoAbsoluto(item.caminho) ? item.caminho : norm,
+      });
+    }
+  }
+  return lista;
+}
+
 function textoArquivosIa(meta: MetaLogIaLocal): string {
   const n = meta.arquivos.length;
   if (n === 0) return meta.estado === "ao_vivo" ? "Nenhum ainda" : "Nenhum";
-  const notas = meta.arquivos.filter((a) => a.caminho.toLowerCase().endsWith(".md")).length;
+  const notas = meta.arquivos.filter((a) => ehNotaDoCofre(a.caminho)).length;
   if (notas === n) return plural(n, "nota", "notas");
   return plural(n, "arquivo", "arquivos");
 }

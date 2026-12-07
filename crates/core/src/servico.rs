@@ -1,6 +1,5 @@
 //! Ciclo de vida do serviço: configurar, destravar, travar e encerrar.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -18,6 +17,7 @@ use crate::descoberta::{self, ArquivoDescoberta};
 use crate::erros::{ErroNucleo, Resultado};
 use crate::integracao::{self, SaudeAgente, TipoAgente};
 use crate::mcp::Despachante;
+use crate::modulos_opcionais::{CapacidadesCore, HostModulos};
 use crate::nativos::{
     ContextoModulo, EstadoModuloNativo, FabricaModulo, ModuloNativo, PastasProjeto,
 };
@@ -79,6 +79,8 @@ pub struct Servico {
     fabricas: Vec<Arc<dyn FabricaModulo>>,
     recuperador: Option<Recuperador>,
     aviso_tool_mcp: std::sync::Mutex<Option<AvisoToolMcp>>,
+    capacidades_modulos: Arc<CapacidadesCore>,
+    host_modulos: Arc<HostModulos>,
 }
 
 fn ler<T>(trava: &RwLock<T>) -> RwLockReadGuard<'_, T> {
@@ -90,7 +92,7 @@ fn escrever<T>(trava: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
 }
 
 /// Pastas de projeto em vigor para a configuração dada.
-fn pastas_projeto_de(config: &Config) -> PastasProjeto {
+fn pastas_projeto_de(config: &Config, aplicado_agora: bool) -> PastasProjeto {
     let efetivas = config.pastas_projeto_efetivas();
     PastasProjeto {
         automatico: config.pastas_projeto.is_none(),
@@ -104,6 +106,7 @@ fn pastas_projeto_de(config: &Config) -> PastasProjeto {
             .iter()
             .map(|p| config::inspecionar_pasta_projeto(p))
             .collect(),
+        aplicado_agora,
     }
 }
 
@@ -178,6 +181,14 @@ impl Servico {
     ) -> Resultado<Self> {
         let config = Config::carregar(&pasta_dados)?;
         descoberta::apagar(&pasta_dados)?;
+        let capacidades_modulos = CapacidadesCore::nova();
+        let host_modulos = Arc::new(HostModulos::com_capacidades_core(
+            pasta_dados.clone(),
+            capacidades_modulos.clone(),
+        ));
+        if let Some(cfg) = &config {
+            host_modulos.definir_cofre(Some(cfg.pasta_cofre.clone()));
+        }
         Ok(Self {
             pasta_dados,
             config,
@@ -186,7 +197,19 @@ impl Servico {
             fabricas,
             recuperador: None,
             aviso_tool_mcp: std::sync::Mutex::new(None),
+            capacidades_modulos,
+            host_modulos,
         })
+    }
+
+    /// Host persistente compartilhado para módulos opcionais.
+    pub fn host_modulos(&self) -> Arc<HostModulos> {
+        self.host_modulos.clone()
+    }
+
+    /// Adaptador de capacidades do Core injetado no [`HostModulos`].
+    pub fn capacidades_modulos(&self) -> Arc<CapacidadesCore> {
+        self.capacidades_modulos.clone()
     }
 
     /// Define quem recebe eventos em tempo real de início e conclusão das tools MCP.
@@ -242,10 +265,12 @@ impl Servico {
     /// Pastas de projeto em vigor e se vêm do modo automático.
     pub fn pastas_projeto(&self) -> Resultado<PastasProjeto> {
         let config = self.config.as_ref().ok_or(ErroNucleo::NaoConfigurado)?;
-        Ok(pastas_projeto_de(config))
+        let aplicado_agora = matches!(self.estado, Estado::Destravado { .. });
+        Ok(pastas_projeto_de(config, aplicado_agora))
     }
 
-    /// Grava as pastas de projeto no config.json (None: automático). Vale no próximo destravar.
+    /// Grava as pastas de projeto no config.json (None: automático). Com o app destravado, aplica
+    /// na hora aos módulos em execução, sem precisar destravar de novo.
     pub fn definir_pastas_projeto(
         &mut self,
         pastas: Option<Vec<PathBuf>>,
@@ -253,9 +278,30 @@ impl Servico {
         let mut nova = self.config.clone().ok_or(ErroNucleo::NaoConfigurado)?;
         nova.pastas_projeto = pastas;
         nova.salvar(&self.pasta_dados)?;
-        let estado = pastas_projeto_de(&nova);
+        let efetivas = nova.pastas_projeto_efetivas();
+        let aplicado_agora = if let Estado::Destravado { servicos, .. } = &self.estado {
+            servicos.definir_pastas_projeto(efetivas);
+            true
+        } else {
+            false
+        };
+        let estado = pastas_projeto_de(&nova, aplicado_agora);
         self.config = Some(nova);
         Ok(estado)
+    }
+
+    /// Recalcula as pastas de projeto efetivas (no automático, redescobre repositórios `.git` no
+    /// disco) e aplica imediatamente aos módulos em execução quando o app está destravado.
+    pub fn aplicar_pastas_projeto_agora(&self) -> Resultado<PastasProjeto> {
+        let config = self.config.as_ref().ok_or(ErroNucleo::NaoConfigurado)?;
+        let efetivas = config.pastas_projeto_efetivas();
+        let aplicado_agora = if let Estado::Destravado { servicos, .. } = &self.estado {
+            servicos.definir_pastas_projeto(efetivas);
+            true
+        } else {
+            false
+        };
+        Ok(pastas_projeto_de(config, aplicado_agora))
     }
 
     /// Pastas do computador indexadas para a busca (AIE-9), na ordem configurada.
@@ -324,6 +370,7 @@ impl Servico {
 
     /// Grava a configuração do sincronizador de logs no config.json. Vale no próximo destravar.
     pub fn definir_logs(&mut self, logs: ConfigLogs) -> Resultado<ConfigLogs> {
+        config::validar_config_logs(&logs).map_err(ErroNucleo::ConfiguracaoInvalida)?;
         let mut nova = self.config.clone().ok_or(ErroNucleo::NaoConfigurado)?;
         nova.logs = logs;
         nova.salvar(&self.pasta_dados)?;
@@ -343,6 +390,7 @@ impl Servico {
 
     /// Grava a configuração do módulo de scripts no config.json. Vale no próximo destravar.
     pub fn definir_scripts(&mut self, scripts: ConfigScripts) -> Resultado<ConfigScripts> {
+        config::validar_config_scripts(&scripts).map_err(ErroNucleo::ConfiguracaoInvalida)?;
         let mut nova = self.config.clone().ok_or(ErroNucleo::NaoConfigurado)?;
         nova.scripts = scripts;
         nova.salvar(&self.pasta_dados)?;
@@ -362,6 +410,7 @@ impl Servico {
 
     /// Grava a configuração do módulo Kanban no config.json. Vale no próximo destravar.
     pub fn definir_kanban(&mut self, kanban: ConfigKanban) -> Resultado<ConfigKanban> {
+        config::validar_config_kanban(&kanban).map_err(ErroNucleo::ConfiguracaoInvalida)?;
         let mut nova = self.config.clone().ok_or(ErroNucleo::NaoConfigurado)?;
         nova.kanban = kanban;
         nova.salvar(&self.pasta_dados)?;
@@ -381,6 +430,7 @@ impl Servico {
 
     /// Grava a configuração do módulo de moldes no config.json. Vale no próximo destravar.
     pub fn definir_templates(&mut self, templates: ConfigTemplates) -> Resultado<ConfigTemplates> {
+        config::validar_config_templates(&templates).map_err(ErroNucleo::ConfiguracaoInvalida)?;
         let mut nova = self.config.clone().ok_or(ErroNucleo::NaoConfigurado)?;
         nova.templates = templates;
         nova.salvar(&self.pasta_dados)?;
@@ -539,6 +589,14 @@ impl Servico {
         }
     }
 
+    /// Serviços compartilhados da sessão aberta.
+    pub fn servicos(&self) -> Option<Arc<ServicosCompartilhados>> {
+        match &self.estado {
+            Estado::Destravado { servicos, .. } => Some(servicos.clone()),
+            Estado::Travado => None,
+        }
+    }
+
     /// Porta em que o serviço escuta, quando destravado.
     pub fn porta_servico(&self) -> Option<u16> {
         match &self.estado {
@@ -555,37 +613,10 @@ impl Servico {
         }
     }
 
-    /// Clientes e chave da sessão aberta (exige segredos liberados).
-    fn clientes_e_chave(&self) -> Resultado<(&RwLock<Clientes>, &Chave)> {
-        match &self.estado {
-            Estado::Destravado {
-                clientes,
-                chave: Some(chave),
-                ..
-            } => Ok((clientes.as_ref(), chave)),
-            Estado::Destravado { chave: None, .. } => Err(ErroNucleo::Modulo(
-                "Os segredos do Environment Keys estão travados. Libere os segredos para continuar."
-                    .to_string(),
-            )),
-            Estado::Travado => Err(ErroNucleo::Travado),
-        }
-    }
-
-    /// Emite um token do app para o agente, guardando cifrados os tokens do plugin dele.
-    pub fn emitir_token(
-        &self,
-        nome: &str,
-        agente: &str,
-        tokens_plugin: &BTreeMap<String, String>,
-    ) -> Resultado<String> {
-        let (clientes, chave) = self.clientes_e_chave()?;
-        escrever(clientes).emitir(nome, agente, tokens_plugin, chave)
-    }
-
-    /// Tokens do plugin guardados para o agente, decifrados.
-    pub fn tokens_plugin_do_agente(&self, agente: &str) -> Resultado<BTreeMap<String, String>> {
-        let (clientes, chave) = self.clientes_e_chave()?;
-        ler(clientes).tokens_plugin_do_agente(agente, chave)
+    /// Emite um token do app para o agente.
+    pub fn emitir_token(&self, nome: &str, agente: &str) -> Resultado<String> {
+        let clientes = self.clientes_abertos()?;
+        escrever(clientes).emitir(nome, agente)
     }
 
     /// Remove o cliente do agente. Devolve se algo foi removido.
@@ -600,15 +631,10 @@ impl Servico {
         Ok(ler(clientes).resumos())
     }
 
-    /// Portas do app e do plugin e pasta de backups. Travado: erro.
-    fn portas_e_backups(&self) -> Resultado<(u16, u16, PathBuf)> {
+    /// Porta do app e pasta de backups. Travado: erro.
+    fn porta_e_backups(&self) -> Resultado<(u16, PathBuf)> {
         let porta_app = self.porta_servico().ok_or(ErroNucleo::Travado)?;
-        let porta_plugin = self.porteiro()?.porta_plugin();
-        Ok((
-            porta_app,
-            porta_plugin,
-            self.pasta_dados.join(PASTA_BACKUPS),
-        ))
+        Ok((porta_app, self.pasta_dados.join(PASTA_BACKUPS)))
     }
 
     /// Settings do Claude Code no cofre configurado.
@@ -623,16 +649,15 @@ impl Servico {
         pasta_pessoal: &Path,
         exe_hook: &Path,
     ) -> Resultado<Vec<SaudeAgente>> {
-        let (porta_app, porta_plugin, _) = self.portas_e_backups()?;
+        let (porta_app, _) = self.porta_e_backups()?;
         let clientes = self.clientes_resumo()?;
         let mut saude = Vec::new();
         for tipo in TipoAgente::TODOS {
             let arquivo = integracao::caminho_config(tipo, pasta_pessoal);
-            let (entradas, erro) =
-                match integracao::listar_entradas(tipo, &arquivo, porta_app, porta_plugin) {
-                    Ok(entradas) => (entradas, None),
-                    Err(e) => (Vec::new(), Some(e.to_string())),
-                };
+            let (entradas, erro) = match integracao::listar_entradas(tipo, &arquivo, porta_app) {
+                Ok(entradas) => (entradas, None),
+                Err(e) => (Vec::new(), Some(e.to_string())),
+            };
             let hook = match (tipo, self.config.as_ref()) {
                 (TipoAgente::ClaudeCode, Some(config)) => Some(integracao::situacao_hook_claude(
                     &integracao::caminho_settings_cofre(&config.pasta_cofre),
@@ -665,41 +690,25 @@ impl Servico {
     /// Aponta o registro do MCP do agente para o app, com um token novo do app.
     /// Devolve os nomes das entradas trocadas.
     pub fn apontar_agente(&self, tipo: TipoAgente, pasta_pessoal: &Path) -> Resultado<Vec<String>> {
-        let (porta_app, porta_plugin, backups) = self.portas_e_backups()?;
+        let (porta_app, backups) = self.porta_e_backups()?;
         let arquivo = integracao::caminho_config(tipo, pasta_pessoal);
-        let tokens = integracao::ler_tokens_plugin(tipo, &arquivo, porta_plugin)?;
         // Confere que o arquivo existente é um JSON válido antes de emitir um token novo.
-        integracao::listar_entradas(tipo, &arquivo, porta_app, porta_plugin)?;
+        integracao::listar_entradas(tipo, &arquivo, porta_app)?;
         // Nenhum agente precisa de entrada prévia (LANC-4): o app cria a dele (`ai-ecosystem`) do zero
         // e o arquivo, se ainda não existir.
-        let token_app = self.emitir_token(tipo.nome(), tipo.id(), &tokens)?;
-        integracao::apontar_para_app(
-            tipo,
-            &arquivo,
-            porta_app,
-            porta_plugin,
-            &token_app,
-            &backups,
-        )
+        let token_app = self.emitir_token(tipo.nome(), tipo.id())?;
+        integracao::apontar_para_app(tipo, &arquivo, porta_app, &token_app, &backups)
     }
 
     /// Remove o registro do MCP do agente no app e esquece o cliente.
-    pub fn voltar_agente(&self, tipo: TipoAgente, pasta_pessoal: &Path) -> Resultado<Vec<String>> {
-        let (porta_app, porta_plugin, backups) = self.portas_e_backups()?;
+    pub fn desconectar_agente(
+        &self,
+        tipo: TipoAgente,
+        pasta_pessoal: &Path,
+    ) -> Resultado<Vec<String>> {
+        let (porta_app, backups) = self.porta_e_backups()?;
         let arquivo = integracao::caminho_config(tipo, pasta_pessoal);
-        let tokens = if tipo.cria_entrada() {
-            BTreeMap::new()
-        } else {
-            self.tokens_plugin_do_agente(tipo.id())?
-        };
-        let nomes = integracao::apontar_para_obsidian(
-            tipo,
-            &arquivo,
-            porta_app,
-            porta_plugin,
-            &tokens,
-            &backups,
-        )?;
+        let nomes = integracao::remover_registro_json(tipo, &arquivo, porta_app, &backups)?;
         self.remover_cliente(tipo.id())?;
         Ok(nomes)
     }
@@ -711,7 +720,7 @@ impl Servico {
         pasta_pessoal: &Path,
         exe_hook: &Path,
     ) -> Resultado<()> {
-        let (_, _, backups) = self.portas_e_backups()?;
+        let (_, backups) = self.porta_e_backups()?;
         match tipo {
             TipoAgente::ClaudeCode => {
                 let settings = self.settings_do_cofre()?;
@@ -732,7 +741,7 @@ impl Servico {
 
     /// Remove o hook nativo do agente.
     pub fn remover_hook(&self, tipo: TipoAgente, pasta_pessoal: &Path) -> Resultado<()> {
-        let (_, _, backups) = self.portas_e_backups()?;
+        let (_, backups) = self.porta_e_backups()?;
         match tipo {
             TipoAgente::ClaudeCode => {
                 let settings = self.settings_do_cofre()?;
@@ -801,7 +810,6 @@ impl Servico {
             senha_hash,
             retencao_dias: RETENCAO_PADRAO_DIAS,
             limite_resposta: config::LIMITE_RESPOSTA_PADRAO,
-            porta_plugin: None,
             pastas_projeto: None,
             pastas_indexadas: Vec::new(),
             logs: Default::default(),
@@ -827,6 +835,8 @@ impl Servico {
             return Err(erro);
         }
         self.config = Some(nova);
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
     }
 
@@ -838,6 +848,8 @@ impl Servico {
         if let Estado::Destravado { clientes, .. } = &self.estado {
             ler(clientes).salvar()?;
         }
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
     }
 
@@ -854,6 +866,8 @@ impl Servico {
             self.travar().await?;
             return Err(erro);
         }
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
     }
 
@@ -930,6 +944,8 @@ impl Servico {
             servicos.definir_executor(nativos.iter().find_map(|n| n.executor_tools()));
             *chave_estado = Some(chave);
         }
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
     }
 
@@ -964,6 +980,8 @@ impl Servico {
             porteiro.definir_nativos(nativos.clone());
             let _esquecida = chave.take();
         }
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
     }
 
@@ -994,6 +1012,8 @@ impl Servico {
             self.travar().await?;
             return Err(erro);
         }
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
     }
 
@@ -1044,24 +1064,10 @@ impl Servico {
                 }
             }
 
-            let clientes_anteriores = ler(&clientes_lock).clone();
-            let mut clientes_novos = clientes_anteriores.clone();
-            if let Err(erro) = clientes_novos
-                .recifrar_tokens(&chave_atual, &nova_chave)
-                .and_then(|_| clientes_novos.salvar())
-            {
-                for nativo in nativos.iter().rev() {
-                    let _ = nativo.trocar_chave(&chave_atual);
-                }
-                return Err(erro);
-            }
-            *escrever(&clientes_lock) = clientes_novos;
-
+            let clientes_lock_guard = ler(&clientes_lock).clone();
             let novo_hash = match senha::gerar_hash(&nova) {
                 Ok(h) => h,
                 Err(erro) => {
-                    *escrever(&clientes_lock) = clientes_anteriores;
-                    let _ = ler(&clientes_lock).salvar();
                     for nativo in nativos.iter().rev() {
                         let _ = nativo.trocar_chave(&chave_atual);
                     }
@@ -1070,8 +1076,7 @@ impl Servico {
             };
             config.senha_hash = novo_hash;
             if let Err(erro) = config.salvar(&pasta_dados) {
-                *escrever(&clientes_lock) = clientes_anteriores;
-                let _ = ler(&clientes_lock).salvar();
+                let _ = clientes_lock_guard;
                 for nativo in nativos.iter().rev() {
                     let _ = nativo.trocar_chave(&chave_atual);
                 }
@@ -1088,11 +1093,12 @@ impl Servico {
         if let Estado::Destravado { chave, .. } = &mut self.estado {
             *chave = Some(nova_chave);
         }
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
     }
 
     /// Redefine a senha dos segredos usando o código de recuperação (com os segredos travados).
-    /// Devolve quantos tokens do plugin foram descartados.
     pub async fn recuperar_senha(&mut self, codigo: &str, nova: &str) -> Resultado<usize> {
         if self.segredos_destravados() {
             return Err(ErroNucleo::Modulo(
@@ -1111,31 +1117,27 @@ impl Servico {
         let codigo = Zeroizing::new(codigo.to_string());
         let nova = Zeroizing::new(nova.to_string());
 
-        let (config_atualizada, descartados, clientes_atualizados) =
-            tokio::task::spawn_blocking(move || {
-                let mut clientes = Clientes::carregar(&pasta_dados)?;
-                let nova_chave = derivar_chave(&nova, &clientes.sal())?;
-                (recuperador)(&pasta_dados, &codigo, &nova_chave)?;
+        let (config_atualizada, clientes_atualizados) = tokio::task::spawn_blocking(move || {
+            let clientes = Clientes::carregar(&pasta_dados)?;
+            let nova_chave = derivar_chave(&nova, &clientes.sal())?;
+            (recuperador)(&pasta_dados, &codigo, &nova_chave)?;
 
-                let descartados = clientes.descartar_tokens_plugin();
-                let novo_hash = senha::gerar_hash(&nova)?;
-                if descartados > 0 || !pasta_dados.join(ARQUIVO_CLIENTES).exists() {
-                    clientes.salvar()?;
-                }
-                config.senha_hash = novo_hash;
-                config.salvar(&pasta_dados)?;
-                Ok((config, descartados, clientes))
-            })
-            .await
-            .map_err(|e| {
-                ErroNucleo::Modulo(format!("Falha interna ao recuperar a senha: {e}"))
-            })??;
+            let novo_hash = senha::gerar_hash(&nova)?;
+            if !pasta_dados.join(ARQUIVO_CLIENTES).exists() {
+                clientes.salvar()?;
+            }
+            config.senha_hash = novo_hash;
+            config.salvar(&pasta_dados)?;
+            Ok((config, clientes))
+        })
+        .await
+        .map_err(|e| ErroNucleo::Modulo(format!("Falha interna ao recuperar a senha: {e}")))??;
 
         self.config = Some(config_atualizada);
         if let Estado::Destravado { clientes, .. } = &mut self.estado {
             *escrever(clientes) = clientes_atualizados;
         }
-        Ok(descartados)
+        Ok(0)
     }
 
     /// Fecha a porta, grava o registro pendente, apaga servico.json e esquece a chave.
@@ -1145,6 +1147,9 @@ impl Servico {
         // Chamadas presas esperando aprovação respondem já com a recusa, para o desligamento
         // gracioso do servidor não esperar por elas e nenhuma decisão tardia executar a tool.
         self.aprovacoes.recusar_todas();
+        self.capacidades_modulos.limpar_sessao();
+        let host = self.host_modulos.clone();
+        let _ = tokio::task::spawn_blocking(move || host.encerrar_todos()).await;
         for fabrica in &self.fabricas {
             fabrica.fechar();
         }
@@ -1174,11 +1179,10 @@ impl Servico {
             registro.parar();
             let apagou = descoberta::apagar(&self.pasta_dados);
             servidor.parar().await;
-            crate::redacao::definir_redator_externo(None);
             apagou?;
-        } else {
-            crate::redacao::definir_redator_externo(None);
         }
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
     }
 
@@ -1209,7 +1213,6 @@ impl Servico {
                 pasta_dados: pasta_dados.clone(),
                 pasta_cofre: config.pasta_cofre.clone(),
                 limite_resposta: config.limite_resposta,
-                porta_plugin: config.porta_plugin,
                 espera_aprovacao: ESPERA_APROVACAO_PADRAO,
             },
             clientes.clone(),
@@ -1225,6 +1228,15 @@ impl Servico {
         porteiro.definir_aviso_tool(aviso_tool);
         let servicos = ServicosCompartilhados::novo();
         servicos.definir_registro(Some(registro.registrador()));
+        porteiro.definir_servicos(servicos.clone());
+        self.host_modulos
+            .definir_cofre(Some(config.pasta_cofre.clone()));
+        self.capacidades_modulos.definir_sessao(
+            servicos.clone(),
+            Arc::downgrade(&porteiro),
+            tokio::runtime::Handle::try_current().ok(),
+        );
+        porteiro.definir_host_modulos(self.host_modulos.clone());
         let ctx = ContextoModulo {
             pasta_cofre: config.pasta_cofre.clone(),
             pasta_dados: pasta_dados.clone(),
@@ -1255,13 +1267,13 @@ impl Servico {
             match Servidor::iniciar_com_mcp(config.porta, autenticador, despachante).await {
                 Ok(servidor) => servidor,
                 Err(erro) => {
+                    self.capacidades_modulos.limpar_sessao();
                     servicos.limpar();
                     for fabrica in &self.fabricas {
                         fabrica.fechar();
                     }
                     drop(porteiro);
                     drop(nativos);
-                    crate::redacao::definir_redator_externo(None);
                     registro.parar();
                     return Err(erro);
                 }
@@ -1270,13 +1282,13 @@ impl Servico {
             descoberta::gravar(&pasta_dados, &ArquivoDescoberta::novo(servidor.porta()))
         {
             let _ = descoberta::apagar(&pasta_dados);
+            self.capacidades_modulos.limpar_sessao();
             servicos.limpar();
             for fabrica in &self.fabricas {
                 fabrica.fechar();
             }
             drop(porteiro);
             drop(nativos);
-            crate::redacao::definir_redator_externo(None);
             registro.parar();
             servidor.parar().await;
             return Err(erro);
@@ -1291,7 +1303,19 @@ impl Servico {
             falhas_nativos,
             servicos,
         };
+        let host_abertura = self.host_modulos.clone();
+        tokio::task::spawn_blocking(move || host_abertura.iniciar_modulos_abertura());
         Ok(())
+    }
+
+    fn bloco_documentacao(&self, pasta_pessoal: &Path) -> Resultado<(PathBuf, String)> {
+        let porteiro = self.porteiro()?;
+        let config = self.config.as_ref().ok_or(ErroNucleo::NaoConfigurado)?;
+        let porta_app = self.porta_servico().ok_or(ErroNucleo::Travado)?;
+        let nome = crate::integracao::nome_servidor_claude(pasta_pessoal, porta_app);
+        let bloco = porteiro
+            .com_catalogo(|catalogo| crate::documentacao::gerar_bloco(catalogo, nome.as_deref()));
+        Ok((config.pasta_cofre.clone(), bloco))
     }
 
     /// Gera o bloco do catálogo e grava nos arquivos padrão do cofre que tiverem os marcadores.
@@ -1299,19 +1323,32 @@ impl Servico {
         &self,
         pasta_pessoal: &Path,
     ) -> Resultado<Vec<crate::documentacao::ResultadoArquivo>> {
-        let porteiro = self.porteiro()?;
-        let config = self.config.as_ref().ok_or(ErroNucleo::NaoConfigurado)?;
-        let porta_app = self.porta_servico().ok_or(ErroNucleo::Travado)?;
-        let nome = crate::integracao::nome_servidor_claude(
-            pasta_pessoal,
-            porta_app,
-            porteiro.porta_plugin(),
-        );
-        let bloco = porteiro
-            .com_catalogo(|catalogo| crate::documentacao::gerar_bloco(catalogo, nome.as_deref()));
+        let (pasta_cofre, bloco) = self.bloco_documentacao(pasta_pessoal)?;
         Ok(crate::documentacao::atualizar_arquivos(
-            &crate::documentacao::arquivos_padrao(&config.pasta_cofre),
+            &crate::documentacao::arquivos_padrao(&pasta_cofre),
             &bloco,
         ))
+    }
+
+    /// Monta a prévia da inserção dos marcadores num arquivo padrão sem alterá-lo no disco.
+    pub fn previa_inserir_marcadores_documentacao(
+        &self,
+        pasta_pessoal: &Path,
+        caminho: &Path,
+    ) -> Resultado<crate::documentacao::PreviaInsercaoMarcadores> {
+        let (pasta_cofre, bloco) = self.bloco_documentacao(pasta_pessoal)?;
+        crate::documentacao::previa_insercao_marcadores(&pasta_cofre, caminho, &bloco)
+            .map_err(ErroNucleo::ConfiguracaoInvalida)
+    }
+
+    /// Insere os marcadores e o bloco do catálogo num arquivo padrão após confirmação do usuário.
+    pub fn inserir_marcadores_documentacao(
+        &self,
+        pasta_pessoal: &Path,
+        caminho: &Path,
+    ) -> Resultado<crate::documentacao::ResultadoArquivo> {
+        let (pasta_cofre, bloco) = self.bloco_documentacao(pasta_pessoal)?;
+        crate::documentacao::inserir_marcadores_arquivo(&pasta_cofre, caminho, &bloco)
+            .map_err(ErroNucleo::ConfiguracaoInvalida)
     }
 }

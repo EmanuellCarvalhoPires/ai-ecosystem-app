@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AVISO_TOKENS_PLUGIN_ANTES,
   aplicarErroRecuperacao,
+  avaliarForcaSenha,
   avisoTokensDescartadosDepois,
   conectarAgentesSelecionados,
   deveExibirAssistente,
@@ -39,6 +40,30 @@ describe("dicaSenha", () => {
   });
   it("conta caracteres e não unidades UTF-16", () => {
     expect(dicaSenha("ação😀ção")).toBeNull();
+  });
+});
+
+describe("avaliarForcaSenha", () => {
+  it("classifica senha vazia, curta, mínima, boa e forte com texto claro", () => {
+    expect(avaliarForcaSenha("")).toMatchObject({ nivel: "vazia", proporcao: 0 });
+    expect(avaliarForcaSenha("abc")).toMatchObject({
+      nivel: "curta",
+      rotulo: "Muito curta",
+      texto: "Pelo menos 8 caracteres. Faltam 5 caracteres.",
+    });
+    expect(avaliarForcaSenha("abcdefgh")).toMatchObject({
+      nivel: "minima",
+      rotulo: "Mínimo atingido",
+    });
+    expect(avaliarForcaSenha("Abcdefg1")).toMatchObject({
+      nivel: "boa",
+      rotulo: "Senha boa",
+    });
+    expect(avaliarForcaSenha("MinhaSenha!2026#Forte")).toMatchObject({
+      nivel: "forte",
+      proporcao: 1,
+      rotulo: "Senha forte",
+    });
   });
 });
 
@@ -168,5 +193,37 @@ describe("conexão de agentes em 1 clique no assistente (LANC-5)", () => {
     expect(chamadas).toEqual(["mcp:claude-code", "hook:claude-code", "mcp:antigravity"]);
     expect(res.conectados).toEqual(["Claude Code"]);
     expect(res.falhas).toEqual([{ nome: "Antigravity", erro: "arquivo travado" }]);
+  });
+});
+
+describe("entrada.css — acessibilidade e responsividade", () => {
+  async function lerCssEntrada(): Promise<string> {
+    const moduloFs = "node:fs";
+    const { readFileSync } = (await import(/* @vite-ignore */ moduloFs)) as {
+      readFileSync: (caminho: URL, codificacao: "utf8") => string;
+    };
+    return readFileSync(new URL("../estilos/entrada.css", import.meta.url), "utf8");
+  }
+
+  it("aplica borda de erro com var(--danger) nos contêineres .campo-senha e .campo-com-botao com input inválido (A7)", async () => {
+    const cssEntrada = await lerCssEntrada();
+    const regraInvalida = cssEntrada.match(
+      /\.campo-senha:has\(input\[aria-invalid="true"\]\)\s*,\s*\.campo-com-botao:has\(input\[aria-invalid="true"\]\)\s*\{[^}]*\}/,
+    );
+    expect(regraInvalida).not.toBeNull();
+    expect(regraInvalida![0]).toContain("border-color: var(--danger)");
+  });
+
+  it("mantém .assistente-rodape sticky em telas até 800px sem overflow:hidden no cartão (A12)", async () => {
+    const cssEntrada = await lerCssEntrada();
+    const cartao = cssEntrada.match(/\.cartao-assistente\s*\{[^}]*\}/);
+    expect(cartao).not.toBeNull();
+    expect(cartao![0]).toContain("overflow: clip");
+    expect(cartao![0]).not.toContain("overflow: hidden");
+
+    const media800 = cssEntrada.match(/@media\s*\(max-width:\s*800px\)\s*\{[\s\S]*?\r?\n\}/);
+    expect(media800).not.toBeNull();
+    expect(media800![0]).toMatch(/\.assistente-rodape\s*\{[^}]*position:\s*sticky/);
+    expect(media800![0]).toMatch(/\.assistente-rodape\s*\{[^}]*bottom:\s*0/);
   });
 });

@@ -1,7 +1,7 @@
 // Estado compartilhado da tela Logs de Sessão entre o painel esquerdo (lista e filtros)
 // e a área central (cabeçalho, ações e linha do tempo da sessão selecionada).
-import { useSyncExternalStore } from "react";
-import { mensagemDeErro } from "../../api";
+import { criarArmazem, useArmazem } from "../../estado/armazem";
+import { mensagemDeErro } from "../../transporte/ipc";
 import {
   iaLocalLogsListar,
   resumoDoLogIaLocal,
@@ -47,7 +47,7 @@ export function chaveDaSessao(sessao: ResumoSessao): string {
   return `${sessao.agente}:${sessao.id}`;
 }
 
-let estado: EstadoSessoes = {
+const armazem = criarArmazem<EstadoSessoes>({
   lista: null,
   erroLista: null,
   atualizando: false,
@@ -56,25 +56,19 @@ let estado: EstadoSessoes = {
   filtro: FILTRO_SESSOES_VAZIO,
   escolhida: null,
   detalhe: null,
-};
+});
 
 let contadorLista = 0;
 let observadoresAuto = 0;
-let temporizadorAuto: number | null = null;
-const inscritos = new Set<() => void>();
-
-function emitir() {
-  for (const cb of [...inscritos]) cb();
-}
+let temporizadorAuto: ReturnType<typeof setInterval> | null = null;
 
 function atualizarEstado(parcial: Partial<EstadoSessoes>) {
-  estado = { ...estado, ...parcial };
-  emitir();
+  armazem.definir((atual) => ({ ...atual, ...parcial }));
 }
 
 /** Carrega a lista de sessões do backend descartando respostas antigas. */
 export function carregarListaSessoes(limiteNovo?: number): void {
-  const limiteUsado = limiteNovo ?? estado.limite;
+  const limiteUsado = limiteNovo ?? armazem.ler().limite;
   const numero = ++contadorLista;
   atualizarEstado({ atualizando: true, ...(limiteNovo !== undefined ? { limite: limiteNovo } : {}) });
   // Os logs da IA local entram na mesma lista; se a leitura deles falhar, a lista segue sem eles.
@@ -99,8 +93,9 @@ export function carregarListaSessoes(limiteNovo?: number): void {
 
 /** Pede mais sessões até o teto permitido. */
 export function carregarMaisSessoes(): void {
-  const proximo = Math.min(estado.limite + PASSO_LISTA_SESSOES, TETO_LISTA_SESSOES);
-  if (proximo === estado.limite) return;
+  const atual = armazem.ler().limite;
+  const proximo = Math.min(atual + PASSO_LISTA_SESSOES, TETO_LISTA_SESSOES);
+  if (proximo === atual) return;
   carregarListaSessoes(proximo);
 }
 
@@ -111,7 +106,7 @@ export function definirFiltroSessoes(filtro: FiltroSessoes): void {
 
 /** Seleciona a sessão pela chave estável (`agente:id`). */
 export function escolherSessao(chave: string | null): void {
-  if (chave === estado.escolhida) return;
+  if (chave === armazem.ler().escolhida) return;
   atualizarEstado({ escolhida: chave, detalhe: null });
 }
 
@@ -124,28 +119,21 @@ export function publicarDetalheSessao(detalhe: DetalheEscolhida | null): void {
 export function iniciarAtualizacaoSessoes(): () => void {
   observadoresAuto += 1;
   if (observadoresAuto === 1) {
-    if (!estado.atualizando) carregarListaSessoes();
-    temporizadorAuto = window.setInterval(() => {
+    if (!armazem.ler().atualizando) carregarListaSessoes();
+    temporizadorAuto = setInterval(() => {
       if (document.visibilityState === "visible") carregarListaSessoes();
     }, INTERVALO_ATUALIZACAO_MS);
   }
   return () => {
     observadoresAuto = Math.max(0, observadoresAuto - 1);
     if (observadoresAuto === 0 && temporizadorAuto !== null) {
-      window.clearInterval(temporizadorAuto);
+      clearInterval(temporizadorAuto);
       temporizadorAuto = null;
     }
   };
 }
 
-function inscrever(cb: () => void): () => void {
-  inscritos.add(cb);
-  return () => {
-    inscritos.delete(cb);
-  };
-}
-
 /** Assina o estado compartilhado dos Logs de Sessão. */
 export function useEstadoSessoes(): EstadoSessoes {
-  return useSyncExternalStore(inscrever, () => estado);
+  return useArmazem(armazem);
 }

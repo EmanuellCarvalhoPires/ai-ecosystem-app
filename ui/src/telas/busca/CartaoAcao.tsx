@@ -1,9 +1,18 @@
 import { useState } from "react";
-import { Check, CircleAlert, CircleDashed, FilePen, FilePlus, LoaderCircle, SquareTerminal, Trash2, TriangleAlert, X } from "lucide-react";
+import { Check, CircleAlert, CircleDashed, ExternalLink, FilePen, FilePlus, LoaderCircle, SquareTerminal, Trash2, TriangleAlert, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { mensagemDeErro } from "../../api";
+import { BotaoCopiar } from "../../componentes/BotaoCopiar";
 import { buscaAcaoAprovar, buscaAcaoRecusar, type AcaoProposta, type ResultadoAcao, type TipoAcao } from "./apiBusca";
-import { contarMudancas, diffLinhas, recortarDiff, type LinhaDiff, type TrechoDiff } from "./diffBusca";
+import {
+  contarMudancas,
+  diffLinhas,
+  recortarDiff,
+  rotuloCopiaAcao,
+  textoParaCopiarAcao,
+  type LinhaDiff,
+  type TrechoDiff,
+} from "./diffBusca";
 import { rotuloTipoAcao } from "./estadoBusca";
 
 const ICONES: Record<TipoAcao, LucideIcon> = {
@@ -11,6 +20,7 @@ const ICONES: Record<TipoAcao, LucideIcon> = {
   editar_arquivo: FilePen,
   apagar: Trash2,
   executar_comando: SquareTerminal,
+  abrir_programa: ExternalLink,
 };
 
 type Situacao = "pendente" | "executando" | "feito" | "falhou" | "recusado";
@@ -32,7 +42,7 @@ function BlocoDiff({ rotulo, trechos }: { rotulo: string; trechos: readonly Trec
             <span className="busca-diff-sinal" aria-hidden>
               {SINAIS[t.tipo]}
             </span>
-            <span className="so-leitor">{ROTULO_SINAL[t.tipo]}</span>
+            {ROTULO_SINAL[t.tipo] !== "" && <span className="so-leitor">{ROTULO_SINAL[t.tipo]}</span>}
             <span className="busca-diff-texto">{t.texto === "" ? " " : t.texto}</span>
           </div>
         ),
@@ -76,7 +86,7 @@ export function CartaoAcao({ acao }: { acao: AcaoProposta }) {
   const [erro, setErro] = useState<string | null>(null);
   const [verTudo, setVerTudo] = useState(false);
   const Icone = ICONES[acao.tipo] ?? CircleAlert;
-  const perigosa = acao.tipo === "apagar" || acao.tipo === "executar_comando";
+  const perigosa = acao.tipo === "apagar" || acao.tipo === "executar_comando" || acao.tipo === "abrir_programa";
   const badge = BADGES[situacao];
 
   async function aprovar() {
@@ -112,22 +122,30 @@ export function CartaoAcao({ acao }: { acao: AcaoProposta }) {
   }
   const mudancas = diff === null ? null : contarMudancas(diff);
   const podeRecortar = acao.tipo === "editar_arquivo" && diff !== null && diff.some((l) => l.tipo === "igual");
+  const textoCopiar = textoParaCopiarAcao(acao);
 
   return (
     <article
       className={`busca-acao busca-acao-${situacao}${perigosa ? " busca-acao-perigosa" : ""}`}
-      aria-label={`Ação proposta: ${acao.titulo}`}
+      aria-label={`Ação proposta${perigosa ? " (atenção)" : ""}: ${acao.titulo}`}
     >
       <header className="busca-acao-cabecalho">
-        <Icone className="icone-md busca-acao-icone" aria-hidden />
+        <Icone className="icone-md busca-acao-icone" strokeWidth={1.75} aria-hidden />
         <div className="busca-acao-titulos">
           <span className="busca-acao-titulo">{acao.titulo}</span>
           <span className="busca-acao-tipo">{rotuloTipoAcao(acao.tipo)}</span>
         </div>
-        <span className={`busca-acao-situacao is-${situacao}`}>
-          <badge.Icone className={situacao === "executando" ? "icone-sm busca-girando" : "icone-sm"} aria-hidden />
-          {badge.texto}
-        </span>
+        <div className="busca-acao-cabecalho-acoes">
+          {textoCopiar !== null && <BotaoCopiar texto={textoCopiar} rotulo={rotuloCopiaAcao(acao.tipo)} />}
+          <span className={`busca-acao-situacao is-${situacao}`}>
+            <badge.Icone
+              className={situacao === "executando" ? "icone-sm busca-girando" : "icone-sm"}
+              strokeWidth={1.75}
+              aria-hidden
+            />
+            {badge.texto}
+          </span>
+        </div>
       </header>
 
       {acao.alerta && (
@@ -138,7 +156,13 @@ export function CartaoAcao({ acao }: { acao: AcaoProposta }) {
       )}
 
       <dl className="busca-acao-dados">
-        {acao.caminho && <Dado rotulo={acao.tipo === "apagar" ? "Vai para a lixeira" : "Arquivo"} texto={acao.caminho} quebrar />}
+        {acao.caminho && (
+          <Dado
+            rotulo={acao.tipo === "apagar" ? "Vai para a lixeira" : acao.tipo === "abrir_programa" ? "Programa ou arquivo" : "Arquivo"}
+            texto={acao.caminho}
+            quebrar
+          />
+        )}
         {acao.pasta && <Dado rotulo="Pasta onde roda" texto={acao.pasta} quebrar />}
         {acao.comando && <Dado rotulo="Comando exato" texto={acao.comando} quebrar />}
       </dl>
@@ -171,7 +195,11 @@ export function CartaoAcao({ acao }: { acao: AcaoProposta }) {
       {!resolvida && (
         <div className="busca-acao-rodape">
           <p className="legenda busca-acao-garantia">
-            {situacao === "executando" ? "Executando a ação..." : "Nada foi gravado antes da sua aprovação."}
+            {situacao === "executando"
+              ? "Executando a ação..."
+              : acao.tipo === "abrir_programa"
+                ? "Nada foi aberto antes da sua aprovação."
+                : "Nada foi gravado antes da sua aprovação."}
           </p>
           <div className="busca-acao-botoes">
             <button type="button" className="botao busca-botao-acao" disabled={situacao === "executando"} onClick={() => void recusar()}>

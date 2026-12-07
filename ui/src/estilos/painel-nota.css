@@ -603,6 +603,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .divisor-painel-nota,
   .card-nota-seta,
   .variavel-acoes,
   .seletor-grupo-lista,
@@ -1091,4 +1092,18 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Ajustes de paridade da navegação do cofre (Onda 2)
+   --------------------------------------------------------------------------- */
+
+.busca-contagem,
+.tags-total {
+  font-variant-numeric: tabular-nums;
+}
+
+.tags-notas .rotulo-painel {
+  text-transform: none;
+  letter-spacing: normal;
 }

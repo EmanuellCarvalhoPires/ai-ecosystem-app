@@ -1,6 +1,7 @@
 // Cliente dos comandos da tela Logs de Sessão (src-tauri/src/sessoes.rs e, para a IA local,
 // src-tauri/src/busca.rs).
 import { invoke } from "@tauri-apps/api/core";
+import { chamarComando } from "../../transporte/ipc";
 import {
   infoDaLista,
   ORIGEM_IA_LOCAL,
@@ -94,17 +95,29 @@ export function resumoDoLogIaLocal(meta: MetaLogIaLocal): ResumoSessao {
 
 /** Logs da IA local, do mais recente ao mais antigo. */
 export function iaLocalLogsListar(): Promise<MetaLogIaLocal[]> {
-  return invoke<MetaLogIaLocal[]>("ia_local_logs_listar");
+  return chamarComando<MetaLogIaLocal[]>("modulo_ui_comando", {
+    id: "busca-ia-local",
+    comando: "ia_local_logs_listar",
+    argumentos: {},
+  });
 }
 
 /** Lê um log da IA local por inteiro (resumo e linhas do JSONL). */
 export function iaLocalLogLer(id: string): Promise<DetalheIaLocal> {
-  return invoke<DetalheIaLocal>("ia_local_log_ler", { id });
+  return chamarComando<DetalheIaLocal>("modulo_ui_comando", {
+    id: "busca-ia-local",
+    comando: "ia_local_log_ler",
+    argumentos: { id },
+  });
 }
 
 /** Apaga um log da IA local (único jeito de ele sair do disco). */
 export function iaLocalLogApagar(id: string): Promise<void> {
-  return invoke<void>("ia_local_log_apagar", { id });
+  return chamarComando<void>("modulo_ui_comando", {
+    id: "busca-ia-local",
+    comando: "ia_local_log_apagar",
+    argumentos: { id },
+  });
 }
 
 /** Lê uma sessão por inteiro. */
@@ -114,7 +127,13 @@ export function sessaoLer(agente: string, id: string): Promise<DetalheSessao> {
 
 /** Lê o conteúdo bruto (JSONL ou dump do .db) da sessão. */
 export function sessaoBruto(agente: string, id: string): Promise<BrutoSessao> {
-  if (agente === ORIGEM_IA_LOCAL) return invoke<BrutoSessao>("ia_local_log_bruto", { id });
+  if (agente === ORIGEM_IA_LOCAL) {
+    return chamarComando<BrutoSessao>("modulo_ui_comando", {
+      id: "busca-ia-local",
+      comando: "ia_local_log_bruto",
+      argumentos: { id },
+    });
+  }
   return invoke<BrutoSessao>("sessao_bruto", { agente, id });
 }
 

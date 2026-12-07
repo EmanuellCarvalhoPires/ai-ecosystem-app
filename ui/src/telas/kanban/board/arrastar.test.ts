@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { indiceDestinoDeColuna, posicaoDeSoltura } from "./arrastar";
+import {
+  calcularPassoAutoScroll,
+  indiceDestinoDeColuna,
+  posicaoDeSoltura,
+} from "./arrastar";
 
 describe("arrastar", () => {
   it("soltura calcula a posição pelo ponto médio dos cards", () => {
@@ -18,5 +22,22 @@ describe("arrastar", () => {
     expect(indiceDestinoDeColuna(2, 1)).toBe(1);
     // Coluna 1 solta depois da coluna 0 (fenda = 1) -> mesmo lugar (1)
     expect(indiceDestinoDeColuna(1, 1)).toBe(1);
+  });
+
+  it("calcularPassoAutoScroll calcula deslocamento apenas perto das bordas", () => {
+    // Região central: sem scroll
+    expect(calcularPassoAutoScroll(200, 0, 400, 64, 20)).toBe(0);
+    // Perto da borda esquerda/superior: negativo, mais rápido quanto mais perto da borda
+    const suaveEsq = calcularPassoAutoScroll(50, 0, 400, 64, 20);
+    const forteEsq = calcularPassoAutoScroll(5, 0, 400, 64, 20);
+    expect(suaveEsq).toBeLessThan(0);
+    expect(forteEsq).toBeLessThan(suaveEsq);
+    // Perto da borda direita/inferior: positivo, mais rápido quanto mais perto da borda
+    const suaveDir = calcularPassoAutoScroll(350, 0, 400, 64, 20);
+    const forteDir = calcularPassoAutoScroll(395, 0, 400, 64, 20);
+    expect(suaveDir).toBeGreaterThan(0);
+    expect(forteDir).toBeGreaterThan(suaveDir);
+    // Limites degenerados
+    expect(calcularPassoAutoScroll(10, 100, 100, 64, 20)).toBe(0);
   });
 });

@@ -6,7 +6,6 @@ use std::time::Duration;
 use ai_ecosystem_core::compartilhado::ServicosCompartilhados;
 use ai_ecosystem_core::contrato::texto_do_resultado;
 use ai_ecosystem_core::nativos::{ContextoModulo, ModuloNativo};
-use ai_ecosystem_core::rotas::Destino;
 use ai_ecosystem_index::links::ResolvedorLinks;
 use ai_ecosystem_kanban::cofre::CofreNotas;
 use ai_ecosystem_kanban::ticket::{analisar_ticket, Agora};
@@ -188,7 +187,6 @@ async fn oraculo_tools_leitura_cofre_real() {
     };
 
     let modulo = ModuloKanban::abrir(&ctx).expect("abrir ModuloKanban");
-    modulo.rota_mudou(Destino::Servico);
 
     let cofre = CofreNotas::abrir(raiz_cofre);
     let todos_md = cofre.listar_markdown();

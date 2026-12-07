@@ -3,14 +3,14 @@
 //! Tudo aqui mexe em arquivos dos agentes (Claude Code e Antigravity). Por isso toda escrita passa
 //! por backup antes, gravação atômica e releitura para conferir. Nenhum token vai para erro ou log.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+pub use crate::agentes::TipoAgente;
 use crate::clientes::ClienteResumo;
 use crate::erros::{ErroNucleo, Resultado};
 use crate::pastas::gravar_atomico;
@@ -31,8 +31,6 @@ const EVENTO_FIM_SESSAO: &str = "SessionEnd";
 const EVENTOS_LOGS: [&str; 2] = [EVENTO_STOP, EVENTO_FIM_SESSAO];
 /// Sufixo esperado nos comandos do hook de log do app.
 const SUFIXO_HOOK_LOG: &str = " claude log";
-/// Marca do script legado do plugin AI Log Manager.
-const MARCA_PLUGIN_LOG: &str = "ai-log-manager-hook.mjs";
 /// Evento de início de sessão (Claude Code e Antigravity usam o mesmo nome).
 const EVENTO_INICIO: &str = "SessionStart";
 /// Sufixo esperado nos comandos do hook de início do Claude Code.
@@ -46,104 +44,24 @@ const MARCAS_SCRIPTS_ANTIGOS: [&str; 2] = ["sincronizar_skills.py", "hook_perfil
 // Tipos, caminhos e backup
 // ---------------------------------------------------------------------------------------------
 
-/// Agentes de IA que o app sabe integrar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum TipoAgente {
-    ClaudeCode,
-    Antigravity,
-    GrokBuild,
-}
-
-impl TipoAgente {
-    /// Todos os agentes, o Claude Code primeiro.
-    pub const TODOS: [TipoAgente; 3] = [
-        TipoAgente::ClaudeCode,
-        TipoAgente::Antigravity,
-        TipoAgente::GrokBuild,
-    ];
-
-    /// Identificador estável usado nos clientes e na interface.
-    pub fn id(&self) -> &'static str {
-        match self {
-            TipoAgente::ClaudeCode => "claude-code",
-            TipoAgente::Antigravity => "antigravity",
-            TipoAgente::GrokBuild => "grok-build",
-        }
-    }
-
-    /// Nome para mostrar ao usuário.
-    pub fn nome(&self) -> &'static str {
-        match self {
-            TipoAgente::ClaudeCode => "Claude Code",
-            TipoAgente::Antigravity => "Antigravity",
-            TipoAgente::GrokBuild => "Grok Build",
-        }
-    }
-
-    /// Agente a partir do identificador.
-    pub fn de_id(id: &str) -> Option<TipoAgente> {
-        match id {
-            "claude-code" => Some(TipoAgente::ClaudeCode),
-            "antigravity" => Some(TipoAgente::Antigravity),
-            "grok-build" => Some(TipoAgente::GrokBuild),
-            _ => None,
-        }
-    }
-
-    /// Chave que guarda a URL do servidor no arquivo do agente.
-    pub fn chave_url(&self) -> &'static str {
-        match self {
-            TipoAgente::ClaudeCode | TipoAgente::GrokBuild => "url",
-            TipoAgente::Antigravity => "serverUrl",
-        }
-    }
-
-    /// O app cria a própria entrada no arquivo do agente (não depende de uma entrada anterior do
-    /// plugin do Obsidian, que está descontinuado). Vale para todos os agentes (LANC-4): uma máquina
-    /// nova conecta o Claude Code, o Antigravity e o Grok Build do zero, e não há token antigo do
-    /// plugin a guardar.
-    pub fn cria_entrada(&self) -> bool {
-        true
-    }
-}
-
 /// Pasta pessoal do usuário (vazia se o sistema não informar).
 pub fn pasta_pessoal() -> PathBuf {
     dirs::home_dir().unwrap_or_default()
 }
 
-/// Arquivo de configuração do agente. Claude Code: respeita CLAUDE_CONFIG_DIR, se definida e não vazia.
+/// Arquivo de configuração MCP do agente (derivado de `core::agentes`).
 pub fn caminho_config(tipo: TipoAgente, pasta_pessoal: &Path) -> PathBuf {
-    match tipo {
-        TipoAgente::ClaudeCode => {
-            if let Some(pasta) = std::env::var_os("CLAUDE_CONFIG_DIR") {
-                if !pasta.is_empty() {
-                    return PathBuf::from(pasta).join(".claude.json");
-                }
-            }
-            pasta_pessoal.join(".claude.json")
-        }
-        TipoAgente::Antigravity => pasta_pessoal
-            .join(".gemini")
-            .join("config")
-            .join("mcp_config.json"),
-        // Grok Build instalado como Janela de Agentes (fork do Cursor, pasta de dados `.cursor`):
-        // MCP global em `~/.cursor/mcp.json`, com `mcpServers`. O CLI de terminal (`grok`, com
-        // `~/.grok/config.toml`) não é o produto usado; o registro em TOML fica disponível em
-        // `registrar_grok` para quando for.
-        TipoAgente::GrokBuild => pasta_pessoal.join(".cursor").join("mcp.json"),
-    }
+    tipo.caminho_mcp(pasta_pessoal)
 }
 
 /// Settings do Claude Code dentro do cofre, onde ficam os hooks.
 pub fn caminho_settings_cofre(pasta_cofre: &Path) -> PathBuf {
-    pasta_cofre.join(".claude").join("settings.local.json")
+    TipoAgente::ClaudeCode.caminho_hooks(Path::new(""), Some(pasta_cofre))
 }
 
 /// Settings pessoal do Claude Code (`~/.claude/settings.json`), onde ficam os hooks de log.
 pub fn caminho_settings_pessoal(pasta_pessoal: &Path) -> PathBuf {
-    pasta_pessoal.join(".claude").join("settings.json")
+    TipoAgente::ClaudeCode.caminho_hooks(pasta_pessoal, None)
 }
 
 pub(crate) fn erro_agente(caminho: &Path, detalhe: impl Into<String>) -> ErroNucleo {
@@ -457,7 +375,6 @@ pub struct SituacaoHooksLogs {
     pub instalado: bool,
     pub exe: String,
     pub exe_existe: bool,
-    pub plugin_antigo: bool,
 }
 
 /// Hook de log do app (executável nativo terminado em `" claude log"`).
@@ -465,14 +382,9 @@ fn eh_nosso_de_log(comando: &str) -> bool {
     eh_nosso(comando) && comando.ends_with(SUFIXO_HOOK_LOG)
 }
 
-/// Hook de log do plugin antigo do AI Log Manager.
-fn eh_do_plugin_de_log(comando: &str) -> bool {
-    comando.contains(MARCA_PLUGIN_LOG)
-}
-
 /// Instala os hooks de log (`Stop` e `SessionEnd`) no settings pessoal do Claude Code.
 ///
-/// Remove entradas do plugin antigo e entradas antigas do próprio hook de log nos dois eventos,
+/// Remove entradas antigas do próprio hook de log nos dois eventos,
 /// preservando os hooks de pretool/falha e de qualquer outra ferramenta.
 pub fn instalar_hooks_logs_claude(
     settings: &Path,
@@ -484,9 +396,7 @@ pub fn instalar_hooks_logs_claude(
     {
         let hooks = hooks_do_settings(&mut raiz, settings)?;
         for evento in EVENTOS_LOGS {
-            tirar_hooks(hooks, evento, settings, &|c| {
-                eh_do_plugin_de_log(c) || eh_nosso_de_log(c)
-            })?;
+            tirar_hooks(hooks, evento, settings, &eh_nosso_de_log)?;
             let entrada = json!({
                 "hooks": [{
                     "type": "command",
@@ -543,23 +453,17 @@ pub fn remover_hooks_logs_claude(settings: &Path, pasta_backups: &Path) -> Resul
 pub fn situacao_hooks_logs_claude(settings: &Path, exe: &Path) -> SituacaoHooksLogs {
     let mut tem_stop = false;
     let mut tem_fim = false;
-    let mut plugin_antigo = false;
     if let Ok(Some(raiz)) = ler_json(settings) {
         let stop = comandos_do_evento(&raiz, EVENTO_STOP);
         let fim = comandos_do_evento(&raiz, EVENTO_FIM_SESSAO);
         tem_stop = stop.iter().any(|c| eh_nosso_de_log(c));
         tem_fim = fim.iter().any(|c| eh_nosso_de_log(c));
-        plugin_antigo = stop
-            .iter()
-            .chain(fim.iter())
-            .any(|c| eh_do_plugin_de_log(c));
     }
     SituacaoHooksLogs {
         settings: settings.display().to_string(),
         instalado: tem_stop && tem_fim,
         exe: exe.display().to_string(),
         exe_existe: exe.is_file(),
-        plugin_antigo,
     }
 }
 
@@ -688,10 +592,7 @@ pub const MATCHER_ANTIGRAVITY: &str = "grep_search|find_by_name";
 
 /// Arquivo hooks.json do Antigravity.
 pub fn caminho_hooks_antigravity(pasta_pessoal: &Path) -> PathBuf {
-    pasta_pessoal
-        .join(".gemini")
-        .join("config")
-        .join("hooks.json")
+    TipoAgente::Antigravity.caminho_hooks(pasta_pessoal, None)
 }
 
 /// Instala o hook do app no hooks.json do Antigravity, sem mexer nas outras chaves.
@@ -911,7 +812,7 @@ const HOOKS_GROK: [(&str, &str, Option<&str>, u64); 6] = [
 
 /// Arquivo de hooks do usuário na Janela de Agentes do Grok Build.
 pub fn caminho_hooks_grok(pasta_pessoal: &Path) -> PathBuf {
-    pasta_pessoal.join(".cursor").join("hooks.json")
+    TipoAgente::GrokBuild.caminho_hooks(pasta_pessoal, None)
 }
 
 /// Comando do hook do app para o Grok (`"<exe>" grok <subcomando>`).
@@ -1036,7 +937,6 @@ pub fn situacao_hooks_grok(arquivo: &Path, exe: &Path) -> SituacaoHook {
 #[serde(rename_all = "lowercase")]
 pub enum AlvoMcp {
     App,
-    Obsidian,
     Outro,
 }
 
@@ -1052,17 +952,13 @@ fn url_do_servico(porta: u16) -> String {
     format!("http://127.0.0.1:{porta}/mcp")
 }
 
-/// Compara a URL com as do app e do plugin, sem diferenciar maiúsculas nem a barra final.
-fn alvo_da_url(url: &str, porta_app: u16, porta_plugin: u16) -> AlvoMcp {
+/// Compara a URL com a do app, sem diferenciar maiúsculas nem a barra final.
+fn alvo_da_url(url: &str, porta_app: u16) -> AlvoMcp {
     let normalizada = url.trim().trim_end_matches('/').to_lowercase();
-    let confere = |porta: u16| {
-        normalizada == format!("http://127.0.0.1:{porta}/mcp")
-            || normalizada == format!("http://localhost:{porta}/mcp")
-    };
-    if confere(porta_app) {
+    if normalizada == format!("http://127.0.0.1:{porta_app}/mcp")
+        || normalizada == format!("http://localhost:{porta_app}/mcp")
+    {
         AlvoMcp::App
-    } else if confere(porta_plugin) {
-        AlvoMcp::Obsidian
     } else {
         AlvoMcp::Outro
     }
@@ -1078,179 +974,25 @@ pub fn listar_entradas(
     tipo: TipoAgente,
     arquivo: &Path,
     porta_app: u16,
-    porta_plugin: u16,
 ) -> Resultado<Vec<EntradaMcp>> {
     let Some(raiz) = ler_json(arquivo)? else {
         return Ok(Vec::new());
     };
-    Ok(entradas_do_json(&raiz, tipo, porta_app, porta_plugin))
-}
-
-// ---------------------------------------------------------------------------------------------
-// Registro do MCP no Grok Build (TOML)
-// ---------------------------------------------------------------------------------------------
-
-/// Nome da entrada que o app cria em `[mcp_servers]` do Grok Build.
-pub const NOME_ENTRADA_GROK: &str = "ai-ecosystem";
-
-/// Lê um TOML preservando comentários e formatação. Ausente: None. Inválido: erro, sem tocar no arquivo.
-pub(crate) fn ler_toml(caminho: &Path) -> Resultado<Option<toml_edit::DocumentMut>> {
-    let bytes = match fs::read(caminho) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(erro_agente(caminho, format!("não consegui ler: {e}"))),
-    };
-    let texto = String::from_utf8(bytes)
-        .map_err(|_| erro_agente(caminho, "o arquivo não está em UTF-8"))?;
-    let texto = texto.strip_prefix('\u{feff}').unwrap_or(&texto);
-    texto
-        .parse::<toml_edit::DocumentMut>()
-        .map(Some)
-        .map_err(|e| erro_agente(caminho, format!("o TOML é inválido ({e})")))
-}
-
-fn entradas_do_toml(
-    doc: &toml_edit::DocumentMut,
-    porta_app: u16,
-    porta_plugin: u16,
-) -> Vec<EntradaMcp> {
-    let Some(mapa) = doc.get("mcp_servers").and_then(|i| i.as_table_like()) else {
-        return Vec::new();
-    };
-    mapa.iter()
-        .filter_map(|(nome, entrada)| {
-            let url = entrada.as_table_like()?.get("url")?.as_str()?;
-            Some(EntradaMcp {
-                nome: nome.to_string(),
-                url: url.to_string(),
-                aponta_para: alvo_da_url(url, porta_app, porta_plugin),
-            })
-        })
-        .collect()
-}
-
-/// Grava o TOML de forma atômica, relê e confere o texto. Se não bater, restaura o backup.
-fn gravar_toml(
-    caminho: &Path,
-    doc: &toml_edit::DocumentMut,
-    pasta_backups: &Path,
-) -> Resultado<()> {
-    if let Some(pasta) = caminho.parent() {
-        fs::create_dir_all(pasta).map_err(ErroNucleo::arquivo(pasta))?;
-    }
-    let texto = doc.to_string();
-    gravar_atomico(caminho, texto.as_bytes())?;
-    let conferiu = matches!(fs::read_to_string(caminho), Ok(lido) if lido == texto);
-    if conferiu {
-        return Ok(());
-    }
-    match backups_do_arquivo(caminho, pasta_backups).last() {
-        Some(backup) => {
-            let _ = fs::copy(backup, caminho);
-        }
-        None => {
-            let _ = fs::remove_file(caminho);
-        }
-    }
-    Err(erro_agente(
-        caminho,
-        "a conferência depois de gravar falhou; o arquivo anterior foi restaurado",
-    ))
-}
-
-/// Registra o servidor do app no Grok Build. Atualiza as entradas que já apontam para o app ou
-/// para o Obsidian; sem nenhuma, cria `[mcp_servers.ai-ecosystem]`. Devolve os nomes gravados.
-pub fn registrar_grok(
-    arquivo: &Path,
-    porta_app: u16,
-    porta_plugin: u16,
-    token_app: &str,
-    pasta_backups: &Path,
-) -> Resultado<Vec<String>> {
-    use toml_edit::{value, DocumentMut, InlineTable, Item, Table, Value as ValorToml};
-
-    let mut doc: DocumentMut = ler_toml(arquivo)?.unwrap_or_default();
-    let mut nomes: Vec<String> = entradas_do_toml(&doc, porta_app, porta_plugin)
-        .into_iter()
-        .filter(|e| matches!(e.aponta_para, AlvoMcp::App | AlvoMcp::Obsidian))
-        .map(|e| e.nome)
-        .collect();
-    if nomes.is_empty() {
-        nomes.push(NOME_ENTRADA_GROK.to_string());
-    }
-    let url = url_do_servico(porta_app);
-    let cabecalho = format!("Bearer {token_app}");
-
-    if doc.get("mcp_servers").is_none() {
-        let mut tabela = Table::new();
-        tabela.set_implicit(true);
-        doc.insert("mcp_servers", Item::Table(tabela));
-    }
-    let servidores = doc
-        .get_mut("mcp_servers")
-        .and_then(Item::as_table_like_mut)
-        .ok_or_else(|| erro_agente(arquivo, "\"mcp_servers\" não é uma tabela"))?;
-    for nome in &nomes {
-        let mut headers = InlineTable::new();
-        headers.insert("Authorization", ValorToml::from(cabecalho.clone()));
-        match servidores.get_mut(nome).and_then(Item::as_table_like_mut) {
-            Some(entrada) => {
-                entrada.insert("url", value(url.clone()));
-                entrada.insert("headers", Item::Value(ValorToml::InlineTable(headers)));
-            }
-            None => {
-                let mut entrada = Table::new();
-                entrada.insert("url", value(url.clone()));
-                entrada.insert("headers", Item::Value(ValorToml::InlineTable(headers)));
-                servidores.insert(nome, Item::Table(entrada));
-            }
-        }
-    }
-    fazer_backup(arquivo, pasta_backups)?;
-    gravar_toml(arquivo, &doc, pasta_backups)?;
-    Ok(nomes)
-}
-
-/// Tira do Grok Build as entradas que apontam para o app. Nenhuma: NadaParaTrocar.
-pub fn remover_registro_grok(
-    arquivo: &Path,
-    porta_app: u16,
-    porta_plugin: u16,
-    pasta_backups: &Path,
-) -> Resultado<Vec<String>> {
-    let mut doc =
-        ler_toml(arquivo)?.ok_or_else(|| ErroNucleo::NadaParaTrocar(arquivo.to_path_buf()))?;
-    let nomes: Vec<String> = entradas_do_toml(&doc, porta_app, porta_plugin)
-        .into_iter()
-        .filter(|e| e.aponta_para == AlvoMcp::App)
-        .map(|e| e.nome)
-        .collect();
-    if nomes.is_empty() {
-        return Err(ErroNucleo::NadaParaTrocar(arquivo.to_path_buf()));
-    }
-    if let Some(servidores) = doc
-        .get_mut("mcp_servers")
-        .and_then(toml_edit::Item::as_table_like_mut)
-    {
-        for nome in &nomes {
-            servidores.remove(nome);
-        }
-    }
-    fazer_backup(arquivo, pasta_backups)?;
-    gravar_toml(arquivo, &doc, pasta_backups)?;
-    Ok(nomes)
+    Ok(entradas_do_json(&raiz, tipo, porta_app))
 }
 
 // ---------------------------------------------------------------------------------------------
 // Registro do MCP no Grok Build, Janela de Agentes (`~/.cursor/mcp.json`)
 // ---------------------------------------------------------------------------------------------
 
+/// Nome padrão da entrada que o app cria em `mcpServers`.
+pub const NOME_ENTRADA_GROK: &str = "ai-ecosystem";
+
 /// Registra o servidor do app no `mcp.json` da Janela de Agentes do Grok Build (`~/.cursor/mcp.json`).
 /// Ver `registrar_json`.
 pub fn registrar_cursor(
     arquivo: &Path,
     porta_app: u16,
-    porta_plugin: u16,
     token_app: &str,
     pasta_backups: &Path,
 ) -> Resultado<Vec<String>> {
@@ -1258,21 +1000,19 @@ pub fn registrar_cursor(
         TipoAgente::GrokBuild,
         arquivo,
         porta_app,
-        porta_plugin,
         token_app,
         pasta_backups,
     )
 }
 
 /// Registra o servidor do app no arquivo JSON do agente (`mcpServers`). Atualiza as entradas que já
-/// apontam para o app ou para o Obsidian; sem nenhuma, cria `ai-ecosystem`, com a chave de URL do
+/// apontam para o app; sem nenhuma, cria `ai-ecosystem`, com a chave de URL do
 /// agente e o cabeçalho `Authorization` (e `type: "http"` no Claude Code). Arquivo ausente: cria um
 /// JSON mínimo; existente: guarda backup antes e preserva as outras entradas e chaves.
 pub fn registrar_json(
     tipo: TipoAgente,
     arquivo: &Path,
     porta_app: u16,
-    porta_plugin: u16,
     token_app: &str,
     pasta_backups: &Path,
 ) -> Resultado<Vec<String>> {
@@ -1280,9 +1020,9 @@ pub fn registrar_json(
     if !raiz.is_object() {
         return Err(erro_agente(arquivo, "o conteúdo não é um objeto JSON"));
     }
-    let mut nomes: Vec<String> = entradas_do_json(&raiz, tipo, porta_app, porta_plugin)
+    let mut nomes: Vec<String> = entradas_do_json(&raiz, tipo, porta_app)
         .into_iter()
-        .filter(|e| matches!(e.aponta_para, AlvoMcp::App | AlvoMcp::Obsidian))
+        .filter(|e| e.aponta_para == AlvoMcp::App)
         .map(|e| e.nome)
         .collect();
     let criar = nomes.is_empty();
@@ -1322,16 +1062,9 @@ pub fn registrar_json(
 pub fn remover_registro_cursor(
     arquivo: &Path,
     porta_app: u16,
-    porta_plugin: u16,
     pasta_backups: &Path,
 ) -> Resultado<Vec<String>> {
-    remover_registro_json(
-        TipoAgente::GrokBuild,
-        arquivo,
-        porta_app,
-        porta_plugin,
-        pasta_backups,
-    )
+    remover_registro_json(TipoAgente::GrokBuild, arquivo, porta_app, pasta_backups)
 }
 
 /// Tira do arquivo JSON do agente as entradas que apontam para o app. Nenhuma: NadaParaTrocar. As
@@ -1340,11 +1073,9 @@ pub fn remover_registro_json(
     tipo: TipoAgente,
     arquivo: &Path,
     porta_app: u16,
-    porta_plugin: u16,
     pasta_backups: &Path,
 ) -> Resultado<Vec<String>> {
-    let (mut raiz, nomes) =
-        carregar_para_troca(tipo, arquivo, porta_app, porta_plugin, &[AlvoMcp::App])?;
+    let (mut raiz, nomes) = carregar_para_troca(tipo, arquivo, porta_app, &[AlvoMcp::App])?;
     if let Some(mapa) = raiz.get_mut("mcpServers").and_then(Value::as_object_mut) {
         for nome in &nomes {
             mapa.shift_remove(nome);
@@ -1355,12 +1086,7 @@ pub fn remover_registro_json(
     Ok(nomes)
 }
 
-fn entradas_do_json(
-    raiz: &Value,
-    tipo: TipoAgente,
-    porta_app: u16,
-    porta_plugin: u16,
-) -> Vec<EntradaMcp> {
+fn entradas_do_json(raiz: &Value, tipo: TipoAgente, porta_app: u16) -> Vec<EntradaMcp> {
     let Some(mapa) = servidores(raiz) else {
         return Vec::new();
     };
@@ -1370,7 +1096,7 @@ fn entradas_do_json(
             Some(EntradaMcp {
                 nome: nome.clone(),
                 url: url.to_string(),
-                aponta_para: alvo_da_url(url, porta_app, porta_plugin),
+                aponta_para: alvo_da_url(url, porta_app),
             })
         })
         .collect()
@@ -1384,62 +1110,16 @@ fn chave_autorizacao(headers: &Map<String, Value>) -> Option<String> {
         .cloned()
 }
 
-/// Token de um "Bearer <token>".
-fn token_do_cabecalho(valor: &str) -> Option<&str> {
-    let valor = valor.trim();
-    let (esquema, token) = valor.split_once(' ')?;
-    if esquema.eq_ignore_ascii_case("bearer") && !token.trim().is_empty() {
-        Some(token.trim())
-    } else {
-        None
-    }
-}
-
-/// Tokens do plugin nas entradas que apontam para o Obsidian: nome da entrada para token.
-pub fn ler_tokens_plugin(
-    tipo: TipoAgente,
-    arquivo: &Path,
-    porta_plugin: u16,
-) -> Resultado<BTreeMap<String, String>> {
-    let mut tokens = BTreeMap::new();
-    let Some(raiz) = ler_json(arquivo)? else {
-        return Ok(tokens);
-    };
-    let Some(mapa) = servidores(&raiz) else {
-        return Ok(tokens);
-    };
-    for (nome, entrada) in mapa {
-        let Some(url) = entrada.get(tipo.chave_url()).and_then(Value::as_str) else {
-            continue;
-        };
-        // A porta do app não entra na comparação: só interessa o que já aponta para o plugin.
-        if alvo_da_url(url, 0, porta_plugin) != AlvoMcp::Obsidian {
-            continue;
-        }
-        let Some(headers) = entrada.get("headers").and_then(Value::as_object) else {
-            continue;
-        };
-        let Some(chave) = chave_autorizacao(headers) else {
-            continue;
-        };
-        if let Some(token) = headers[&chave].as_str().and_then(token_do_cabecalho) {
-            tokens.insert(nome.clone(), token.to_string());
-        }
-    }
-    Ok(tokens)
-}
-
 /// Lê o arquivo e separa as entradas que apontam para um dos alvos. Nenhuma: NadaParaTrocar.
 fn carregar_para_troca(
     tipo: TipoAgente,
     arquivo: &Path,
     porta_app: u16,
-    porta_plugin: u16,
     alvos: &[AlvoMcp],
 ) -> Resultado<(Value, Vec<String>)> {
     let raiz =
         ler_json(arquivo)?.ok_or_else(|| ErroNucleo::NadaParaTrocar(arquivo.to_path_buf()))?;
-    let nomes: Vec<String> = entradas_do_json(&raiz, tipo, porta_app, porta_plugin)
+    let nomes: Vec<String> = entradas_do_json(&raiz, tipo, porta_app)
         .into_iter()
         .filter(|e| alvos.contains(&e.aponta_para))
         .map(|e| e.nome)
@@ -1479,53 +1159,23 @@ fn aplicar_troca(
     }
 }
 
-/// Conecta o agente ao app com o token do app: atualiza as entradas que estão no Obsidian (ou já no
-/// app) e, sem nenhuma, cria a entrada `ai-ecosystem` do zero (e o arquivo, se não existir).
+/// Conecta o agente ao app com o token do app: atualiza as entradas que já estão no
+/// app e, sem nenhuma, cria a entrada `ai-ecosystem` do zero (e o arquivo, se não existir).
 pub fn apontar_para_app(
     tipo: TipoAgente,
     arquivo: &Path,
     porta_app: u16,
-    porta_plugin: u16,
     token_app: &str,
     pasta_backups: &Path,
 ) -> Resultado<Vec<String>> {
-    registrar_json(
-        tipo,
-        arquivo,
-        porta_app,
-        porta_plugin,
-        token_app,
-        pasta_backups,
-    )
+    registrar_json(tipo, arquivo, porta_app, token_app, pasta_backups)
 }
 
-/// Remove do arquivo do agente as entradas que apontam para o app.
-/// Não devolve o registro ao plugin do Obsidian.
-pub fn apontar_para_obsidian(
-    tipo: TipoAgente,
-    arquivo: &Path,
-    porta_app: u16,
-    porta_plugin: u16,
-    tokens: &BTreeMap<String, String>,
-    pasta_backups: &Path,
-) -> Resultado<Vec<String>> {
-    let _ = tokens;
-    remover_registro_json(tipo, arquivo, porta_app, porta_plugin, pasta_backups)
-}
-
-/// Nome da entrada do Claude Code que aponta para o app; senão a que aponta para o Obsidian.
-pub fn nome_servidor_claude(
-    pasta_pessoal: &Path,
-    porta_app: u16,
-    porta_plugin: u16,
-) -> Option<String> {
+/// Nome da entrada do Claude Code que aponta para o app.
+pub fn nome_servidor_claude(pasta_pessoal: &Path, porta_app: u16) -> Option<String> {
     let arquivo = caminho_config(TipoAgente::ClaudeCode, pasta_pessoal);
-    let entradas =
-        listar_entradas(TipoAgente::ClaudeCode, &arquivo, porta_app, porta_plugin).ok()?;
-    let escolhida = entradas
-        .iter()
-        .find(|e| e.aponta_para == AlvoMcp::App)
-        .or_else(|| entradas.iter().find(|e| e.aponta_para == AlvoMcp::Obsidian))?;
+    let entradas = listar_entradas(TipoAgente::ClaudeCode, &arquivo, porta_app).ok()?;
+    let escolhida = entradas.iter().find(|e| e.aponta_para == AlvoMcp::App)?;
     Some(escolhida.nome.clone())
 }
 
@@ -1563,15 +1213,8 @@ mod testes {
         )
         .unwrap();
 
-        let nomes = apontar_para_app(
-            TipoAgente::GrokBuild,
-            &arquivo,
-            28457,
-            27150,
-            "tok123",
-            &backups,
-        )
-        .unwrap();
+        let nomes =
+            apontar_para_app(TipoAgente::GrokBuild, &arquivo, 28457, "tok123", &backups).unwrap();
         assert_eq!(nomes, vec![NOME_ENTRADA_GROK.to_string()]);
         let raiz = ler_json(&arquivo).unwrap().unwrap();
         assert_eq!(raiz["extra"], 1);
@@ -1579,13 +1222,13 @@ mod testes {
         let nossa = &raiz["mcpServers"][NOME_ENTRADA_GROK];
         assert_eq!(nossa["url"], "http://127.0.0.1:28457/mcp");
         assert_eq!(nossa["headers"]["Authorization"], "Bearer tok123");
-        let entradas = listar_entradas(TipoAgente::GrokBuild, &arquivo, 28457, 27150).unwrap();
+        let entradas = listar_entradas(TipoAgente::GrokBuild, &arquivo, 28457).unwrap();
         assert!(entradas
             .iter()
             .any(|e| e.nome == NOME_ENTRADA_GROK && e.aponta_para == AlvoMcp::App));
 
         // Repetir troca só o token, sem duplicar a entrada.
-        registrar_cursor(&arquivo, 28457, 27150, "tok456", &backups).unwrap();
+        registrar_cursor(&arquivo, 28457, "tok456", &backups).unwrap();
         let raiz = ler_json(&arquivo).unwrap().unwrap();
         assert_eq!(raiz["mcpServers"].as_object().unwrap().len(), 2);
         assert_eq!(
@@ -1593,21 +1236,13 @@ mod testes {
             "Bearer tok456"
         );
 
-        let tirados = apontar_para_obsidian(
-            TipoAgente::GrokBuild,
-            &arquivo,
-            28457,
-            27150,
-            &BTreeMap::new(),
-            &backups,
-        )
-        .unwrap();
+        let tirados = remover_registro_cursor(&arquivo, 28457, &backups).unwrap();
         assert_eq!(tirados, vec![NOME_ENTRADA_GROK.to_string()]);
         let raiz = ler_json(&arquivo).unwrap().unwrap();
         assert!(raiz["mcpServers"].get(NOME_ENTRADA_GROK).is_none());
         assert_eq!(raiz["mcpServers"]["outro"]["command"], "npx");
         assert!(matches!(
-            remover_registro_cursor(&arquivo, 28457, 27150, &backups),
+            remover_registro_cursor(&arquivo, 28457, &backups),
             Err(ErroNucleo::NadaParaTrocar(_))
         ));
     }
@@ -1658,68 +1293,25 @@ mod testes {
         let pasta = tempfile::tempdir().unwrap();
         let arquivo = caminho_config(TipoAgente::GrokBuild, pasta.path());
         let backups = pasta.path().join("backups");
-        registrar_cursor(&arquivo, 28457, 27150, "tok", &backups).unwrap();
+        registrar_cursor(&arquivo, 28457, "tok", &backups).unwrap();
         assert!(arquivo.is_file());
         fs::write(&arquivo, "[1]").unwrap();
-        assert!(registrar_cursor(&arquivo, 28457, 27150, "tok", &backups).is_err());
+        assert!(registrar_cursor(&arquivo, 28457, "tok", &backups).is_err());
         assert_eq!(fs::read_to_string(&arquivo).unwrap(), "[1]");
-    }
-
-    #[test]
-    fn grok_registra_preserva_o_resto_e_remove() {
-        let pasta = tempfile::tempdir().unwrap();
-        let arquivo = pasta.path().join(".grok").join("config.toml");
-        let backups = pasta.path().join("backups");
-        fs::create_dir_all(arquivo.parent().unwrap()).unwrap();
-        fs::write(
-            &arquivo,
-            "# meu comentário\nmodel = \"grok-4\"\n\n[mcp_servers.outro]\nurl = \"https://x.example/mcp\"\n",
-        )
-        .unwrap();
-
-        let nomes = registrar_grok(&arquivo, 28457, 27150, "tok123", &backups).unwrap();
-        assert_eq!(nomes, vec![NOME_ENTRADA_GROK.to_string()]);
-        let texto = fs::read_to_string(&arquivo).unwrap();
-        assert!(texto.contains("# meu comentário") && texto.contains("model = \"grok-4\""));
-        assert!(texto.contains("[mcp_servers.outro]"));
-        assert!(texto.contains("[mcp_servers.ai-ecosystem]"));
-        let doc = ler_toml(&arquivo).unwrap().unwrap();
-        let entradas = entradas_do_toml(&doc, 28457, 27150);
-        let nossa = entradas
-            .iter()
-            .find(|e| e.nome == NOME_ENTRADA_GROK)
-            .unwrap();
-        assert_eq!(nossa.url, "http://127.0.0.1:28457/mcp");
-        assert_eq!(nossa.aponta_para, AlvoMcp::App);
-
-        // Repetir não duplica nem troca o nome.
-        registrar_grok(&arquivo, 28457, 27150, "tok456", &backups).unwrap();
-        let texto = fs::read_to_string(&arquivo).unwrap();
-        assert_eq!(texto.matches("[mcp_servers.ai-ecosystem]").count(), 1);
-        assert!(texto.contains("tok456") && !texto.contains("tok123"));
-
-        let tirados = remover_registro_grok(&arquivo, 28457, 27150, &backups).unwrap();
-        assert_eq!(tirados, vec![NOME_ENTRADA_GROK.to_string()]);
-        let texto = fs::read_to_string(&arquivo).unwrap();
-        assert!(!texto.contains("ai-ecosystem") && texto.contains("[mcp_servers.outro]"));
-        assert!(matches!(
-            remover_registro_grok(&arquivo, 28457, 27150, &backups),
-            Err(ErroNucleo::NadaParaTrocar(_))
-        ));
     }
 
     #[test]
     fn alvo_da_url_ignora_maiusculas_e_barra_final() {
         assert_eq!(
-            alvo_da_url("HTTP://127.0.0.1:28457/MCP/", 28457, 27150),
+            alvo_da_url("HTTP://127.0.0.1:28457/MCP/", 28457),
             AlvoMcp::App
         );
         assert_eq!(
-            alvo_da_url("http://localhost:27150/mcp", 28457, 27150),
-            AlvoMcp::Obsidian
+            alvo_da_url("http://localhost:28457/mcp", 28457),
+            AlvoMcp::App
         );
         assert_eq!(
-            alvo_da_url("http://127.0.0.1:9999/mcp", 28457, 27150),
+            alvo_da_url("http://127.0.0.1:9999/mcp", 28457),
             AlvoMcp::Outro
         );
     }
@@ -1824,30 +1416,28 @@ mod testes {
     }
 
     #[test]
-    fn remove_hook_antigo_do_plugin() {
+    fn remove_hook_antigo_nosso_e_instala_novo() {
         let (_pasta, settings, exe, backups) = cenario_logs();
-        let cmd_plugin =
-            "node \"C:/cofre/.obsidian/plugins/ai-log-manager/hook/ai-log-manager-hook.mjs\"";
+        let cmd_antigo = "\"C:/outro/ai-ecosystem-hook.exe\" claude log";
         gravar_settings_teste(
             &settings,
             &json!({
                 "hooks": {
                     "Stop": [
                         { "hooks": [{ "type": "command", "command": "python outro.py" }] },
-                        { "hooks": [{ "type": "command", "command": cmd_plugin, "timeout": 10 }] }
+                        { "hooks": [{ "type": "command", "command": cmd_antigo, "timeout": 10 }] }
                     ],
                     "SessionEnd": [
-                        { "hooks": [{ "type": "command", "command": cmd_plugin, "timeout": 10 }] }
+                        { "hooks": [{ "type": "command", "command": cmd_antigo, "timeout": 10 }] }
                     ]
                 }
             }),
         );
-        assert!(situacao_hooks_logs_claude(&settings, &exe).plugin_antigo);
 
         instalar_hooks_logs_claude(&settings, &exe, &backups).unwrap();
 
         let texto = fs::read_to_string(&settings).unwrap();
-        assert!(!texto.contains(MARCA_PLUGIN_LOG));
+        assert!(!texto.contains(cmd_antigo));
         let json = ler_settings_teste(&settings);
         assert_eq!(
             comandos_do_evento(&json, EVENTO_STOP),
@@ -1862,7 +1452,6 @@ mod testes {
         );
         let situacao = situacao_hooks_logs_claude(&settings, &exe);
         assert!(situacao.instalado);
-        assert!(!situacao.plugin_antigo);
     }
 
     #[test]
@@ -1930,7 +1519,6 @@ mod testes {
         );
         assert_eq!(comandos_do_evento(&json, EVENTO_PRE), vec![cmd_pretool]);
         assert_eq!(comandos_do_evento(&json, EVENTO_FALHA), vec![cmd_falha]);
-        assert!(!json.to_string().contains(MARCA_PLUGIN_LOG));
     }
 
     #[test]
@@ -1944,33 +1532,28 @@ mod testes {
         assert_eq!(ausente.exe, exe.display().to_string());
         assert!(!ausente.instalado);
         assert!(!ausente.exe_existe);
-        assert!(!ausente.plugin_antigo);
 
         fs::write(&exe, b"exe").unwrap();
         gravar_settings_teste(
             &settings,
             &json!({
                 "hooks": {
-                    "Stop": [{ "hooks": [{ "type": "command", "command": format!("\"{}\" claude log", exe.display()) }] }],
-                    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "node \"C:/p/ai-log-manager-hook.mjs\"" }] }]
+                    "Stop": [{ "hooks": [{ "type": "command", "command": format!("\"{}\" claude log", exe.display()) }] }]
                 }
             }),
         );
         let parcial = situacao_hooks_logs_claude(&settings, &exe);
         assert!(!parcial.instalado);
         assert!(parcial.exe_existe);
-        assert!(parcial.plugin_antigo);
 
         instalar_hooks_logs_claude(&settings, &exe, &backups).unwrap();
         let instalado = situacao_hooks_logs_claude(&settings, &exe);
         assert!(instalado.instalado);
         assert!(instalado.exe_existe);
-        assert!(!instalado.plugin_antigo);
 
         fs::write(&settings, "{ invalido").unwrap();
         let invalido = situacao_hooks_logs_claude(&settings, &exe);
         assert!(!invalido.instalado);
-        assert!(!invalido.plugin_antigo);
     }
 
     // -----------------------------------------------------------------------------------------

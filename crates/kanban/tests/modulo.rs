@@ -12,7 +12,6 @@ use ai_ecosystem_core::contrato::texto_do_resultado;
 use ai_ecosystem_core::nativos::{
     ContextoChamadaNativa, ContextoModulo, FabricaModulo, ModuloNativo,
 };
-use ai_ecosystem_core::rotas::Destino;
 use ai_ecosystem_kanban::ferramentas::{autor_da_ia, catalogo, harness_da_ia};
 use ai_ecosystem_kanban::tipos::HarnessSkill;
 use ai_ecosystem_kanban::{AlcaKanban, FabricaKanban, ModuloKanban, MODULO};
@@ -150,12 +149,10 @@ fn modulo_expoe_as_19_tools() {
 }
 
 #[test]
-fn modulo_assume_tools_e_nao_oculta_plugin() {
+fn fabrica_abre_e_fecha_modulo() {
     let env = AmbienteKanban::novo();
-    let (alca, fabrica, modulo) = env.abrir();
+    let (alca, fabrica, _modulo) = env.abrir();
 
-    assert!(modulo.tools_assumidas());
-    assert!(!modulo.oculta_tools_do_plugin());
     assert_eq!(fabrica.modulo(), "ai-kanban");
     assert!(alca.estado().is_some());
 
@@ -480,17 +477,6 @@ async fn autor_da_ia_claude_gemini_ou_ia() {
 }
 
 #[test]
-fn sombra_nao_compara_get_ticket() {
-    let env = AmbienteKanban::novo();
-    let (_alca, _fabrica, modulo) = env.abrir();
-
-    assert!(!modulo.comparar_na_sombra("kanban_get_ticket"));
-    assert!(modulo.comparar_na_sombra("kanban_list_boards"));
-    assert!(modulo.comparar_na_sombra("kanban_get_board"));
-    assert!(modulo.comparar_na_sombra("kanban_get_column"));
-}
-
-#[test]
 fn modulo_estado_conta_quadros() {
     let env = AmbienteKanban::novo();
     env.preparar_quadro_padrao();
@@ -501,15 +487,9 @@ fn modulo_estado_conta_quadros() {
     let (_alca, _fabrica, modulo) = env.abrir();
 
     let inicial = modulo.estado();
-    assert_eq!(inicial["rota"], "servico");
     assert_eq!(inicial["quadros"], 2);
     assert_eq!(inicial["tools"], 19);
     assert!(inicial["ultimo_erro"].is_null());
-
-    modulo.rota_mudou(Destino::Servico);
-    let depois = modulo.estado();
-    assert_eq!(depois["rota"], "servico");
-    assert_eq!(depois["quadros"], 2);
 }
 
 #[derive(Deserialize)]

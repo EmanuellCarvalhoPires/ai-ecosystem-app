@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { mensagemDeErro } from "../../../api";
 import { avisar } from "../../comum/avisos";
-import { camposTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import type { Ticket } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import { Popover } from "./Popover";
@@ -41,7 +41,7 @@ export function PopoverCampos({
       for (const [chave, val] of Object.entries(valores)) {
         limpo[chave] = val === undefined ? null : val;
       }
-      const salvo = await camposTicketComHistorico(ticket, caminhoQuadro, {
+      const salvo = await atualizarTicketComHistorico(ticket, caminhoQuadro, {
         camposPersonalizados: limpo,
       });
       aoAdotarTicket(salvo);

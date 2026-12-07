@@ -36,8 +36,6 @@ export const ATALHOS_COMANDOS_GLOBAIS: readonly DefinicaoAtalho[] = [
   { id: "nova-nota", acao: "Nova nota", atalho: "Ctrl+N", grupo: "Geral" },
   { id: "buscar-no-arquivo", acao: "Localizar no arquivo atual", atalho: "Ctrl+F", grupo: "Geral" },
   { id: "buscar-no-cofre", acao: "Buscar no cofre", atalho: "Ctrl+Shift+F", grupo: "Geral" },
-  { id: "ditado-handy", acao: "Ditar com o Handy (IA local) no campo em foco", atalho: "F9", grupo: "Geral" },
-  { id: "ditado-sistema", acao: "Ditar sem IA (ditado do Windows) no campo em foco", atalho: "Shift+F9", grupo: "Geral" },
   { id: "fechar-aba", acao: "Fechar aba", atalho: "Ctrl+W", grupo: "Abas" },
   { id: "reabrir-aba", acao: "Reabrir aba fechada", atalho: "Ctrl+Shift+T", grupo: "Abas" },
   { id: "proxima-aba", acao: "Próxima aba", atalho: "Ctrl+Tab", grupo: "Abas" },

@@ -1059,3 +1059,197 @@ fn servico_resumo_agrupamentos_cliente_empresa_exibe_apenas_visivel() {
     let json = serde_json::to_string(&resumos).unwrap();
     assert!(!json.contains("12.345.678/0001-90"));
 }
+
+#[test]
+fn remover_tipo_agrupamento_bloqueia_predefinido_e_em_uso_mas_permite_sem_uso() {
+    let dir = tempdir().unwrap();
+    let chave = Chave::de_bytes([36u8; 32]);
+    let (mut cofre, _) = CofreArquivo::criar(dir.path(), &chave).unwrap();
+
+    // 1) Tipo predefinido continua não removível
+    let err_pred = cofre.remover_tipo_agrupamento("empresa").unwrap_err();
+    assert!(matches!(
+        err_pred,
+        ErroSegredos::TipoPredefinidoProtegido(_)
+    ));
+
+    // Cria tipo personalizado
+    cofre
+        .criar_tipo_agrupamento(NovoTipoAgrupamento {
+            id: "provedor_erp".to_string(),
+            nome: "Provedor ERP".to_string(),
+            descricao: "Credenciais de ERP".to_string(),
+            campos: vec![CampoTipo {
+                chave: "token_erp".to_string(),
+                rotulo: "Token ERP".to_string(),
+                tipo_valor: TipoValor::Senha,
+                sensibilidade_padrao: Sensibilidade::Token,
+                obrigatorio: true,
+                descricao: String::new(),
+            }],
+        })
+        .unwrap();
+
+    // Cria 2 agrupamentos usando esse tipo, com valores secretos
+    let ag1 = cofre
+        .criar_agrupamento(NovoAgrupamento {
+            nome: "ERP_MATRIZ".to_string(),
+            tipo_id: "provedor_erp".to_string(),
+            descricao: String::new(),
+            campos: vec![campo_novo(
+                "token_erp",
+                "Token ERP",
+                TipoValor::Senha,
+                Sensibilidade::Token,
+                "segredo-erp-matriz-super-confidencial",
+            )],
+        })
+        .unwrap();
+
+    let ag2 = cofre
+        .criar_agrupamento(NovoAgrupamento {
+            nome: "ERP_FILIAL".to_string(),
+            tipo_id: "provedor_erp".to_string(),
+            descricao: String::new(),
+            campos: vec![campo_novo(
+                "token_erp",
+                "Token ERP",
+                TipoValor::Senha,
+                Sensibilidade::Token,
+                "segredo-erp-filial-super-confidencial",
+            )],
+        })
+        .unwrap();
+
+    // 2) Tipo em uso por 2 agrupamentos é recusado com contagem e sem vazar segredos (Princípio I)
+    let err_dois = cofre.remover_tipo_agrupamento("provedor_erp").unwrap_err();
+    assert!(matches!(
+        &err_dois,
+        ErroSegredos::TipoEmUso { id, em_uso: 2 } if id == "provedor_erp"
+    ));
+    let msg_dois = err_dois.to_string();
+    assert!(msg_dois.contains("2 agrupamentos"), "mensagem: {msg_dois}");
+    assert!(!msg_dois.contains("segredo-erp-matriz-super-confidencial"));
+    assert!(!msg_dois.contains("segredo-erp-filial-super-confidencial"));
+    assert_eq!(cofre.tipos_personalizados().len(), 1);
+
+    // Muda o tipo de ag1 para "livre" -> agora resta 1 agrupamento usando o tipo
+    cofre
+        .editar_agrupamento(
+            &ag1.id,
+            AlteracaoAgrupamento {
+                nome: None,
+                tipo_id: Some("livre".to_string()),
+                descricao: None,
+                campos: None,
+            },
+        )
+        .unwrap();
+
+    let err_um = cofre.remover_tipo_agrupamento("provedor_erp").unwrap_err();
+    assert!(matches!(
+        &err_um,
+        ErroSegredos::TipoEmUso { id, em_uso: 1 } if id == "provedor_erp"
+    ));
+    let msg_um = err_um.to_string();
+    assert!(msg_um.contains("1 agrupamento"), "mensagem: {msg_um}");
+    assert!(!msg_um.contains("segredo-erp-filial-super-confidencial"));
+
+    // 3) Remove ag2 -> tipo fica sem uso e passa a ser removível
+    assert!(cofre.remover_agrupamento(&ag2.id).unwrap());
+    assert!(cofre.remover_tipo_agrupamento("provedor_erp").unwrap());
+    assert!(cofre.tipos_personalizados().is_empty());
+    assert!(!cofre.remover_tipo_agrupamento("provedor_erp").unwrap());
+}
+
+#[test]
+fn retrocompatibilidade_cofre_com_agrupamento_orfao_continua_abrindo() {
+    #[derive(Serialize)]
+    struct BlocoCifradoTeste {
+        nonce: String,
+        cifrado: String,
+    }
+
+    #[derive(Serialize)]
+    struct BlocoRecuperacaoTeste {
+        sal: String,
+        nonce: String,
+        cifrado: String,
+    }
+
+    #[derive(Serialize)]
+    struct EnvelopeTeste {
+        formato: String,
+        versao: u32,
+        dek_senha: BlocoCifradoTeste,
+        recuperacao: BlocoRecuperacaoTeste,
+        dados: BlocoCifradoTeste,
+    }
+
+    let dir = tempdir().unwrap();
+    let chave_app = Chave::de_bytes([37u8; 32]);
+    let dek = Chave::aleatoria();
+
+    let (nonce_senha, cifrado_senha) = cifrar_bytes(
+        &chave_app,
+        dek.bytes(),
+        b"ai-ecosystem-segredos:1:dek-senha",
+    )
+    .unwrap();
+    let sal_rec = bytes_aleatorios(16);
+    let chave_rec = derivar_chave("00001111222233334444555566667777", &sal_rec).unwrap();
+    let (nonce_rec, cifrado_rec) = cifrar_bytes(
+        &chave_rec,
+        dek.bytes(),
+        b"ai-ecosystem-segredos:1:dek-recuperacao",
+    )
+    .unwrap();
+
+    // Cofre antigo com agrupamento cujo tipo_id já foi removido anteriormente
+    let json_orfao = serde_json::json!({
+        "segredos": [],
+        "valores": [],
+        "tipos_agrupamento": [],
+        "agrupamentos": [
+            {
+                "id": "ag-orfao-1",
+                "nome": "ORFAO_ANTIGO",
+                "tipo_id": "tipo_removido_no_passado",
+                "descricao": "Agrupamento legado",
+                "campos": [],
+                "criado_em": "2026-10-01T00:00:00.000Z",
+                "atualizado_em": "2026-10-01T00:00:00.000Z"
+            }
+        ]
+    });
+    let dados_bytes = serde_json::to_vec(&json_orfao).unwrap();
+    let (nonce_dados, cifrado_dados) =
+        cifrar_bytes(&dek, &dados_bytes, b"ai-ecosystem-segredos:1:dados").unwrap();
+
+    let envelope = EnvelopeTeste {
+        formato: "ai-ecosystem-segredos".to_string(),
+        versao: 1,
+        dek_senha: BlocoCifradoTeste {
+            nonce: hex::encode(nonce_senha),
+            cifrado: hex::encode(cifrado_senha),
+        },
+        recuperacao: BlocoRecuperacaoTeste {
+            sal: hex::encode(sal_rec),
+            nonce: hex::encode(nonce_rec),
+            cifrado: hex::encode(cifrado_rec),
+        },
+        dados: BlocoCifradoTeste {
+            nonce: hex::encode(nonce_dados),
+            cifrado: hex::encode(cifrado_dados),
+        },
+    };
+    fs::write(
+        CofreArquivo::caminho_padrao(dir.path()),
+        serde_json::to_vec_pretty(&envelope).unwrap(),
+    )
+    .unwrap();
+
+    let cofre = CofreArquivo::abrir(dir.path(), &chave_app).unwrap();
+    assert_eq!(cofre.agrupamentos().len(), 1);
+    assert_eq!(cofre.agrupamentos()[0].tipo_id, "tipo_removido_no_passado");
+}

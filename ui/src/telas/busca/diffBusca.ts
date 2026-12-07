@@ -1,5 +1,6 @@
 // Comparação linha a linha para o cartão de ação (AIE-61): "o que muda" numa edição de arquivo.
 // Pura, sem React.
+import type { AcaoProposta, TipoAcao } from "./apiBusca";
 
 export type TipoLinhaDiff = "igual" | "removida" | "adicionada";
 
@@ -105,4 +106,46 @@ export function contarMudancas(linhas: readonly LinhaDiff[]): { adicionadas: num
     if (l.tipo === "removida") removidas += 1;
   }
   return { adicionadas, removidas };
+}
+
+/**
+ * Texto puro a copiar do cartão de ação (AIE-172): só o conteúdo proposto, comando ou caminho,
+ * sem rótulos visuais/de leitor de tela ("Adicionada:", "Removida:", "+", "-").
+ */
+export function textoParaCopiarAcao(
+  acao: Pick<AcaoProposta, "tipo" | "conteudo" | "comando" | "caminho">,
+): string | null {
+  switch (acao.tipo) {
+    case "criar_arquivo":
+    case "editar_arquivo":
+      if (acao.conteudo !== null && acao.conteudo.length > 0) return acao.conteudo;
+      return acao.caminho !== null && acao.caminho.length > 0 ? acao.caminho : null;
+    case "executar_comando":
+      return acao.comando !== null && acao.comando.length > 0 ? acao.comando : null;
+    case "apagar":
+    case "abrir_programa":
+      return acao.caminho !== null && acao.caminho.length > 0 ? acao.caminho : null;
+  }
+}
+
+/** Rótulo acessível do botão "Copiar" de acordo com o tipo da ação proposta. */
+export function rotuloCopiaAcao(tipo: TipoAcao): string {
+  switch (tipo) {
+    case "criar_arquivo":
+    case "editar_arquivo":
+      return "o conteúdo proposto";
+    case "executar_comando":
+      return "o comando";
+    case "apagar":
+    case "abrir_programa":
+      return "o caminho";
+  }
+}
+
+/** Reconstrói o texto proposto a partir de trechos de diff, sem separadores nem linhas removidas. */
+export function textoNovoDoDiff(trechos: readonly TrechoDiff[]): string {
+  return trechos
+    .filter((t): t is LinhaDiff => t.separador !== true && t.tipo !== "removida")
+    .map((t) => t.texto)
+    .join("\n");
 }

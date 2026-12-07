@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { File } from "lucide-react";
 import { cofreArvore } from "../navegacao/apiNavegacao";
+import { AcoesArquivo } from "./PartesVisualizador";
 import type { PropsVisualizador } from "./visualizadores";
 
 const KB = 1024;
@@ -48,6 +49,7 @@ export function VisualizadorPadrao({ caminho }: PropsVisualizador) {
       <p className="legenda mono">{caminho}</p>
       {tamanho !== null && <p className="legenda">{formatarTamanho(tamanho)}</p>}
       <p className="descricao">O app não mostra este tipo de arquivo diretamente.</p>
+      <AcoesArquivo caminho={caminho} mostrarRotulos />
     </div>
   );
 }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use ai_ecosystem_core::redacao::Redator;
+use ai_ecosystem_core::protecao::Redator;
 use ai_ecosystem_scripts::executor::{executar, EntradaExecucao};
 use ai_ecosystem_scripts::interpretador::Interpretador;
 use ai_ecosystem_scripts::linguagem::Linguagem;

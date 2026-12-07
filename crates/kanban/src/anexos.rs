@@ -1,7 +1,8 @@
 //! Anexos de tickets armazenados na pasta oculta `.ai-kanban/anexos/<Quadro>/<Chave>/`.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use ai_ecosystem_core::erros::ErroNucleo;
 
@@ -9,6 +10,67 @@ use crate::servico::{ErroKanban, ResultadoKanban, ServicoKanban};
 use crate::ticket::{registrar_atividade, Agora};
 use crate::tipos::{Anexo, Ticket};
 use crate::PASTA_ANEXOS;
+
+/// Limite máximo de bytes por anexo lido ou enviado pela interface (50 MB).
+pub const LIMITE_ANEXO_BYTES: usize = 50 * 1024 * 1024;
+
+/// Valida que o caminho relativo fica estritamente dentro de `.ai-kanban/anexos/`.
+pub fn validar_caminho_anexo(caminho: &str) -> Result<String, String> {
+    let bruto = caminho.trim();
+    if bruto.is_empty() || bruto.starts_with('/') || bruto.starts_with('\\') {
+        return Err("Caminho de anexo fora da pasta de anexos.".to_string());
+    }
+    let bytes = bruto.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err("Caminho de anexo fora da pasta de anexos.".to_string());
+    }
+
+    let mut segmentos: Vec<&str> = Vec::new();
+    for seg in bruto.split(['/', '\\']) {
+        match seg {
+            "" | "." => {}
+            ".." => return Err("Caminho de anexo fora da pasta de anexos.".to_string()),
+            s => segmentos.push(s),
+        }
+    }
+
+    let mut esperado = PASTA_ANEXOS.split('/');
+    let p0 = esperado.next().unwrap_or(".ai-kanban");
+    let p1 = esperado.next().unwrap_or("anexos");
+    if segmentos.len() > 2 && segmentos[0] == p0 && segmentos[1] == p1 {
+        Ok(segmentos.join("/"))
+    } else {
+        Err("Caminho de anexo fora da pasta de anexos.".to_string())
+    }
+}
+
+/// Resolve um anexo já existente no disco e confirma por caminho canônico que está dentro de `.ai-kanban/anexos`.
+pub fn resolver_anexo_no_disco(raiz_cofre: &Path, caminho: &str) -> Result<PathBuf, String> {
+    let rel = validar_caminho_anexo(caminho)?;
+    let pasta_anexos = raiz_cofre.join(".ai-kanban").join("anexos");
+    let raiz_canonica =
+        fs::canonicalize(&pasta_anexos).map_err(|_| format!("Anexo não encontrado: {caminho}"))?;
+    let mut candidato = raiz_cofre.to_path_buf();
+    for seg in rel.split('/') {
+        candidato.push(seg);
+    }
+    let real =
+        fs::canonicalize(&candidato).map_err(|_| format!("Anexo não encontrado: {caminho}"))?;
+    if !real.starts_with(&raiz_canonica) || !real.is_file() {
+        return Err("Caminho de anexo fora da pasta de anexos.".to_string());
+    }
+    Ok(real)
+}
+
+/// Lê os bytes de um anexo dentro de `.ai-kanban/anexos`, respeitando o limite de 50 MB.
+pub fn ler_anexo_no_disco(raiz_cofre: &Path, caminho: &str) -> Result<Vec<u8>, String> {
+    let real = resolver_anexo_no_disco(raiz_cofre, caminho)?;
+    let metadados = fs::metadata(&real).map_err(|e| e.to_string())?;
+    if metadados.len() > LIMITE_ANEXO_BYTES as u64 {
+        return Err("O arquivo tem mais de 50 MB e não pode ser lido.".to_string());
+    }
+    fs::read(&real).map_err(|e| e.to_string())
+}
 
 fn nome_base(caminho: &str) -> &str {
     caminho.rsplit(['/', '\\']).next().unwrap_or(caminho)
@@ -152,5 +214,44 @@ impl ServicoKanban {
             );
             Ok(true)
         })
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn anexo_recusa_caminho_fora_da_pasta_de_anexos() {
+        assert!(validar_caminho_anexo("").is_err());
+        assert!(validar_caminho_anexo("Notas/nota.md").is_err());
+        assert!(validar_caminho_anexo(".ai-kanban/anexos").is_err());
+        assert!(validar_caminho_anexo(".ai-kanban/anexos/").is_err());
+        assert!(validar_caminho_anexo("../.ai-kanban/anexos/a.png").is_err());
+        assert!(validar_caminho_anexo(".ai-kanban/anexos/../segredo.txt").is_err());
+        assert!(validar_caminho_anexo("/etc/passwd").is_err());
+        assert!(validar_caminho_anexo(r"\Windows\win.ini").is_err());
+        assert!(validar_caminho_anexo(r"C:\temp\a.png").is_err());
+        assert!(validar_caminho_anexo(".ai-kanban/arquivados/ticket.md").is_err());
+
+        assert_eq!(
+            validar_caminho_anexo(r".ai-kanban\anexos\Quadro\PRJ-1\foto.png"),
+            Ok(".ai-kanban/anexos/Quadro/PRJ-1/foto.png".to_string())
+        );
+    }
+
+    #[test]
+    fn resolver_e_ler_anexo_no_disco_funcionam_dentro_da_pasta() {
+        let dir = tempfile::tempdir().unwrap();
+        let pasta = dir.path().join(".ai-kanban/anexos/Quadro/PRJ-1");
+        fs::create_dir_all(&pasta).unwrap();
+        fs::write(pasta.join("foto.png"), b"png-bytes").unwrap();
+
+        let lido =
+            ler_anexo_no_disco(dir.path(), r".ai-kanban\anexos\Quadro\PRJ-1\foto.png").unwrap();
+        assert_eq!(lido, b"png-bytes");
+        assert!(
+            ler_anexo_no_disco(dir.path(), ".ai-kanban/anexos/Quadro/PRJ-1/missing.png").is_err()
+        );
     }
 }

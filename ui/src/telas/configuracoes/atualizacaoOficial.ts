@@ -1,11 +1,15 @@
 // Atualização oficial do app (tauri-plugin-updater) e dos módulos opcionais (LANC-10).
-import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
+import {
+  consultarCatalogoModulos,
+  instalarModuloUrl,
+  listarModulosInstalados,
+  URL_CATALOGO_MODULOS,
+} from "../../casca/pacotesInstalados";
 import { salvarTodos } from "../../editor/registroEditores";
 
-export const URL_CATALOGO_MODULOS =
-  "https://raw.githubusercontent.com/EmanuellCarvalhoPires/ai-ecosystem-modulos/main/catalogo.json";
+export { URL_CATALOGO_MODULOS };
 
 export const EVENTO_ATUALIZACOES_MUDARAM = "aie:atualizacoes-mudaram";
 const CHAVE_NOVIDADES = "aie:novidades-atualizacao";
@@ -14,22 +18,6 @@ export interface AtualizacaoAppDisponivel {
   versao: string;
   notas: string;
   data: string | null;
-}
-
-export interface ModuloInstaladoResumo {
-  id: string;
-  nome: string;
-  versao: string;
-}
-
-export interface ItemCatalogoRemoto {
-  id: string;
-  nome: string;
-  descricao: string;
-  versao: string;
-  url_zip: string;
-  tamanho_bytes: number;
-  sha256: string;
 }
 
 export interface AtualizacaoModuloDisponivel {
@@ -142,11 +130,9 @@ export function dispensarNovidades(): void {
 
 /** Verifica atualizações dos módulos opcionais instalados contra o catálogo oficial. */
 async function verificarModulosOpcionais(): Promise<AtualizacaoModuloDisponivel[]> {
-  const instalados = await invoke<ModuloInstaladoResumo[]>("modulos_listar");
+  const instalados = await listarModulosInstalados();
   if (instalados.length === 0) return [];
-  const catalogo = await invoke<ItemCatalogoRemoto[]>("modulos_consultar_catalogo", {
-    url: URL_CATALOGO_MODULOS,
-  });
+  const catalogo = await consultarCatalogoModulos(URL_CATALOGO_MODULOS);
   const porId = new Map(catalogo.map((item) => [item.id, item]));
   const desatualizados: AtualizacaoModuloDisponivel[] = [];
   for (const inst of instalados) {
@@ -264,11 +250,7 @@ export async function baixarEInstalarAtualizacaoApp(
 
 /** Atualiza um módulo opcional específico a partir do catálogo oficial e remove-o da lista pendente. */
 export async function atualizarModuloOpcional(modulo: AtualizacaoModuloDisponivel): Promise<void> {
-  await invoke("modulos_instalar_url", {
-    url: modulo.url_zip,
-    sha256: modulo.sha256,
-    tamanho: modulo.tamanho_bytes,
-  });
+  await instalarModuloUrl(modulo);
   estadoAtual = {
     ...estadoAtual,
     modulos: estadoAtual.modulos.filter((m) => m.id !== modulo.id),

@@ -1,10 +1,9 @@
 //! Montagem, atualização e higienização de notas de log no Obsidian.
 
-use crate::redator::redigir;
+use crate::redator::{redigir_com_redator, Redator};
 use crate::tempo::carimbo_arquivo;
 use crate::titulo::sanitizar_nome_arquivo;
 use chrono::{DateTime, Utc};
-use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -83,6 +82,17 @@ pub fn montar_nota(
     cab: &CabecalhoNota,
     fatos: &[String],
     entradas: &[EntradaNota],
+) -> String {
+    montar_nota_com_redator(titulo, cab, fatos, entradas, None)
+}
+
+/// Como [`montar_nota`], aceitando um redator opcional de valores do cofre.
+pub fn montar_nota_com_redator(
+    titulo: &str,
+    cab: &CabecalhoNota,
+    fatos: &[String],
+    entradas: &[EntradaNota],
+    redator: Option<&Redator>,
 ) -> String {
     let mut fm = vec![
         "---".to_string(),
@@ -184,7 +194,7 @@ pub fn montar_nota(
     let base = format!(
         "{}\n# {}\n\n## Sumário\n{}\n\n---\n\n{}",
         fm.join("\n"),
-        redigir(titulo),
+        redigir_com_redator(titulo, redator),
         summary,
         body
     );
@@ -198,7 +208,7 @@ pub fn montar_nota(
     if fatos_filtrados.is_empty() {
         base
     } else {
-        let (com_fatos, _) = adicionar_fatos(&base, &fatos_filtrados);
+        let (com_fatos, _) = adicionar_fatos_com_redator(&base, &fatos_filtrados, redator);
         com_fatos
     }
 }
@@ -393,10 +403,12 @@ pub fn acrescentar_entradas(texto: &str, novas: &[EntradaNota]) -> (String, usiz
     (next, total_adicionado)
 }
 
-static RE_CORPO_FATOS: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(?s)## Decisões e Fatos da Sessão[ \t]*\r?\n(.*?)(?=\r?\n---|\r?\n## |$)")
-        .expect("regex valida")
+static RE_CABECALHO_FATOS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"## Decisões e Fatos da Sessão[ \t]*\r?\n").expect("regex valida")
 });
+
+static RE_FIM_SECAO_FATOS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\r?\n(?:---|## )").expect("regex valida"));
 
 fn extrair_texto_fato(linha: &str) -> String {
     static RE_FATO_LIMPO: LazyLock<Regex> =
@@ -406,11 +418,20 @@ fn extrair_texto_fato(linha: &str) -> String {
 
 /// Adiciona decisões e fatos da sessão, pulando duplicatas exatas.
 pub fn adicionar_fatos<S: AsRef<str>>(texto: &str, fatos: &[S]) -> (String, usize) {
+    adicionar_fatos_com_redator(texto, fatos, None)
+}
+
+/// Como [`adicionar_fatos`], aceitando um redator opcional de valores do cofre.
+pub fn adicionar_fatos_com_redator<S: AsRef<str>>(
+    texto: &str,
+    fatos: &[S],
+    redator: Option<&Redator>,
+) -> (String, usize) {
     let mut limpos: Vec<String> = Vec::new();
     for f in fatos {
         let t = f.as_ref().trim();
         if !t.is_empty() {
-            let redigido = redigir(t);
+            let redigido = redigir_com_redator(t, redator);
             if !limpos.contains(&redigido) {
                 limpos.push(redigido);
             }
@@ -421,8 +442,13 @@ pub fn adicionar_fatos<S: AsRef<str>>(texto: &str, fatos: &[S]) -> (String, usiz
         return (texto.to_string(), 0);
     }
 
-    if let Ok(Some(cap)) = RE_CORPO_FATOS.captures(texto) {
-        let corpo = cap.get(1).map_or("", |c| c.as_str());
+    if let Some(cab) = RE_CABECALHO_FATOS.find(texto) {
+        let inicio_corpo = cab.end();
+        let at = RE_FIM_SECAO_FATOS
+            .find(&texto[inicio_corpo..])
+            .map(|fim| inicio_corpo + fim.start())
+            .unwrap_or(texto.len());
+        let corpo = &texto[inicio_corpo..at];
         let presentes: Vec<String> = corpo
             .lines()
             .map(extrair_texto_fato)
@@ -441,8 +467,6 @@ pub fn adicionar_fatos<S: AsRef<str>>(texto: &str, fatos: &[S]) -> (String, usiz
             return (texto.to_string(), 0);
         }
 
-        let m = cap.get(0).unwrap();
-        let at = m.end();
         let head = texto[..at].trim_end();
         let mut linhas = Vec::new();
         for f in &novos {

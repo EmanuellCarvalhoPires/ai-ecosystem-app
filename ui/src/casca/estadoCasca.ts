@@ -1,3 +1,5 @@
+import type { Situacao } from "../editor/salvamento";
+import type { DecisaoSaida } from "./apiSaida";
 import {
   caminhoDaAba,
   caminhoDeNotaValido,
@@ -19,6 +21,15 @@ export const CHAVE_ARMAZENAMENTO = "aie2.casca";
 export const LIMITE_RECENTES = 12;
 /** Máximo de abas aceitas ao carregar o estado salvo. */
 export const LIMITE_ABAS = 40;
+/** Máximo de entradas mantidas no histórico de navegação entre abas. */
+export const LIMITE_HISTORICO_ABAS = 100;
+/** Máximo de abas fechadas guardadas para reabertura. */
+export const LIMITE_ABAS_FECHADAS = 20;
+/** Tempo máximo para sondar se uma nota `.md` é um quadro Kanban antes de abrir no editor. */
+export const PRAZO_DETECCAO_QUADRO_MS = 400;
+
+/** Situações que impedem substituir a aba ativa sem perder ou sobrescrever o estado. */
+export const SITUACOES_PROTEGIDAS: readonly Situacao[] = ["sujo", "salvando", "conflito", "erro", "apagada"];
 
 /** Modos de tela cheia do editor: nenhum, foco (Fullscreen API) ou trabalho (sem laterais). */
 export type TelaCheia = "nenhum" | "foco" | "trabalho";
@@ -402,4 +413,239 @@ export function carregar(texto: string | null): EstadoCasca {
     // Estado salvo antes das visões do painel não tem o campo: usa a árvore.
     visaoEsquerda: ehVisaoPainel(obj.visaoEsquerda) ? obj.visaoEsquerda : ESTADO_INICIAL.visaoEsquerda,
   };
+}
+
+/** Indica se a aba ativa é uma nota ou arquivo com alterações não salvas ou problema. */
+export function abaAtivaProtegida(
+  estado: EstadoCasca,
+  situacaoDoCaminho: (caminho: string) => Situacao | undefined,
+): boolean {
+  if (estado.ativa === null) return false;
+  const caminho = caminhoDaAba(estado.ativa);
+  if (caminho === null) return false;
+  const situacao = situacaoDoCaminho(caminho);
+  return situacao !== undefined && SITUACOES_PROTEGIDAS.includes(situacao);
+}
+
+/** Pilha e cursor das abas visitadas para navegação Voltar / Avançar. */
+export interface HistoricoAbas {
+  pilha: readonly string[];
+  indice: number;
+}
+
+export const HISTORICO_ABAS_INICIAL: HistoricoAbas = { pilha: [], indice: -1 };
+
+/** Registra uma aba ativa no histórico, descartando o ramo "avançar" posterior. */
+export function registrarVisitaAba(historico: HistoricoAbas, ativa: IdAba | null): HistoricoAbas {
+  if (ativa === null) return historico;
+  if (historico.pilha[historico.indice] === ativa) return historico;
+  const pilha = [...historico.pilha.slice(0, historico.indice + 1), ativa].slice(-LIMITE_HISTORICO_ABAS);
+  return { pilha, indice: pilha.length - 1 };
+}
+
+/** Índice da aba ainda aberta mais próxima na direção `delta` do histórico, ou -1. */
+export function indiceDestinoHistorico(
+  historico: HistoricoAbas,
+  abasAbertas: readonly IdAba[],
+  delta: 1 | -1,
+): number {
+  for (let i = historico.indice + delta; i >= 0 && i < historico.pilha.length; i += delta) {
+    if (abasAbertas.includes(historico.pilha[i] as IdAba)) return i;
+  }
+  return -1;
+}
+
+export function podeVoltarAba(historico: HistoricoAbas, abasAbertas: readonly IdAba[]): boolean {
+  return indiceDestinoHistorico(historico, abasAbertas, -1) >= 0;
+}
+
+export function podeAvancarAba(historico: HistoricoAbas, abasAbertas: readonly IdAba[]): boolean {
+  return indiceDestinoHistorico(historico, abasAbertas, 1) >= 0;
+}
+
+function navegarHistoricoAbas(
+  estado: EstadoCasca,
+  historico: HistoricoAbas,
+  delta: 1 | -1,
+): { estado: EstadoCasca; historico: HistoricoAbas; moveu: boolean } {
+  const destino = indiceDestinoHistorico(historico, estado.abas, delta);
+  if (destino < 0) return { estado, historico, moveu: false };
+  const id = historico.pilha[destino] as IdAba;
+  return {
+    estado: ativar(estado, id),
+    historico: { ...historico, indice: destino },
+    moveu: true,
+  };
+}
+
+/** Volta para a aba aberta anterior no histórico de visitas. */
+export function voltarAba(
+  estado: EstadoCasca,
+  historico: HistoricoAbas,
+): { estado: EstadoCasca; historico: HistoricoAbas; moveu: boolean } {
+  return navegarHistoricoAbas(estado, historico, -1);
+}
+
+/** Avança para a próxima aba aberta no histórico de visitas. */
+export function avancarAba(
+  estado: EstadoCasca,
+  historico: HistoricoAbas,
+): { estado: EstadoCasca; historico: HistoricoAbas; moveu: boolean } {
+  return navegarHistoricoAbas(estado, historico, 1);
+}
+
+/** Empilha uma aba fechada sem duplicar e respeitando LIMITE_ABAS_FECHADAS. */
+export function empilharAbaFechada(pilha: readonly IdAba[], id: IdAba): IdAba[] {
+  return [...pilha.filter((item) => item !== id), id].slice(-LIMITE_ABAS_FECHADAS);
+}
+
+/** Reabre a última aba fechada que ainda não está aberta na barra. */
+export function reabrirUltimaAbaFechada(
+  estado: EstadoCasca,
+  pilha: readonly IdAba[],
+): { estado: EstadoCasca; pilha: IdAba[]; reaberta: IdAba | null } {
+  const restante = [...pilha];
+  while (restante.length > 0) {
+    const id = restante.pop();
+    if (id !== undefined && !estado.abas.includes(id)) {
+      return { estado: abrir(estado, id), pilha: restante, reaberta: id };
+    }
+  }
+  return { estado, pilha: [], reaberta: null };
+}
+
+export type RotaAberturaNota = "quadro" | "editor";
+
+/** Portas injetáveis para decidir se um arquivo deve abrir no quadro Kanban ou no editor. */
+export interface PortaClassificacaoNota {
+  consultarEmCache?: (caminho: string) => boolean | null;
+  ehQuadroKanban: (caminho: string) => Promise<boolean>;
+  prazoMs?: number;
+  agendarTimeout?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  cancelarTimeout?: (id: ReturnType<typeof setTimeout>) => void;
+}
+
+/**
+ * Decide a rota de abertura de um caminho:
+ * - não-`.md` ou cache negativo -> `"editor"` de forma síncrona;
+ * - cache positivo -> `"quadro"` de forma síncrona;
+ * - sem cache -> consulta `ehQuadroKanban` com prazo máximo (`PRAZO_DETECCAO_QUADRO_MS`),
+ *   caindo no editor em erro ou expiração.
+ */
+export function rotearAberturaNota(
+  caminho: string,
+  porta: PortaClassificacaoNota,
+  aoDecidir: (rota: RotaAberturaNota) => void,
+): Promise<RotaAberturaNota> {
+  if (!caminho.toLowerCase().endsWith(".md")) {
+    aoDecidir("editor");
+    return Promise.resolve("editor");
+  }
+  let emCache: boolean | null = null;
+  if (porta.consultarEmCache) {
+    try {
+      emCache = porta.consultarEmCache(caminho);
+    } catch {
+      emCache = null;
+    }
+  }
+  if (emCache === true) {
+    aoDecidir("quadro");
+    return Promise.resolve("quadro");
+  }
+  if (emCache === false) {
+    aoDecidir("editor");
+    return Promise.resolve("editor");
+  }
+
+  const agendar = porta.agendarTimeout ?? setTimeout;
+  const cancelar = porta.cancelarTimeout ?? clearTimeout;
+  const prazo = porta.prazoMs ?? PRAZO_DETECCAO_QUADRO_MS;
+
+  return new Promise<RotaAberturaNota>((resolver) => {
+    let decidido = false;
+    const concluir = (rota: RotaAberturaNota) => {
+      if (decidido) return;
+      decidido = true;
+      cancelar(relogio);
+      aoDecidir(rota);
+      resolver(rota);
+    };
+    const relogio = agendar(() => concluir("editor"), prazo);
+    porta
+      .ehQuadroKanban(caminho)
+      .then((eh) => concluir(eh ? "quadro" : "editor"))
+      .catch(() => concluir("editor"));
+  });
+}
+
+export interface ResultadoFechamentoAba {
+  fechou: boolean;
+  caminhoSalvo: string | null;
+  estado: EstadoCasca;
+  pilhaFechadas: IdAba[];
+}
+
+/**
+ * Fecha uma aba salvando o arquivo antes, se houver caminho associado.
+ * Se o salvamento falhar, ativa a aba problemática e mantém a pilha intacta.
+ */
+export async function fecharAbaComFlush(
+  estado: EstadoCasca,
+  id: IdAba,
+  opcoes: {
+    pilhaFechadas: readonly IdAba[];
+    salvarAntesDeFechar: (caminho: string) => Promise<boolean>;
+  },
+): Promise<ResultadoFechamentoAba> {
+  const caminho = caminhoDaAba(id);
+  if (caminho !== null) {
+    let salvo: boolean;
+    try {
+      salvo = await opcoes.salvarAntesDeFechar(caminho);
+    } catch {
+      salvo = false;
+    }
+    if (!salvo) {
+      return {
+        fechou: false,
+        caminhoSalvo: null,
+        estado: ativar(estado, id),
+        pilhaFechadas: [...opcoes.pilhaFechadas],
+      };
+    }
+  }
+  return {
+    fechou: true,
+    caminhoSalvo: caminho,
+    estado: fechar(estado, id),
+    pilhaFechadas: empilharAbaFechada(opcoes.pilhaFechadas, id),
+  };
+}
+
+export interface ResultadoSaidaApp {
+  saiu: boolean;
+  mensagemErro: string | null;
+}
+
+/** Salva todos os editores abertos antes de confirmar ou cancelar a saída pela bandeja. */
+export async function salvarTodasAntesDeSair(opcoes: {
+  salvarTodos: () => Promise<boolean>;
+  decidirSaida: (salvouTudo: boolean) => DecisaoSaida;
+  sairDoApp: () => Promise<void>;
+  cancelarSaida: () => Promise<void>;
+}): Promise<ResultadoSaidaApp> {
+  let salvouTudo: boolean;
+  try {
+    salvouTudo = await opcoes.salvarTodos();
+  } catch {
+    salvouTudo = false;
+  }
+  const decisao = opcoes.decidirSaida(salvouTudo);
+  if (decisao.acao === "sair") {
+    await opcoes.sairDoApp().catch(() => undefined);
+    return { saiu: true, mensagemErro: null };
+  }
+  await opcoes.cancelarSaida().catch(() => undefined);
+  return { saiu: false, mensagemErro: decisao.mensagem };
 }

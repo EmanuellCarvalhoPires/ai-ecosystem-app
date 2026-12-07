@@ -1330,6 +1330,12 @@ fn extrair_tags(
             }
         }
         let corpo = &chars[j + 1..fim];
+        // Decisão AIE-115 (paridade com o MetadataCache do Obsidian): só descartamos tags
+        // compostas exclusivamente por dígitos ASCII (ex.: "#123"). Códigos com forma de cor
+        // hexadecimal que contenham letras (ex.: "#1b1815", "#fff") em texto livre também são
+        // indexados como tag pelo Obsidian; filtrá-los quebraria a paridade 0-diferenças com o
+        // oráculo `obsidian-ai-vault-search` / `tests/oraculo.rs`. Dentro de código inline,
+        // blocos cercados ou atributos HTML eles já ficam mascarados e não entram como tag.
         if !corpo.is_empty() && !corpo.iter().all(|c| c.is_ascii_digit()) {
             meta.tags.push(TagNota {
                 tag: chars[j..fim].iter().collect(),
@@ -1907,6 +1913,16 @@ mod testes {
             ["#`codigo`", "a $$b$$ c"]
         );
         assert_eq!(links("[t](`x`) [u](a-<b>.md)"), ["`x`", "a-<b>.md"]);
+    }
+
+    #[test]
+    fn cor_hexadecimal_segue_paridade_com_obsidian() {
+        // Texto livre: o MetadataCache do Obsidian trata "#1b1815" como tag (tem letras),
+        // enquanto "#123456" (só dígitos) não é tag.
+        assert_eq!(tags("Cor #1b1815 e número #123456"), ["#1b1815"]);
+        // Em código inline, bloco cercado ou atributo HTML, não vira tag.
+        assert!(tags("Cor `#1b1815` e <span style=\"color: #1b1815\">x</span>").is_empty());
+        assert!(tags("```css\n--bg: #1b1815;\n```").is_empty());
     }
 
     #[test]

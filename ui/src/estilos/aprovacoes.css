@@ -1,0 +1,696 @@
+/* Tela 8 — Aprovações (Fila + Modais Globais). 100% variáveis do tema; motion GPU-only. */
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cabeçalho ScreenHeader de Aprovações */
+.aprovacoes-header-icone {
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.aprovacoes-selo-pendentes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.aprovacoes-selo-pendentes-ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.aprovacoes-botao-atualizar {
+  width: var(--space-8);
+  height: var(--space-8);
+  padding: 0;
+}
+
+@keyframes aprovacoes-girar {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.aprovacoes-girando {
+  animation: aprovacoes-girar 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aprovacoes-girando {
+    animation: none;
+  }
+}
+
+/* Grade principal de 2 colunas: Fila pendente à esquerda, Edições + Decididas hoje à direita */
+.aprovacoes-grade {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.aprovacoes-coluna-principal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.aprovacoes-coluna-lateral {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.aprovacoes-secao-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.aprovacoes-secao-titulos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.aprovacoes-secao-titulo {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.aprovacoes-selo-tempo-real {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  flex: none;
+}
+
+/* Mensagens de erro e status sem engolir falhas */
+.aprovacoes-banner-erro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.aprovacoes-banner-erro-texto {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.aprovacoes-banner-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Lista e cartões de pedido */
+.aprovacoes-lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.cartao-pedido-v2 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: var(--space-1) solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+
+.cartao-pedido-v2.cartao-risco-destrutivo {
+  border-color: var(--danger);
+  border-left-color: var(--danger);
+}
+
+.cartao-pedido-v2.cartao-risco-externo,
+.cartao-pedido-v2.cartao-risco-gravacao,
+.cartao-pedido-v2.cartao-risco-indefinido {
+  border-left-color: var(--warning);
+}
+
+.cartao-pedido-v2.cartao-risco-leitura {
+  border-left-color: var(--success);
+}
+
+/* Dentro do cartão v2, o resumo não duplica a faixa lateral */
+.cartao-pedido-v2 .pedido {
+  padding-left: 0;
+  border-left: none;
+}
+
+.pedido-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.pedido-selos {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.selo-risco-destrutivo {
+  background: var(--danger-soft);
+  border-color: var(--danger-soft);
+  color: var(--danger);
+}
+
+.selo-risco-externo,
+.selo-risco-gravacao,
+.selo-risco-indefinido {
+  background: var(--warning-soft);
+  border-color: var(--warning-soft);
+  color: var(--warning);
+}
+
+.selo-risco-leitura {
+  background: var(--success-soft);
+  border-color: var(--success-soft);
+  color: var(--success);
+}
+
+.selo-complementar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.selo-host {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.pedido-efeito {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* Grade estruturada de metadados (Agente, Tool, Destino/Host, Projeto/Horário) */
+.pedido-grade-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.35fr) minmax(0, 1.45fr) minmax(0, 0.9fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.pedido-meta-celula {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.pedido-meta-celula dt {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+}
+
+.pedido-meta-celula dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+/* Acordeão de detalhes técnicos recolhido por padrão */
+.pedido-detalhes {
+  border-radius: var(--radius-sm);
+}
+
+.pedido-detalhes summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  list-style: none;
+  cursor: pointer;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: color var(--dur-rapida) var(--curva), background-color var(--dur-rapida) var(--curva);
+}
+
+.pedido-detalhes summary::-webkit-details-marker {
+  display: none;
+}
+
+.pedido-detalhes summary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.pedido-detalhes-seta {
+  transition: transform var(--dur-rapida) var(--curva);
+}
+
+.pedido-detalhes[open] .pedido-detalhes-seta {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pedido-detalhes summary,
+  .pedido-detalhes-seta {
+    transition: none;
+  }
+}
+
+/* Rodapé de ações com hierarquia segura */
+.pedido-rodape {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.pedido-rodape-esquerda {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.pedido-rodape-direita {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.pedido-dica-politica {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.botao-perigo-primario {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
+  box-shadow: none;
+  transition: opacity var(--dur-rapida) var(--curva), background-color var(--dur-rapida) var(--curva);
+}
+
+.botao-perigo-primario:hover:not(:disabled) {
+  opacity: 0.92;
+  border-color: var(--danger);
+}
+
+.botao-recusar-contorno {
+  background: var(--surface);
+  border-color: var(--danger);
+  color: var(--danger);
+  box-shadow: none;
+  transition: background-color var(--dur-rapida) var(--curva), border-color var(--dur-rapida) var(--curva);
+}
+
+.botao-recusar-contorno:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.pedido-aviso-expirado {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Estado vazio */
+.aprovacoes-vazio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-6);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.aprovacoes-vazio-icone {
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aprovacoes-vazio-titulo {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Painéis laterais (Edições propostas e Decididas hoje) */
+.aprovacoes-painel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.aprovacoes-painel-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.aprovacoes-painel-titulo {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.aprovacoes-badge-contagem {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 11.5px;
+  line-height: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.aprovacoes-badge-contagem-neutro {
+  background: var(--sidebar);
+  color: var(--text-muted);
+}
+
+.aprovacoes-proposta-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.aprovacoes-proposta-nome {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.aprovacoes-proposta-motivo {
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text);
+}
+
+.botao-revisar-proposta {
+  width: 100%;
+  background: var(--accent-soft);
+  border-color: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+  transition: background-color var(--dur-rapida) var(--curva), border-color var(--dur-rapida) var(--curva);
+}
+
+.botao-revisar-proposta:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+
+/* Lista compacta de Decididas hoje na coluna direita */
+.aprovacoes-decididas-lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.aprovacoes-decidida-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.aprovacoes-decidida-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.aprovacoes-decidida-tool {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aprovacoes-decidida-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Pills semânticas WCAG AA de decisão */
+.tag-decisao-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  line-height: 22px;
+  font-weight: 600;
+  flex: none;
+}
+
+.tag-decisao-pill-aprovado {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.tag-decisao-pill-recusado {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.tag-decisao-pill-expirado {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+/* Modal de Aprovação e Modal de Pedido de Segredo */
+.modal-aprovacao-cabecalho {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.modal-aprovacao-fila {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.selo-icone-perigo {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.selo-icone-aviso {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.modal-segredo {
+  max-width: 540px;
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow-y: auto;
+}
+
+.modal-segredo-aviso {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--info-soft);
+  color: var(--info);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.modal-segredo-grade {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.modal-segredo-opcoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.campo[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* Responsividade (container query do módulo + fallback media query) */
+@container modulo (max-width: 860px) {
+  .aprovacoes-grade {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container modulo (max-width: 640px) {
+  .pedido-grade-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .aprovacoes-grade {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .pedido-grade-meta,
+  .modal-segredo-grade {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

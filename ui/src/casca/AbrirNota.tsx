@@ -349,6 +349,20 @@ export function AbrirNota({
             );
           })}
         </ul>
+        <div className="busca-nota-dicas" aria-hidden="true">
+          <span>
+            <kbd>↑</kbd> <kbd>↓</kbd> navegar
+          </span>
+          <span>
+            <kbd>Enter</kbd> abrir
+          </span>
+          <span>
+            <kbd>Ctrl+Enter</kbd> nova aba
+          </span>
+          <span>
+            <kbd>Esc</kbd> fechar
+          </span>
+        </div>
       </div>
     </Modal>
   );

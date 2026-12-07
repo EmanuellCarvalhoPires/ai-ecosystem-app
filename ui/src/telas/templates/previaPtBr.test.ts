@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mensagemPreviaPtBr } from "./previaPtBr";
+import { extrairCampoDeErroPrevia, mensagemPreviaPtBr } from "./previaPtBr";
 
 describe("mensagem da prévia em pt-BR", () => {
   it("traduz o erro de dados com campos obrigatórios e valores inválidos", () => {
@@ -21,5 +21,23 @@ describe("mensagem da prévia em pt-BR", () => {
 
   it("mensagem já em português fica como está", () => {
     expect(mensagemPreviaPtBr("Molde não encontrado.")).toBe("Molde não encontrado.");
+  });
+
+  it("remove linhas de stack trace e nunca exibe JSON cru", () => {
+    const comStack = "target_path does not compile: sintaxe inválida\n    at render (molde.js:12:4)\n    at main (app.js:3:1)";
+    const limpo = mensagemPreviaPtBr(comStack);
+    expect(limpo).toBe("O caminho de destino do molde tem um erro: sintaxe inválida");
+    expect(limpo).not.toContain("at render");
+
+    const jsonCru = '{"error": "Field \\"titulo\\" (string) is required"}';
+    const traduzido = mensagemPreviaPtBr(jsonCru);
+    expect(traduzido).toContain('O campo "titulo" (texto) é obrigatório.');
+    expect(traduzido).not.toContain("{");
+  });
+
+  it("extrai o campo citado em mensagens de erro da prévia", () => {
+    expect(extrairCampoDeErroPrevia('Field "data" (date) is required')).toBe("data");
+    expect(extrairCampoDeErroPrevia("O campo valor precisa ser um número.")).toBe("valor");
+    expect(extrairCampoDeErroPrevia("Erro genérico")).toBeNull();
   });
 });

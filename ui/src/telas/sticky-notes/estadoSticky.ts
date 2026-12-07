@@ -1,17 +1,16 @@
 // Estado de interface do módulo Sticky Notes e Foco na janela principal: o que o corpo mostra
 // (mural, nota aberta ou Fila de Foco), busca, filtro de cor, "Arquivadas" e as janelas
 // flutuantes abertas. O painel esquerdo e o corpo leem o mesmo estado.
-import { useSyncExternalStore } from "react";
-import { mensagemDeErro } from "../../api";
+import { criarArmazem, escutarEventoTauri, useArmazem } from "../../estado/armazem";
+import { mensagemDeErro } from "../../transporte/ipc";
 import { avisar } from "../comum/avisos";
 import {
-  aoMudarJanelas,
+  EVENTO_JANELAS_FLUTUANTES_MUDOU,
   janelasFlutuantesListar,
   stickyCriar,
   type CorNota,
   type EstadoJanela,
 } from "./apiSticky";
-import { criarArmazem, encerrarEscuta } from "./armazem";
 import { alternarCorNoFiltro, lerFiltroGuardado } from "./notasLogica";
 
 export type VisaoSticky = "mural" | "nota" | "foco";
@@ -60,7 +59,7 @@ const armazemUi = criarArmazem<EstadoSticky>(
 
 /** Estado de interface do módulo (visão, busca, filtro, nota aberta). */
 export function useSticky(): EstadoSticky {
-  return useSyncExternalStore(armazemUi.assinar, armazemUi.ler);
+  return useArmazem(armazemUi);
 }
 
 export function lerSticky(): EstadoSticky {
@@ -130,12 +129,14 @@ const armazemJanelas = criarArmazem<EstadoJanelas>({ janelas: [], carregada: fal
   janelasFlutuantesListar()
     .then((janelas) => definir(() => ({ janelas, carregada: true })))
     .catch(() => definir((e) => ({ ...e, carregada: true })));
-  return encerrarEscuta(aoMudarJanelas((janelas) => definir(() => ({ janelas, carregada: true }))));
+  return escutarEventoTauri<EstadoJanela[]>(EVENTO_JANELAS_FLUTUANTES_MUDOU, (janelas) =>
+    definir(() => ({ janelas, carregada: true })),
+  );
 });
 
 /** Janelas flutuantes (notas e o widget de Foco) ao vivo. */
 export function useJanelas(): EstadoJanelas {
-  return useSyncExternalStore(armazemJanelas.assinar, armazemJanelas.ler);
+  return useArmazem(armazemJanelas);
 }
 
 /** Janela aberta de uma nota, se houver. */

@@ -1,4 +1,4 @@
-//! Leitura das sessões do Claude Code e do Antigravity para a tela Sessões de IA do app.
+//! Leitura das sessões do Claude Code, do Antigravity e do Grok Build para a tela Sessões de IA do app.
 //!
 //! Só leitura: nada aqui grava transcripts, checkpoints nem notas. A lista lê apenas o começo
 //! de cada transcript; a leitura de uma sessão lê o arquivo inteiro (com limite).
@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
+use ai_ecosystem_core::agentes::{homes_antigravity, TipoAgente};
 use serde::Serialize;
 
 use crate::antigravity::decodificar_passos_com_imagens;
@@ -44,8 +45,31 @@ const MENSAGEM_ID_INVALIDO: &str = "Sessão inválida.";
 const LIMITE_TITULO: usize = 80;
 const LIMITE_PREFIXO_SUBAGENTE_COM_META: u64 = 8 * 1024;
 const LIMITE_CACHE_RESUMOS: usize = 2048;
-const AGENTE_CLAUDE: &str = "claude";
-const AGENTE_ANTIGRAVITY: &str = "antigravity";
+pub const AGENTE_CLAUDE: &str = "claude";
+pub const AGENTE_ANTIGRAVITY: &str = "antigravity";
+/// Agente das sessões do Grok Build na lista (o mesmo nome da tag das notas de log).
+pub const AGENTE_GROK: &str = "grok";
+
+/// Pastas de origem onde o leitor procura sessões de Claude Code, Antigravity e Grok Build.
+#[derive(Debug, Clone, Default)]
+pub struct FontesSessoes {
+    pub pasta_claude: PathBuf,
+    pub homes_antigravity: Vec<PathBuf>,
+    pub pasta_projetos_grok: Option<PathBuf>,
+}
+
+impl FontesSessoes {
+    /// Constrói as fontes padrão a partir da pasta pessoal do usuário (opcionalmente sobrescrevendo
+    /// a pasta do Claude Code pela configuração do app).
+    pub fn padrao(pasta_pessoal: &Path, pasta_claude_configurada: Option<PathBuf>) -> Self {
+        Self {
+            pasta_claude: pasta_claude_configurada
+                .unwrap_or_else(|| TipoAgente::ClaudeCode.pasta_dados(pasta_pessoal)),
+            homes_antigravity: homes_antigravity(pasta_pessoal),
+            pasta_projetos_grok: Some(TipoAgente::GrokBuild.pasta_projetos(pasta_pessoal)),
+        }
+    }
+}
 
 #[derive(Clone)]
 struct EntradaCacheResumo {
@@ -138,6 +162,14 @@ fn assinatura_antigravity(id: &str, resumo_db: Option<&ResumoConversa>) -> u64 {
     } else {
         false.hash(&mut h);
     }
+    h.finish()
+}
+
+fn assinatura_grok(id: &str, cwd: Option<&str>) -> u64 {
+    let mut h = DefaultHasher::new();
+    AGENTE_GROK.hash(&mut h);
+    id.hash(&mut h);
+    cwd.hash(&mut h);
     h.finish()
 }
 
@@ -464,6 +496,9 @@ enum OrigemCandidato {
     AntigravityDb {
         resumo_db: Option<ResumoConversa>,
     },
+    Grok {
+        conversa: crate::grok::ConversaGrok,
+    },
 }
 
 struct CandidatoSessao {
@@ -617,6 +652,32 @@ fn resolver_antigravity_transcript_com_cache(
     Some(resumo)
 }
 
+fn resolver_grok_com_cache(
+    conversa: &crate::grok::ConversaGrok,
+    mtime_ms: u64,
+    tamanho: u64,
+    cwd: Option<String>,
+) -> Option<ResumoSessao> {
+    let assinatura = assinatura_grok(&conversa.id, cwd.as_deref());
+    if let Some(em_cache) = buscar_cache_resumo(&conversa.transcript, mtime_ms, tamanho, assinatura)
+    {
+        return Some(em_cache);
+    }
+    let turnos = turnos_grok(&conversa.transcript, mtime_ms).ok()?;
+    if turnos.is_empty() || crate::antigravity_transcript::eh_chamada_do_app(&turnos) {
+        return None;
+    }
+    let resumo = resumo_grok(conversa, &turnos, mtime_ms, tamanho, cwd);
+    gravar_cache_resumo(
+        conversa.transcript.clone(),
+        mtime_ms,
+        tamanho,
+        assinatura,
+        resumo.clone(),
+    );
+    Some(resumo)
+}
+
 /// Bytes lidos do começo de um transcript para reconhecer uma chamada interna do app.
 const PREFIXO_CHAMADA_DO_APP: u64 = 4096;
 
@@ -629,17 +690,12 @@ fn transcript_do_app(caminho: &Path) -> bool {
 }
 
 /// Lista as sessões modificadas desde `desde_ms`, das mais novas às mais antigas, até `limite`.
-pub fn listar_sessoes(
-    pasta_claude: &Path,
-    homes_antigravity: &[PathBuf],
-    desde_ms: u64,
-    limite: usize,
-) -> Vec<ResumoSessao> {
+pub fn listar_sessoes(fontes: &FontesSessoes, desde_ms: u64, limite: usize) -> Vec<ResumoSessao> {
     if limite == 0 {
         return Vec::new();
     }
 
-    let localizador = Localizador::novo(pasta_claude.to_path_buf());
+    let localizador = Localizador::novo(fontes.pasta_claude.clone());
     let sessoes_json = localizador.ler_todas_sessoes_json();
     let mut pais_claude: HashMap<String, (PathBuf, u64, u64)> = HashMap::new();
     let mut candidatos: Vec<CandidatoSessao> = Vec::new();
@@ -675,7 +731,7 @@ pub fn listar_sessoes(
         });
     }
 
-    for home in homes_antigravity {
+    for home in &fontes.homes_antigravity {
         let mapa_resumos: HashMap<String, ResumoConversa> =
             ler_resumos(&home.join("conversation_summaries.db"))
                 .into_iter()
@@ -752,6 +808,28 @@ pub fn listar_sessoes(
                     origem: OrigemCandidato::AntigravityDb { resumo_db },
                 });
             }
+        }
+    }
+
+    if let Some(pasta_grok) = fontes.pasta_projetos_grok.as_deref() {
+        for conversa in crate::grok::listar_conversas(pasta_grok) {
+            if validar_id(&conversa.id).is_err() {
+                continue;
+            }
+            let (mtime_ms, tamanho) = mtime_e_tamanho(&conversa.transcript);
+            if mtime_ms < desde_ms
+                || tamanho > LIMITE_ARQUIVO
+                || transcript_do_app(&conversa.transcript)
+            {
+                continue;
+            }
+            candidatos.push(CandidatoSessao {
+                agente: AGENTE_GROK,
+                id: conversa.id.clone(),
+                mtime_ms,
+                tamanho,
+                origem: OrigemCandidato::Grok { conversa },
+            });
         }
     }
 
@@ -834,6 +912,17 @@ pub fn listar_sessoes(
         }
     }
 
+    let mut pastas_grok: HashMap<String, Option<String>> = HashMap::new();
+    for c in &candidatos {
+        if let OrigemCandidato::Grok { conversa } = &c.origem {
+            if let Some(nome) = &conversa.pasta_projeto {
+                pastas_grok.entry(nome.clone()).or_insert_with(|| {
+                    crate::grok::resolver_pasta_projeto(nome).map(|p| p.display().to_string())
+                });
+            }
+        }
+    }
+
     let resultados_restantes = resolver_em_paralelo(&indices_restantes, &|&idx| {
         let c = &candidatos[idx];
         let resumo = match &c.origem {
@@ -857,6 +946,15 @@ pub fn listar_sessoes(
                     c.tamanho,
                     resumo_db.as_ref(),
                 )
+            }
+            OrigemCandidato::Grok { conversa } => {
+                let cwd = conversa
+                    .pasta_projeto
+                    .as_deref()
+                    .and_then(|nome| pastas_grok.get(nome))
+                    .cloned()
+                    .flatten();
+                resolver_grok_com_cache(conversa, c.mtime_ms, c.tamanho, cwd)
             }
             OrigemCandidato::ClaudePai { .. } | OrigemCandidato::AntigravityDb { .. } => None,
         };
@@ -965,15 +1063,10 @@ fn eventos_do_turno(turno: &Turno, imagens: &[ImagemExtraida]) -> Vec<EventoSess
 }
 
 /// Lê uma sessão por inteiro e devolve o resumo e a linha do tempo.
-pub fn ler_sessao(
-    pasta_claude: &Path,
-    homes_antigravity: &[PathBuf],
-    agente: &str,
-    id: &str,
-) -> Result<DetalheSessao, String> {
+pub fn ler_sessao(fontes: &FontesSessoes, agente: &str, id: &str) -> Result<DetalheSessao, String> {
     validar_id(id)?;
 
-    let localizador = Localizador::novo(pasta_claude.to_path_buf());
+    let localizador = Localizador::novo(fontes.pasta_claude.clone());
     let (resumo, turnos, imagens_por_turno) = match agente {
         AGENTE_CLAUDE => {
             let (caminho, eh_subagente) = localizar_caminho_claude(&localizador, id)
@@ -1017,12 +1110,13 @@ pub fn ler_sessao(
             }
         }
         AGENTE_ANTIGRAVITY => {
-            let resumo_db = homes_antigravity.iter().find_map(|home| {
+            let resumo_db = fontes.homes_antigravity.iter().find_map(|home| {
                 ler_resumos(&home.join("conversation_summaries.db"))
                     .into_iter()
                     .find(|r| r.id == id)
             });
-            if let Some(caminho) = homes_antigravity
+            if let Some(caminho) = fontes
+                .homes_antigravity
                 .iter()
                 .map(|home| caminho_antigravity(home, id))
                 .find(|c| c.is_file())
@@ -1040,7 +1134,8 @@ pub fn ler_sessao(
                         titulo_do_primeiro_turno(&turnos)
                     });
                 (resumo, turnos, imagens)
-            } else if let Some(caminho_db) = homes_antigravity
+            } else if let Some(caminho_db) = fontes
+                .homes_antigravity
                 .iter()
                 .map(|home| caminho_antigravity_db(home, id))
                 .find(|c| c.is_file())
@@ -1057,6 +1152,25 @@ pub fn ler_sessao(
             } else {
                 return Err("Sessão não encontrada.".to_string());
             }
+        }
+        AGENTE_GROK => {
+            let pasta_projetos = fontes
+                .pasta_projetos_grok
+                .as_deref()
+                .ok_or_else(|| "Sessão não encontrada.".to_string())?;
+            let conversa = conversa_grok(pasta_projetos, id)?;
+            let (mtime_ms, tamanho) = mtime_e_tamanho(&conversa.transcript);
+            if tamanho > LIMITE_ARQUIVO {
+                return Err("A sessão é grande demais para abrir aqui.".to_string());
+            }
+            let turnos = turnos_grok(&conversa.transcript, mtime_ms)?;
+            let cwd = conversa
+                .pasta_projeto
+                .as_deref()
+                .and_then(crate::grok::resolver_pasta_projeto)
+                .map(|p| p.display().to_string());
+            let resumo = resumo_grok(&conversa, &turnos, mtime_ms, tamanho, cwd);
+            (resumo, turnos, Vec::new())
         }
         _ => return Err("Agente desconhecido.".to_string()),
     };
@@ -1082,52 +1196,48 @@ pub fn ler_sessao(
     })
 }
 
-/// Lê o conteúdo bruto da sessão: o `.jsonl` do Claude Code (ou do Antigravity quando houver
-/// `transcript_full.jsonl`) ou a visualização em JSON dos passos extraídos do `.db` do Antigravity.
+fn ler_bruto_jsonl(caminho: &Path) -> Result<BrutoSessao, String> {
+    let (_, tamanho) = mtime_e_tamanho(caminho);
+    let truncado = tamanho > LIMITE_BRUTO;
+    let conteudo = ler_prefixo(caminho, LIMITE_BRUTO)
+        .map_err(|e| format!("Não foi possível ler o JSONL: {e}"))?;
+    Ok(BrutoSessao {
+        formato: "jsonl".to_string(),
+        caminho: caminho.display().to_string(),
+        conteudo,
+        tamanho,
+        truncado,
+    })
+}
+
+/// Lê o conteúdo bruto da sessão: o `.jsonl` do Claude Code, do Grok Build ou do Antigravity
+/// (quando houver `transcript_full.jsonl`), ou a visualização em JSON dos passos extraídos do
+/// `.db` do Antigravity.
 pub fn ler_sessao_bruto(
-    pasta_claude: &Path,
-    homes_antigravity: &[PathBuf],
+    fontes: &FontesSessoes,
     agente: &str,
     id: &str,
 ) -> Result<BrutoSessao, String> {
     validar_id(id)?;
-    let localizador = Localizador::novo(pasta_claude.to_path_buf());
+    let localizador = Localizador::novo(fontes.pasta_claude.clone());
 
     match agente {
         AGENTE_CLAUDE => {
             let (caminho, _) = localizar_caminho_claude(&localizador, id)
                 .ok_or_else(|| "Arquivo JSONL da sessão não encontrado.".to_string())?;
-            let (_, tamanho) = mtime_e_tamanho(&caminho);
-            let truncado = tamanho > LIMITE_BRUTO;
-            let conteudo = ler_prefixo(&caminho, LIMITE_BRUTO)
-                .map_err(|e| format!("Não foi possível ler o JSONL: {e}"))?;
-            Ok(BrutoSessao {
-                formato: "jsonl".to_string(),
-                caminho: caminho.display().to_string(),
-                conteudo,
-                tamanho,
-                truncado,
-            })
+            ler_bruto_jsonl(&caminho)
         }
         AGENTE_ANTIGRAVITY => {
-            if let Some(caminho) = homes_antigravity
+            if let Some(caminho) = fontes
+                .homes_antigravity
                 .iter()
                 .map(|home| caminho_antigravity(home, id))
                 .find(|c| c.is_file())
             {
-                let (_, tamanho) = mtime_e_tamanho(&caminho);
-                let truncado = tamanho > LIMITE_BRUTO;
-                let conteudo = ler_prefixo(&caminho, LIMITE_BRUTO)
-                    .map_err(|e| format!("Não foi possível ler o JSONL: {e}"))?;
-                return Ok(BrutoSessao {
-                    formato: "jsonl".to_string(),
-                    caminho: caminho.display().to_string(),
-                    conteudo,
-                    tamanho,
-                    truncado,
-                });
+                return ler_bruto_jsonl(&caminho);
             }
-            if let Some(caminho_db) = homes_antigravity
+            if let Some(caminho_db) = fontes
+                .homes_antigravity
                 .iter()
                 .map(|home| caminho_antigravity_db(home, id))
                 .find(|c| c.is_file())
@@ -1171,47 +1281,56 @@ pub fn ler_sessao_bruto(
             }
             Err("Nenhum arquivo JSONL ou .db encontrado para esta sessão.".to_string())
         }
+        AGENTE_GROK => {
+            let pasta_projetos = fontes
+                .pasta_projetos_grok
+                .as_deref()
+                .ok_or_else(|| "Sessão não encontrada.".to_string())?;
+            let conversa = conversa_grok(pasta_projetos, id)?;
+            ler_bruto_jsonl(&conversa.transcript)
+        }
         _ => Err("Agente desconhecido.".to_string()),
     }
 }
 
 /// Caminho absoluto do arquivo de log da sessão (o mesmo que `ler_sessao_bruto` lê), sem ler o
-/// conteúdo: o `.jsonl` do Claude Code, o `transcript_full.jsonl` do Antigravity ou, na falta
-/// dele, o `.db` do Antigravity.
-pub fn caminho_sessao(
-    pasta_claude: &Path,
-    homes_antigravity: &[PathBuf],
-    agente: &str,
-    id: &str,
-) -> Result<String, String> {
+/// conteúdo: o `.jsonl` do Claude Code ou do Grok Build, o `transcript_full.jsonl` do Antigravity
+/// ou, na falta dele, o `.db` do Antigravity.
+pub fn caminho_sessao(fontes: &FontesSessoes, agente: &str, id: &str) -> Result<String, String> {
     validar_id(id)?;
     match agente {
         AGENTE_CLAUDE => {
-            let localizador = Localizador::novo(pasta_claude.to_path_buf());
+            let localizador = Localizador::novo(fontes.pasta_claude.clone());
             localizar_caminho_claude(&localizador, id)
                 .map(|(caminho, _)| caminho.display().to_string())
                 .ok_or_else(|| "Arquivo JSONL da sessão não encontrado.".to_string())
         }
-        AGENTE_ANTIGRAVITY => homes_antigravity
+        AGENTE_ANTIGRAVITY => fontes
+            .homes_antigravity
             .iter()
             .map(|home| caminho_antigravity(home, id))
             .find(|c| c.is_file())
             .or_else(|| {
-                homes_antigravity
+                fontes
+                    .homes_antigravity
                     .iter()
                     .map(|home| caminho_antigravity_db(home, id))
                     .find(|c| c.is_file())
             })
             .map(|caminho| caminho.display().to_string())
             .ok_or_else(|| "Nenhum arquivo JSONL ou .db encontrado para esta sessão.".to_string()),
+        AGENTE_GROK => {
+            let pasta_projetos = fontes
+                .pasta_projetos_grok
+                .as_deref()
+                .ok_or_else(|| "Sessão não encontrada.".to_string())?;
+            conversa_grok(pasta_projetos, id).map(|c| c.transcript.display().to_string())
+        }
         _ => Err("Agente desconhecido.".to_string()),
     }
 }
 
-// --- Grok Build ---------------------------------------------------------------------------
-
-/// Agente das sessões do Grok Build na lista (o mesmo nome da tag das notas de log).
-pub const AGENTE_GROK: &str = "grok";
+// --- Grok Build (helpers internos) ----------------------------------------------------------
 
 /// Lê e analisa o transcript de uma conversa do Grok Build, com a data do arquivo como reserva.
 fn turnos_grok(caminho: &Path, mtime_ms: u64) -> Result<Vec<Turno>, String> {
@@ -1255,102 +1374,23 @@ fn conversa_grok(pasta_projetos: &Path, id: &str) -> Result<crate::grok::Convers
         .ok_or_else(|| "Sessão não encontrada.".to_string())
 }
 
-/// Lista as conversas do Grok Build modificadas desde `desde_ms`, das mais novas às mais antigas.
-/// Deixa de fora as chamadas do próprio app e as conversas sem pedido.
-pub fn listar_sessoes_grok(pasta_projetos: &Path, desde_ms: u64) -> Vec<ResumoSessao> {
-    let mut pastas: HashMap<String, Option<String>> = HashMap::new();
-    let mut lista: Vec<ResumoSessao> = Vec::new();
-    for conversa in crate::grok::listar_conversas(pasta_projetos) {
-        let (mtime_ms, tamanho) = mtime_e_tamanho(&conversa.transcript);
-        if mtime_ms < desde_ms
-            || tamanho > LIMITE_ARQUIVO
-            || transcript_do_app(&conversa.transcript)
-        {
-            continue;
-        }
-        let Ok(turnos) = turnos_grok(&conversa.transcript, mtime_ms) else {
-            continue;
-        };
-        if turnos.is_empty() || crate::antigravity_transcript::eh_chamada_do_app(&turnos) {
-            continue;
-        }
-        let cwd = conversa.pasta_projeto.as_ref().and_then(|nome| {
-            pastas
-                .entry(nome.clone())
-                .or_insert_with(|| {
-                    crate::grok::resolver_pasta_projeto(nome).map(|p| p.display().to_string())
-                })
-                .clone()
-        });
-        lista.push(resumo_grok(&conversa, &turnos, mtime_ms, tamanho, cwd));
-    }
-    lista.sort_by_key(|r| std::cmp::Reverse(r.mtime_ms));
-    lista
-}
-
-/// Lê uma conversa do Grok Build: resumo e linha do tempo.
-pub fn ler_sessao_grok(pasta_projetos: &Path, id: &str) -> Result<DetalheSessao, String> {
-    let conversa = conversa_grok(pasta_projetos, id)?;
-    let (mtime_ms, tamanho) = mtime_e_tamanho(&conversa.transcript);
-    if tamanho > LIMITE_ARQUIVO {
-        return Err("A sessão é grande demais para abrir aqui.".to_string());
-    }
-    let turnos = turnos_grok(&conversa.transcript, mtime_ms)?;
-    let cwd = conversa
-        .pasta_projeto
-        .as_deref()
-        .and_then(crate::grok::resolver_pasta_projeto)
-        .map(|p| p.display().to_string());
-    let resumo = resumo_grok(&conversa, &turnos, mtime_ms, tamanho, cwd);
-    let mut eventos: Vec<EventoSessao> = Vec::new();
-    let mut cortada = false;
-    'turnos: for turno in &turnos {
-        for evento in eventos_do_turno(turno, &[]) {
-            if eventos.len() >= LIMITE_EVENTOS {
-                cortada = true;
-                break 'turnos;
-            }
-            eventos.push(evento);
-        }
-    }
-    Ok(DetalheSessao {
-        resumo,
-        eventos,
-        turnos: turnos.len(),
-        cortada,
-    })
-}
-
-/// Conteúdo bruto (JSONL) de uma conversa do Grok Build.
-pub fn ler_sessao_bruto_grok(pasta_projetos: &Path, id: &str) -> Result<BrutoSessao, String> {
-    let conversa = conversa_grok(pasta_projetos, id)?;
-    let (_, tamanho) = mtime_e_tamanho(&conversa.transcript);
-    let conteudo = ler_prefixo(&conversa.transcript, LIMITE_BRUTO)
-        .map_err(|e| format!("Não foi possível ler o JSONL: {e}"))?;
-    Ok(BrutoSessao {
-        formato: "jsonl".to_string(),
-        caminho: conversa.transcript.display().to_string(),
-        conteudo,
-        tamanho,
-        truncado: tamanho > LIMITE_BRUTO,
-    })
-}
-
-/// Caminho absoluto do transcript de uma conversa do Grok Build.
-pub fn caminho_sessao_grok(pasta_projetos: &Path, id: &str) -> Result<String, String> {
-    conversa_grok(pasta_projetos, id).map(|c| c.transcript.display().to_string())
-}
-
 #[cfg(test)]
 mod testes_caminho_sessao {
     use super::*;
 
+    fn fontes_claude(pasta: PathBuf) -> FontesSessoes {
+        FontesSessoes {
+            pasta_claude: pasta,
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn caminho_recusa_id_invalido_e_agente_desconhecido() {
-        let pasta = std::env::temp_dir().join("aie63-sem-sessoes");
-        assert!(caminho_sessao(&pasta, &[], "claude", "../x").is_err());
+        let fontes = fontes_claude(std::env::temp_dir().join("aie63-sem-sessoes"));
+        assert!(caminho_sessao(&fontes, "claude", "../x").is_err());
         assert_eq!(
-            caminho_sessao(&pasta, &[], "outro", "abc").unwrap_err(),
+            caminho_sessao(&fontes, "outro", "abc").unwrap_err(),
             "Agente desconhecido."
         );
     }
@@ -1362,9 +1402,10 @@ mod testes_caminho_sessao {
         std::fs::create_dir_all(&projeto).unwrap();
         let jsonl = projeto.join("abc-123.jsonl");
         std::fs::write(&jsonl, "{}\n").unwrap();
-        let achado = caminho_sessao(&pasta, &[], "claude", "abc-123").unwrap();
+        let fontes = fontes_claude(pasta.clone());
+        let achado = caminho_sessao(&fontes, "claude", "abc-123").unwrap();
         assert!(achado.ends_with("abc-123.jsonl"), "{achado}");
-        assert!(caminho_sessao(&pasta, &[], "claude", "nao-existe").is_err());
+        assert!(caminho_sessao(&fontes, "claude", "nao-existe").is_err());
         let _ = std::fs::remove_dir_all(&pasta);
     }
 }
@@ -1500,7 +1541,11 @@ mod testes_imagens_sessao {
         .collect::<String>();
         fs::write(proj.join("s-img.jsonl"), conteudo).unwrap();
 
-        let detalhe = ler_sessao(pasta_claude, &[], "claude", "s-img").unwrap();
+        let fontes = FontesSessoes {
+            pasta_claude: pasta_claude.to_path_buf(),
+            ..Default::default()
+        };
+        let detalhe = ler_sessao(&fontes, "claude", "s-img").unwrap();
         assert_eq!(detalhe.eventos.len(), 2);
         assert_eq!(detalhe.eventos[0].tipo, "usuario");
         assert_eq!(detalhe.eventos[0].imagens.len(), 1);
@@ -1557,7 +1602,11 @@ mod testes_imagens_sessao {
         )
         .unwrap();
 
-        let topo = listar_sessoes(&pasta_claude, &[], 0, 3);
+        let fontes = FontesSessoes {
+            pasta_claude: pasta_claude.clone(),
+            ..Default::default()
+        };
+        let topo = listar_sessoes(&fontes, 0, 3);
         assert_eq!(topo.len(), 3);
         assert_eq!(topo[0].id, "sess-11::a1");
         assert_eq!(topo[0].titulo, "Subagente via meta");
@@ -1571,7 +1620,7 @@ mod testes_imagens_sessao {
             r#"{"sessionId":"sess-11","name":"Nome Atualizado"}"#,
         )
         .unwrap();
-        let topo_2 = listar_sessoes(&pasta_claude, &[], 0, 3);
+        let topo_2 = listar_sessoes(&fontes, 0, 3);
         assert_eq!(topo_2[1].titulo, "Nome Atualizado");
     }
 
@@ -1616,7 +1665,12 @@ mod testes_imagens_sessao {
         .unwrap();
         drop(conn);
 
-        let resumos = listar_sessoes(&pasta_claude, &[home_ag], 0, 10);
+        let fontes = FontesSessoes {
+            pasta_claude,
+            homes_antigravity: vec![home_ag],
+            ..Default::default()
+        };
+        let resumos = listar_sessoes(&fontes, 0, 10);
         assert_eq!(resumos.len(), 1);
         assert_eq!(resumos[0].id, "ag-1");
         assert_eq!(resumos[0].titulo, "Titulo do SQLite");

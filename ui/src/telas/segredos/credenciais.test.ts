@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { SegredoResumo } from "../../api";
 import {
+  analisarHosts,
+  calcularMetricasSegredos,
   cancelarTrocaUsuario,
+  casaFiltroTipoSegredoChip,
+  contarSegredosPorTipoChip,
   iniciarTrocaUsuario,
   montarAlteracaoSegredo,
   montarNovoSegredo,
-  parseHosts,
   rascunhoParaEdicaoSegredo,
   rascunhoSegredoVazio,
+  rotuloAprovacaoSegredo,
+  rotuloTipoSegredo,
   usuarioAtualMantido,
   validarFormularioSegredo,
 } from "./credenciais";
@@ -133,8 +138,8 @@ describe("edição de credencial basic", () => {
     });
   });
 
-  it("valida criação de credencial basic e parseHosts", () => {
-    expect(parseHosts("a.com, b.com\nc.com , ")).toEqual(["a.com", "b.com", "c.com"]);
+  it("valida criação de credencial basic e analisarHosts", () => {
+    expect(analisarHosts("a.com, b.com\nc.com , ")).toEqual(["a.com", "b.com", "c.com"]);
 
     const vazio = rascunhoSegredoVazio();
     const novoBasicSemUsuario = {
@@ -160,5 +165,64 @@ describe("edição de credencial basic", () => {
       valor: "segredo-sintetico",
       hosts_permitidos: ["api.exemplo.invalid"],
     });
+  });
+});
+
+describe("métricas e filtros de segredos", () => {
+  const lista: SegredoResumo[] = [
+    BASIC_ORIGINAL,
+    { ...TOKEN_ORIGINAL, aprovacao: "always", hosts_permitidos: ["api.github.com"] },
+    {
+      ...TOKEN_ORIGINAL,
+      nome: "BEARER_SINTETICO",
+      tipo: "bearer",
+      aprovacao: "never",
+      hosts_permitidos: ["acme.exemplo.invalid"],
+    },
+    {
+      ...TOKEN_ORIGINAL,
+      nome: "HEADER_SINTETICO",
+      tipo: "header",
+      aprovacao: "never",
+      hosts_permitidos: [],
+    },
+    {
+      ...TOKEN_ORIGINAL,
+      nome: "ENV_SINTETICO",
+      tipo: "env",
+      aprovacao: "writes",
+      hosts_permitidos: ["API.GITHUB.COM"],
+    },
+  ];
+
+  it("calcula KPIs com hosts únicos normalizados e total que exige aprovação", () => {
+    expect(calcularMetricasSegredos(lista)).toEqual({
+      totalAtivos: 5,
+      hostsAutorizados: 3,
+      exigemAprovacao: 3,
+      valoresOcultosPercentual: 100,
+    });
+  });
+
+  it("conta e filtra corretamente os chips de tipo, agrupando header e env", () => {
+    expect(contarSegredosPorTipoChip(lista)).toEqual({
+      "": 5,
+      token: 1,
+      basic: 1,
+      bearer: 1,
+      header_env: 2,
+    });
+    expect(casaFiltroTipoSegredoChip("header", "header_env")).toBe(true);
+    expect(casaFiltroTipoSegredoChip("env", "header_env")).toBe(true);
+    expect(casaFiltroTipoSegredoChip("token", "header_env")).toBe(false);
+    expect(casaFiltroTipoSegredoChip("bearer", "")).toBe(true);
+  });
+
+  it("retorna rótulos amigáveis de tipo e aprovação", () => {
+    expect(rotuloTipoSegredo("token")).toBe("Token");
+    expect(rotuloTipoSegredo("header")).toBe("Header");
+    expect(rotuloAprovacaoSegredo("never")).toBe("Automático");
+    expect(rotuloAprovacaoSegredo("writes")).toBe("Em gravações");
+    expect(rotuloAprovacaoSegredo("always")).toBe("Sempre");
   });
 });

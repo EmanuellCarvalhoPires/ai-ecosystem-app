@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import {
+  aplicarPastasProjetoAgora,
   definirPastasProjeto,
   escolherPasta,
   inspecionarPastaProjeto,
@@ -23,6 +24,7 @@ import {
 import { Carregando } from "./comum";
 
 const VALORES_PASTAS_INICIAIS: ValoresPastas = { automatico: true, pastas: [] };
+const COMPLEMENTO_APLICADO_AGORA = "Aplicadas agora às buscas, sem precisar destravar de novo.";
 
 function valoresDePastas(p: PastasProjeto): ValoresPastas {
   return { automatico: p.automatico, pastas: p.pastas };
@@ -50,6 +52,8 @@ export function SecaoPastasProjeto() {
     });
   }
 
+  const aplicadoAgora = emVigor?.aplicado_agora !== false;
+
   const formulario = useFormularioConfig<ValoresPastas>({
     valoresIniciais: VALORES_PASTAS_INICIAIS,
     ordemCampos: ORDEM_CAMPOS_PASTAS,
@@ -58,9 +62,10 @@ export function SecaoPastasProjeto() {
       const novo = await definirPastasProjeto(valores.automatico ? null : valores.pastas);
       setEmVigor(novo);
       registrarSituacoes(novo.situacoes);
+      setAvisoRevalidacao(null);
       return valoresDePastas(novo);
     },
-    complementoSucesso: COMPLEMENTO_PROXIMO_DESTRAVAR,
+    complementoSucesso: aplicadoAgora ? COMPLEMENTO_APLICADO_AGORA : COMPLEMENTO_PROXIMO_DESTRAVAR,
   });
   const { carregar: aplicarValores, valores: v, definir, campo } = formulario;
 
@@ -106,23 +111,26 @@ export function SecaoPastasProjeto() {
     if (!marcado && v.pastas.length === 0 && emVigor !== null) definir("pastas", emVigor.pastas);
   }
 
-  async function revalidarPastas() {
+  async function revalidarEAplicar() {
     setRevalidando(true);
     setErroCarga(null);
     setAvisoRevalidacao(null);
     try {
       const [atual, inspecionadas] = await Promise.all([
-        lerPastasProjeto(),
+        aplicarPastasProjetoAgora(),
         Promise.all(v.pastas.map((caminho) => inspecionarPastaProjeto(caminho))),
       ]);
       setEmVigor(atual);
       registrarSituacoes(atual.situacoes);
       registrarSituacoes(inspecionadas);
       const total = v.automatico ? atual.pastas.length : v.pastas.length;
+      const sufixoAplicacao = atual.aplicado_agora
+        ? "e aplicadas agora às buscas"
+        : "(entram em vigor ao destravar o app)";
       setAvisoRevalidacao(
         total === 0
-          ? "Inspeção atualizada: nenhuma pasta encontrada no disco."
-          : `Inspeção atualizada: ${total} ${total === 1 ? "pasta conferida" : "pastas conferidas"} no disco.`,
+          ? `Pastas conferidas ${sufixoAplicacao}: nenhuma pasta encontrada no disco.`
+          : `${total} ${total === 1 ? "pasta conferida" : "pastas conferidas"} no disco ${sufixoAplicacao}.`,
       );
     } catch (e) {
       setErroCarga(mensagemDeErro(e));
@@ -136,8 +144,10 @@ export function SecaoPastasProjeto() {
       <p className="legenda">
         Quando uma busca textual (<span className="mono">search</span> ou <span className="mono">find</span>) não acha
         nada nas notas do cofre, o app procura também nestas pastas externas — por exemplo, para localizar código-fonte
-        de um projeto citado numa nota. Isso lê arquivos fora do cofre. As alterações salvas entram em vigor na próxima
-        vez que o cofre for destravado.
+        de um projeto citado numa nota. Isso lê arquivos fora do cofre.{" "}
+        {aplicadoAgora
+          ? "As alterações salvas entram em vigor na hora, sem precisar destravar o app de novo."
+          : "Com o app travado, as alterações ficam salvas e entram em vigor assim que você destravar."}
       </p>
       {erroCarga && (
         <p className="erro" role="alert">
@@ -153,15 +163,15 @@ export function SecaoPastasProjeto() {
               type="button"
               className="botao"
               disabled={revalidando}
-              onClick={() => void revalidarPastas()}
+              onClick={() => void revalidarEAplicar()}
             >
               <RefreshCw className="icone-sm" strokeWidth={1.75} aria-hidden />
-              {revalidando ? "Revalidando..." : "Revalidar pastas"}
+              {revalidando ? "Aplicando..." : "Revalidar e aplicar agora"}
             </button>
           </div>
           <p className="legenda">
-            Revalidar pastas confere agora no disco se cada caminho existe e se contém um repositório Git (
-            <span className="mono">.git</span>).
+            Revalidar e aplicar agora confere no disco se cada caminho existe e tem <span className="mono">.git</span>,
+            e atualiza imediatamente as pastas em uso nas buscas.
           </p>
           {avisoRevalidacao && (
             <p className="legenda" role="status" aria-live="polite">
@@ -196,7 +206,7 @@ export function SecaoPastasProjeto() {
                 </ul>
               )
             ) : (
-              <p className="legenda">As pastas serão procuradas automaticamente quando você salvar.</p>
+              <p className="legenda">As pastas serão procuradas automaticamente e aplicadas quando você salvar.</p>
             )
           ) : (
             <ListaEditavel

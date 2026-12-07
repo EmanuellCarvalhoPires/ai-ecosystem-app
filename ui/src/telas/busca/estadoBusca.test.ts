@@ -17,7 +17,10 @@ import {
   percentual,
   pertoDoFim,
   resumoHardware,
+  rotuloTipoAcao,
   sugestoesDoEscopo,
+  TAMANHO_MAX_INDICE_MB,
+  tamanhoIndiceValido,
   textoMotor,
   validarApelidoChave,
   validarToken,
@@ -300,5 +303,20 @@ describe("cabeçalho do chat", () => {
     expect(pertoDoFim(2000, 1180, 800)).toBe(true);
     expect(pertoDoFim(2000, 1000, 800)).toBe(false);
     expect(pertoDoFim(500, 0, 800)).toBe(true);
+  });
+});
+
+describe("ações e limite do índice (AIE-214)", () => {
+  it("mapeia abrir_programa com rótulo PT-BR", () => {
+    expect(rotuloTipoAcao("abrir_programa")).toBe("Abrir programa");
+  });
+
+  it("alinha tamanho_max_mb do índice do PC ao limite de 200 MB", () => {
+    expect(TAMANHO_MAX_INDICE_MB).toBe(200);
+    expect(tamanhoIndiceValido(1)).toBe(true);
+    expect(tamanhoIndiceValido(200)).toBe(true);
+    expect(tamanhoIndiceValido(0)).toBe(false);
+    expect(tamanhoIndiceValido(201)).toBe(false);
+    expect(tamanhoIndiceValido(500)).toBe(false);
   });
 });

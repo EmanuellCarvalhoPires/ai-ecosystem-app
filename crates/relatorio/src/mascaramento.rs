@@ -2,10 +2,9 @@
 //! caminhos que revelam o nome de usuário.
 //!
 //! A ordem importa: as URLs saem primeiro (elas podem carregar credenciais e parâmetros), depois os
-//! e-mails, depois o redator dos logs (que já conhece `sk-`, `ghp_`, `ATATT`, JWT, Bearer, Basic,
-//! chave PEM, AWS, Slack, Telegram, campos JSON sensíveis e os valores do cofre de segredos quando
-//! ele está destravado), os pares chave=valor sensíveis, os caminhos de usuário e, por fim, as
-//! sequências longas com cara de token.
+//! e-mails, depois a redação canônica do núcleo (que já conhece `sk-`, `ghp_`, `ATATT`, JWT,
+//! Bearer, Basic, chave PEM, AWS, Slack, Telegram e campos JSON sensíveis), os pares chave=valor
+//! sensíveis, os caminhos de usuário e, por fim, as sequências longas com cara de token.
 
 use std::sync::LazyLock;
 
@@ -84,6 +83,7 @@ fn valor_inofensivo(valor: &str) -> bool {
     let baixo = limpo.to_ascii_lowercase();
     limpo.is_empty()
         || limpo.contains("[REDACTED]")
+        || limpo.contains(ai_ecosystem_core::protecao::MARCA_REDIGIDO)
         || limpo.contains(MARCA_SEGREDO)
         || limpo.contains(MARCA_URL)
         || limpo.contains(MARCA_EMAIL)
@@ -186,7 +186,7 @@ pub fn mascarar(texto: &str) -> String {
     }
     let passo = RE_URL.replace_all(texto, MARCA_URL);
     let passo = RE_EMAIL.replace_all(&passo, MARCA_EMAIL);
-    let passo = ai_ecosystem_logs::redator::redigir(&passo);
+    let passo = ai_ecosystem_core::protecao::redigir_com_marca(&passo, MARCA_SEGREDO, None);
     let passo = mascarar_credenciais(&passo);
     let passo =
         RE_CAMINHO_USUARIO.replace_all(&passo, |c: &Captures| format!("{}{MARCA_USUARIO}", &c[1]));
@@ -285,10 +285,7 @@ mod testes {
         for (texto, segredo) in casos {
             let saida = mascarar(texto);
             assert!(!saida.contains(segredo), "vazou {segredo:?} em {saida:?}");
-            assert!(
-                saida.contains(MARCA_SEGREDO) || saida.contains("[REDACTED]"),
-                "sem marca em {saida:?}"
-            );
+            assert!(saida.contains(MARCA_SEGREDO), "sem marca em {saida:?}");
         }
     }
 

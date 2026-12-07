@@ -1,4 +1,5 @@
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { getChunks } from "@codemirror/merge";
 import { Compartment, Facet, Prec, StateEffect, StateField } from "@codemirror/state";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
@@ -25,7 +26,7 @@ import {
 } from "./iconesWidget";
 import type { EstadoLightboxEditor } from "./LightboxImagem";
 import { NotaEmbutida } from "./NotaEmbutida";
-import { calcularMarcas, textoInternoDoBloco } from "./regrasPreview";
+import { calcularMarcas, tabelaDeveFicarBruta, textoInternoDoBloco } from "./regrasPreview";
 import type { Faixa, MarcaPreview, ModoEditor } from "./regrasPreview";
 import { analisarTabela } from "./tabelaMarkdown";
 import { TabelaWidget, focarCelula } from "./tabelaWidget";
@@ -1128,19 +1129,33 @@ const LIMITE_DOC_TABELAS = 2_000_000;
 /** Tabelas com mais linhas que isto ficam brutas. */
 const LIMITE_LINHAS_TABELA = 200;
 
+/** Faixas (no documento atual) dos trechos pendentes da proposta, ou vazio fora do diff. */
+export function faixasDaProposta(state: EditorState): Faixa[] {
+  const info = getChunks(state);
+  if (!info || info.chunks.length === 0) return [];
+  const tamanho = state.doc.length;
+  return info.chunks.map((chunk) => ({
+    from: Math.min(chunk.fromB, tamanho),
+    to: Math.min(chunk.endB, tamanho),
+  }));
+}
+
 /**
  * Decorações de bloco das tabelas renderizadas (só no modo preview).
  *
  * Só tabelas no nível do documento viram widget; dentro de citação, lista ou
  * outro bloco ficam brutas. A tabela continua renderizada mesmo com o cursor ou
- * uma seleção por perto: a edição é feita nas células (tabelaWidget.ts). Tabelas
- * que a análise não aceita, com mais de LIMITE_LINHAS_TABELA linhas ou num
- * documento grande demais ficam brutas.
+ * uma seleção por perto: a edição é feita nas células (tabelaWidget.ts). Quando
+ * uma proposta de edição toca a tabela, ela fica bruta para expor o bloco de
+ * diff (linhas removidas/adicionadas e botões Aceitar/Recusar). Tabelas que a
+ * análise não aceita, com mais de LIMITE_LINHAS_TABELA linhas ou num documento
+ * grande demais ficam brutas.
  */
 function decorarTabelas(state: EditorState): DecorationSet {
   if (state.facet(facetaModo) !== "preview") return Decoration.none;
   const doc = state.doc;
   if (doc.length > LIMITE_DOC_TABELAS) return Decoration.none;
+  const propostas = faixasDaProposta(state);
   const decoracoes: Range<Decoration>[] = [];
   // Os filhos diretos do Document vêm em ordem crescente de posição.
   for (let no = syntaxTree(state).topNode.firstChild; no; no = no.nextSibling) {
@@ -1151,6 +1166,7 @@ function decorarTabelas(state: EditorState): DecorationSet {
     const de = primeira.from;
     const ate = ultima.to;
     if (ultima.number - primeira.number + 1 > LIMITE_LINHAS_TABELA) continue;
+    if (tabelaDeveFicarBruta({ from: de, to: ate }, propostas)) continue;
     const texto = doc.sliceString(de, ate);
     const tabela = analisarTabela(texto);
     if (!tabela) continue;
@@ -1165,18 +1181,20 @@ function decorarTabelas(state: EditorState): DecorationSet {
  * Campo com as tabelas renderizadas (decorações de bloco só podem vir de campo).
  *
  * A seleção não entra no cálculo: a tabela só é recalculada quando o texto, o
- * modo ou a árvore mudam. O cursor do editor não pousa dentro do bloco
- * (atomicRanges); o teclado entra nas células pelo mapa de teclas abaixo e o
- * mouse edita direto na célula (ver tabelaWidget.ts). As decorações de linha e
- * as marcas do plugin que caem dentro do bloco substituído são descartadas pelo
- * próprio CodeMirror ao montar a vista.
+ * modo, a árvore ou os trechos da proposta mudam. O cursor do editor não pousa
+ * dentro do bloco (atomicRanges); o teclado entra nas células pelo mapa de
+ * teclas abaixo e o mouse edita direto na célula (ver tabelaWidget.ts). As
+ * decorações de linha e as marcas do plugin que caem dentro do bloco
+ * substituído são descartadas pelo próprio CodeMirror ao montar a vista.
  */
 export const campoTabelas = StateField.define<DecorationSet>({
   create: (state) => decorarTabelas(state),
   update(valor, tr) {
     const mudouModo = tr.state.facet(facetaModo) !== tr.startState.facet(facetaModo);
     const mudouArvore = syntaxTree(tr.state) !== syntaxTree(tr.startState);
-    if (tr.docChanged || mudouModo || mudouArvore) return decorarTabelas(tr.state);
+    const mudouProposta =
+      (getChunks(tr.state)?.chunks ?? null) !== (getChunks(tr.startState)?.chunks ?? null);
+    if (tr.docChanged || mudouModo || mudouArvore || mudouProposta) return decorarTabelas(tr.state);
     return valor;
   },
   provide: (campo) => [

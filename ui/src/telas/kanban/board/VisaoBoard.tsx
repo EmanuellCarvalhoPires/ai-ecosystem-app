@@ -5,7 +5,7 @@ import { moverCardComHistorico, moverColunaComHistorico } from "../acoesKanban";
 import { kanbanListarArquivados } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import { indiceDestinoAposRemocao, moverCardNoQuadro } from "../kanban";
-import { colunaMaisProximaPorX } from "./arrastar";
+import { calcularPassoAutoScroll, colunaMaisProximaPorX } from "./arrastar";
 import { BarraRolagem } from "./BarraRolagem";
 import { CabecalhoBoard } from "./CabecalhoBoard";
 import { CardKanban } from "./CardKanban";
@@ -23,9 +23,6 @@ import {
   type FiltroPrazo,
 } from "./filtroBoard";
 import { ModalArquivados } from "./ModalArquivados";
-
-const AVISO_SOMENTE_LEITURA =
-  "O Kanban está com o plugin do Obsidian. Para editar aqui, mude a rota do módulo para Serviço em Configurações > Rotas dos módulos.";
 
 function alternarNoConjunto<T>(conjunto: ReadonlySet<T>, valor: T): Set<T> {
   const proximo = new Set(conjunto);
@@ -58,6 +55,7 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
   const [qtdArquivados, setQtdArquivados] = useState(0);
   const [arrastoCard, setArrastoCard] = useState<EstadoArrastoCard | null>(null);
   const [arrastoColuna, setArrastoColuna] = useState<EstadoArrastoColuna | null>(null);
+  const [anuncioAcessivel, setAnuncioAcessivel] = useState("");
 
   const canvasRef = useRef<HTMLDivElement>(null);
   const buscaRef = useRef<HTMLInputElement>(null);
@@ -66,6 +64,7 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
   const scrollVerticalRef = useRef<Map<string, number>>(new Map());
   const rolarParaFimRef = useRef<string | null>(null);
   const posicoesCardsRef = useRef<Map<string, { col: string; rect: DOMRect }>>(new Map());
+  const focoCardPendenteRef = useRef<{ idCard: string; colunaDestino: string } | null>(null);
 
   // AIE-94: os arquivados moram nas notas dos tickets; a contagem do botão vem de uma consulta
   // própria, fora do caminho de mover cards. Refaz ao trocar de quadro e quando o total de cards das
@@ -99,6 +98,8 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
     scrollHorizontalRef.current = 0;
     scrollVerticalRef.current.clear();
     rolarParaFimRef.current = null;
+    focoCardPendenteRef.current = null;
+    setAnuncioAcessivel("");
   }, [caminho]);
 
   const registrarListaRef = useCallback((nomeColuna: string, el: HTMLDivElement | null) => {
@@ -192,6 +193,22 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
       }
     }
     posicoesCardsRef.current = mapaAtual;
+
+    // A5: restaura o foco no card movido via teclado após o React remontá-lo na nova coluna.
+    const focoPendente = focoCardPendenteRef.current;
+    if (focoPendente && canvas) {
+      const alvoFoco = Array.from(elementos).find(
+        (el) => el.dataset.cardId === focoPendente.idCard,
+      );
+      if (
+        alvoFoco &&
+        (alvoFoco.dataset.columnName ?? "").toLowerCase() === focoPendente.colunaDestino.toLowerCase()
+      ) {
+        focoCardPendenteRef.current = null;
+        alvoFoco.focus();
+        scrollHorizontalRef.current = canvas.scrollLeft;
+      }
+    }
   }, [quadro, animacoesKanbanAtivas, cardsAgenteAtivo]);
 
   const filtrando = estaFiltrando(filtro);
@@ -236,6 +253,7 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
       idCard: string,
       colunaDestino: string,
       indiceSoltura: number,
+      opcoes?: { viaTeclado?: boolean },
     ) => {
       if (!editavel) return;
       const indiceFinal =
@@ -252,6 +270,19 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
         return;
       }
 
+      if (opcoes?.viaTeclado) {
+        const cardOrigem = quadro.columns
+          .find((c) => c.name.toLowerCase() === colunaOrigem.toLowerCase())
+          ?.cards.find((c) => c.id === idCard);
+        const tituloCard = cardOrigem?.ticketData?.title || cardOrigem?.title || "";
+        focoCardPendenteRef.current = { idCard, colunaDestino };
+        setAnuncioAcessivel(
+          tituloCard
+            ? `Card "${tituloCard}" movido para a coluna ${colunaDestino}.`
+            : `Card movido para a coluna ${colunaDestino}.`,
+        );
+      }
+
       // AIE-208: o card muda de lugar na tela na hora; o backend grava em seguida e a resposta dele
       // (o quadro relido) só refaz o que for diferente.
       const otimista = moverCardNoQuadro(quadro, idCard, colunaDestino, indiceFinal);
@@ -266,6 +297,8 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
         );
         aplicarQuadro(atualizado);
       } catch (err) {
+        focoCardPendenteRef.current = null;
+        if (opcoes?.viaTeclado) setAnuncioAcessivel("");
         if (otimista) void recarregar();
         avisar(`Não foi possível concluir: ${mensagemDeErro(err)}`, { tipo: "erro" });
       }
@@ -286,6 +319,9 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
           indiceDestino,
         );
         aplicarQuadro(atualizado);
+        setAnuncioAcessivel(
+          `Coluna "${colOrigem.name}" movida para a posição ${indiceDestino + 1} de ${quadro.columns.length}.`,
+        );
       } catch (err) {
         avisar(`Não foi possível concluir: ${mensagemDeErro(err)}`, { tipo: "erro" });
       }
@@ -293,8 +329,20 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
     [editavel, quadro.columns, caminho, aplicarQuadro],
   );
 
+  function aoDragOverCanvasCapture(e: DragEvent<HTMLDivElement>) {
+    if (!editavel || (!arrastoCard && !arrastoColuna)) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const passoX = calcularPassoAutoScroll(e.clientX, rect.left, rect.right, 64, 20);
+    if (passoX !== 0) {
+      canvas.scrollLeft += passoX;
+      scrollHorizontalRef.current = canvas.scrollLeft;
+    }
+  }
+
   function aoDragOverCanvas(e: DragEvent<HTMLDivElement>) {
-    if (!editavel || !arrastoCard) return;
+    if (!editavel || (!arrastoCard && !arrastoColuna)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
   }
@@ -329,6 +377,7 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
       <CabecalhoBoard
         filtro={filtro}
         totalVisiveis={totalVisiveis}
+        totalCards={totalCardsNasColunas}
         buscaRef={buscaRef}
         aoMudarConsulta={(consulta) => setFiltro((f) => ({ ...f, consulta }))}
         aoAlternarEtiqueta={(etiqueta) =>
@@ -348,9 +397,26 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
         qtdArquivados={qtdArquivados}
       />
 
-      {!editavel && (
+      {config.aviso && (
         <div className="aviso-modulo" role="status">
-          {config.aviso || AVISO_SOMENTE_LEITURA}
+          {config.aviso}
+        </div>
+      )}
+
+      <div className="ai-kanban-sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {anuncioAcessivel}
+      </div>
+
+      {filtrando && totalVisiveis === 0 && (
+        <div className="ai-kanban-empty-filtered" role="status" aria-live="polite">
+          <span>Nenhum card corresponde aos filtros ativos.</span>
+          <button
+            type="button"
+            className="ai-kanban-btn-primary ai-kanban-btn-sm"
+            onClick={() => setFiltro(criarFiltroVazio())}
+          >
+            Limpar filtros
+          </button>
         </div>
       )}
 
@@ -358,6 +424,7 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
         <div
           ref={canvasRef}
           className="ai-kanban-canvas"
+          onDragOverCapture={aoDragOverCanvasCapture}
           onDragOver={aoDragOverCanvas}
           onDrop={aoDropCanvas}
         >
@@ -391,8 +458,8 @@ export function VisaoBoard({ aoRegistrarRolarParaFim }: PropsVisaoBoard = {}) {
                     setArrastoCard({ colunaOrigem, indiceCard, idCard })
                   }
                   aoEncerrarArrasto={() => setArrastoCard(null)}
-                  aoMoverParaColuna={async (colunaDestino) => {
-                    await aoMoverCard(coluna.name, idxCard, card.id, colunaDestino, 9999);
+                  aoMoverParaColuna={async (colunaDestino, opcoes) => {
+                    await aoMoverCard(coluna.name, idxCard, card.id, colunaDestino, 9999, opcoes);
                   }}
                 />
               )}

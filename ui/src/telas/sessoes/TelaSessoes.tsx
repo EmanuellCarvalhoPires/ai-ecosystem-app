@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ScrollText,
   Terminal,
+  User,
   X,
   ZoomIn,
   ZoomOut,
@@ -48,6 +49,7 @@ import {
 import { ORIGEM_IA_LOCAL, type DetalheIaLocal } from "./iaLocal";
 import {
   agruparEventos,
+  agruparTurnosVisuais,
   dataUrlDaImagemSessao,
   idCurto,
   mensagemErroSessao,
@@ -429,8 +431,20 @@ export function TelaSessoes({
   const [carregandoBruto, setCarregandoBruto] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [brutoCopiado, setBrutoCopiado] = useState(false);
+  const [avisoCopia, setAvisoCopia] = useState("");
   const [lightbox, setLightbox] = useState<EstadoLightbox | null>(null);
   const contadorDetalhe = useRef(0);
+  const timerCopiaId = useRef<number | null>(null);
+  const timerCopiaBruto = useRef<number | null>(null);
+  const timerAvisoCopia = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerCopiaId.current !== null) window.clearTimeout(timerCopiaId.current);
+      if (timerCopiaBruto.current !== null) window.clearTimeout(timerCopiaBruto.current);
+      if (timerAvisoCopia.current !== null) window.clearTimeout(timerAvisoCopia.current);
+    };
+  }, []);
 
   // Atualiza a lista na abertura e a cada 30 s enquanto a aba está ativa.
   useEffect(() => {
@@ -461,6 +475,7 @@ export function TelaSessoes({
     setCarregandoBruto(false);
     setCopiado(false);
     setBrutoCopiado(false);
+    setAvisoCopia("");
     setLightbox(null);
   }
 
@@ -569,6 +584,20 @@ export function TelaSessoes({
   }, [visao, agenteEscolhido, idEscolhido, mtimeEscolhida]);
 
   const blocosConversa = useMemo(() => (detalhe ? agruparEventos(detalhe.eventos) : []), [detalhe]);
+  const turnosVisuais = useMemo(() => agruparTurnosVisuais(blocosConversa), [blocosConversa]);
+
+  function aoTeclarVisao(evento: ReactKeyboardEvent<HTMLDivElement>) {
+    const atual = Math.max(0, VISOES_SESSAO.findIndex((v) => v.id === visao));
+    let destino: number | null = null;
+    if (evento.key === "ArrowRight") destino = (atual + 1) % VISOES_SESSAO.length;
+    else if (evento.key === "ArrowLeft") destino = (atual - 1 + VISOES_SESSAO.length) % VISOES_SESSAO.length;
+    else if (evento.key === "Home") destino = 0;
+    else if (evento.key === "End") destino = VISOES_SESSAO.length - 1;
+    if (destino === null) return;
+    evento.preventDefault();
+    setVisao(VISOES_SESSAO[destino].id as VisaoSessao);
+    evento.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[destino]?.focus();
+  }
 
   const markdownPreparado = useMemo(
     () =>
@@ -593,11 +622,28 @@ export function TelaSessoes({
     [caminhoNota],
   );
 
+  function anunciarCopia(mensagem: string) {
+    setAvisoCopia(mensagem);
+    if (timerAvisoCopia.current !== null) window.clearTimeout(timerAvisoCopia.current);
+    timerAvisoCopia.current = window.setTimeout(() => {
+      setAvisoCopia("");
+      timerAvisoCopia.current = null;
+    }, 2400);
+  }
+
   function copiarId() {
     if (idEscolhido === null) return;
     navigator.clipboard
       .writeText(idEscolhido)
-      .then(() => setCopiado(true))
+      .then(() => {
+        setCopiado(true);
+        anunciarCopia("ID da sessão copiado.");
+        if (timerCopiaId.current !== null) window.clearTimeout(timerCopiaId.current);
+        timerCopiaId.current = window.setTimeout(() => {
+          setCopiado(false);
+          timerCopiaId.current = null;
+        }, 2000);
+      })
       .catch(() => setCopiado(false));
   }
 
@@ -605,7 +651,15 @@ export function TelaSessoes({
     if (!bruto) return;
     navigator.clipboard
       .writeText(bruto.conteudo)
-      .then(() => setBrutoCopiado(true))
+      .then(() => {
+        setBrutoCopiado(true);
+        anunciarCopia("Conteúdo bruto copiado.");
+        if (timerCopiaBruto.current !== null) window.clearTimeout(timerCopiaBruto.current);
+        timerCopiaBruto.current = window.setTimeout(() => {
+          setBrutoCopiado(false);
+          timerCopiaBruto.current = null;
+        }, 2000);
+      })
       .catch(() => setBrutoCopiado(false));
   }
 
@@ -613,8 +667,9 @@ export function TelaSessoes({
     const semLogsIaLocal =
       filtro.origem === "ia-local" && lista !== null && !lista.some((s) => s.agente === ORIGEM_IA_LOCAL);
     return (
-      <div className="tela-estrutura-fixa">
+      <div className="tela-estrutura-fixa tela-sessoes">
         <ScreenHeader
+          classeExtra="sessoes-cabecalho"
           titulo="Logs de Sessão"
           meta="Histórico de conversas do Claude Code, do Antigravity e da IA local."
           acoes={
@@ -653,7 +708,6 @@ export function TelaSessoes({
   const pasta = pastaDoProjeto(sessaoEscolhida.cwd);
   const turnosMeta = ehIaLocal ? (detalheIa?.meta.turnos ?? null) : (detalhe?.turnos ?? null);
   const partesMeta = [
-    rotuloAgente(sessaoEscolhida.agente),
     ehIaLocal ? (detalheIa?.meta.modelo_nome ?? null) : null,
     turnosMeta !== null ? `${turnosMeta} ${turnosMeta === 1 ? "turno" : "turnos"}` : null,
     momentoDaSessao(sessaoEscolhida),
@@ -662,71 +716,103 @@ export function TelaSessoes({
 
   return (
     <div className="tela-estrutura-fixa tela-sessoes">
-      <ScreenHeader
-        titulo={sessaoEscolhida.titulo}
-        selo={
-          <span className="sessao-cabecalho-selos">
-            <AgentBadge agente={sessaoEscolhida.agente} tamanho={24} decorativo />
-            {sessaoEscolhida.tipo_filha && (
-              <span className="sessao-selo-tipo">{rotuloTipoFilha(sessaoEscolhida.tipo_filha)}</span>
-            )}
-          </span>
-        }
-        meta={partesMeta.join(" · ")}
-        visoes={VISOES_SESSAO}
-        visaoAtiva={visao}
-        aoMudarVisao={(id) => setVisao(id as VisaoSessao)}
-        acoes={
-          <>
-            {!esquerdaAberta && aoMostrarLista && (
-              <button type="button" className="botao" onClick={aoMostrarLista}>
-                <PanelLeft className="icone-sm" strokeWidth={1.75} aria-hidden /> Lista
-              </button>
-            )}
-            {caminhoNota && (
+      <div className="sessoes-topo">
+        <ScreenHeader
+          classeExtra="sessoes-cabecalho"
+          titulo={sessaoEscolhida.titulo}
+          selo={
+            <span className="sessao-cabecalho-selos">
+              <span className="sessao-selo-agente">
+                <AgentBadge agente={sessaoEscolhida.agente} tamanho={16} decorativo />
+                <span>{rotuloAgente(sessaoEscolhida.agente)}</span>
+              </span>
+              {sessaoEscolhida.tipo_filha && (
+                <span className="sessao-selo-tipo">{rotuloTipoFilha(sessaoEscolhida.tipo_filha)}</span>
+              )}
+            </span>
+          }
+          meta={partesMeta.join(" · ")}
+          acoes={
+            <>
+              {!esquerdaAberta && aoMostrarLista && (
+                <button type="button" className="botao" onClick={aoMostrarLista}>
+                  <PanelLeft className="icone-sm" strokeWidth={1.75} aria-hidden /> Lista
+                </button>
+              )}
+              {caminhoNota && (
+                <button
+                  type="button"
+                  className="botao botao-primario"
+                  onClick={() => aoAbrirNota(caminhoNota)}
+                  onMouseDown={(e) => {
+                    if (e.button === 1) e.preventDefault();
+                  }}
+                  onAuxClick={(e) => {
+                    if (e.button === 1) {
+                      e.preventDefault();
+                      aoAbrirNota(caminhoNota, undefined, true);
+                    }
+                  }}
+                >
+                  <FileText className="icone-sm" strokeWidth={1.75} aria-hidden /> Abrir nota de log
+                </button>
+              )}
               <button
                 type="button"
-                className="botao botao-primario"
-                onClick={() => aoAbrirNota(caminhoNota)}
-                onMouseDown={(e) => {
-                  if (e.button === 1) e.preventDefault();
-                }}
-                onAuxClick={(e) => {
-                  if (e.button === 1) {
-                    e.preventDefault();
-                    aoAbrirNota(caminhoNota, undefined, true);
-                  }
-                }}
+                className="botao"
+                title={`Copiar ID da sessão: ${sessaoEscolhida.id}`}
+                onClick={copiarId}
               >
-                <FileText className="icone-sm" strokeWidth={1.75} aria-hidden /> Abrir nota
+                <Copy className="icone-sm" strokeWidth={1.75} aria-hidden />
+                <span className="sessao-id-texto">{copiado ? "Copiado" : "Copiar ID"}</span>
               </button>
-            )}
-            <button
-              type="button"
-              className="botao"
-              title={`Copiar id da sessão: ${sessaoEscolhida.id}`}
-              onClick={copiarId}
-            >
-              <Copy className="icone-sm" strokeWidth={1.75} aria-hidden />
-              <span>{copiado ? "Copiado" : idCurto(sessaoEscolhida.id)}</span>
-            </button>
-            <button
-              type="button"
-              className="botao"
-              aria-label="Atualizar sessões"
-              title="Atualizar sessões"
-              disabled={atualizando}
-              onClick={() => carregarListaSessoes()}
-            >
-              <RefreshCw
-                className={atualizando ? "icone-sm sessoes-girando" : "icone-sm"}
-                strokeWidth={1.75}
-                aria-hidden
-              />
-            </button>
-          </>
-        }
-      />
+              <span className="sessoes-status-copia" role="status" aria-live="polite">
+                {avisoCopia}
+              </span>
+              <button
+                type="button"
+                className="botao sessoes-botao-atualizar"
+                aria-label="Atualizar sessões"
+                title="Atualizar sessões"
+                disabled={atualizando}
+                onClick={() => carregarListaSessoes()}
+              >
+                <RefreshCw
+                  className={atualizando ? "icone-sm sessoes-girando" : "icone-sm"}
+                  strokeWidth={1.75}
+                  aria-hidden
+                />
+              </button>
+            </>
+          }
+        />
+
+        <div className="sessoes-barra-visoes">
+          <div
+            className="screen-header-segmentado sessoes-segmentado"
+            role="tablist"
+            aria-label="Visões da sessão"
+            onKeyDown={aoTeclarVisao}
+          >
+            {VISOES_SESSAO.map((v) => {
+              const selecionada = v.id === visao;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selecionada}
+                  tabIndex={selecionada ? 0 : -1}
+                  className="screen-header-segmento"
+                  onClick={() => setVisao(v.id as VisaoSessao)}
+                >
+                  {v.rotulo}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
 
       <div className="tela-estrutura-corpo-leitura tela-sessoes-corpo">
         {visao === "conversa" && (
@@ -756,63 +842,27 @@ export function TelaSessoes({
                 {detalhe.cortada && (
                   <p className="aviso-modulo">Sessão cortada nos primeiros 2.000 eventos</p>
                 )}
-                {blocosConversa.length === 0 ? (
+                {turnosVisuais.length === 0 ? (
                   <p className="legenda">Nenhum turno visível nesta sessão.</p>
                 ) : (
                   <ol className="log-chat-lista">
-                    {blocosConversa.map((bloco, i) => {
-                      if (bloco.tipo === "atividade") {
-                        const resumo = resumoDaAtividade(bloco.comandos.length, bloco.arquivos.length);
-                        return (
-                          <li key={i} className="log-chat-item log-chat-atividade-wrap">
-                            <details className="log-atividade">
-                              <summary className="log-atividade-resumo">
-                                <ChevronRight className="log-atividade-seta" size={14} strokeWidth={1.75} aria-hidden />
-                                {bloco.comandos.length > 0 ? (
-                                  <Terminal size={13} strokeWidth={1.75} aria-hidden />
-                                ) : (
-                                  <FileEdit size={13} strokeWidth={1.75} aria-hidden />
-                                )}
-                                <span>{resumo}</span>
-                                {bloco.momento && (
-                                  <span className="log-atividade-hora">{formatarMomento(bloco.momento)}</span>
-                                )}
-                              </summary>
-                              <div className="log-atividade-corpo">
-                                {bloco.comandos.length > 0 && (
-                                  <ul className="log-atividade-lista">
-                                    {bloco.comandos.map((cmd, idx) => (
-                                      <li key={`c-${idx}`} className="mono">
-                                        {cmd}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                )}
-                                {bloco.arquivos.length > 0 && (
-                                  <ul className="log-atividade-lista">
-                                    {bloco.arquivos.map((arq, idx) => (
-                                      <li key={`a-${idx}`} className="mono">
-                                        {arq}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                )}
-                              </div>
-                            </details>
-                          </li>
-                        );
-                      }
-
-                      if (bloco.tipo === "usuario") {
+                    {turnosVisuais.map((turno, i) => {
+                      if (turno.tipo === "usuario") {
                         return (
                           <li key={i} className="log-chat-item log-chat-usuario">
-                            {bloco.momento && (
-                              <span className="log-meta-usuario">{formatarMomento(bloco.momento)}</span>
-                            )}
-                            {bloco.texto && <div className="log-bolha-usuario">{bloco.texto}</div>}
-                            {bloco.imagens && bloco.imagens.length > 0 && (
+                            <div className="log-meta-usuario">
+                              <span className="log-usuario-avatar" aria-hidden="true">
+                                <User size={13} strokeWidth={1.75} aria-hidden />
+                              </span>
+                              <strong className="log-usuario-nome">Você</strong>
+                              {turno.momento && (
+                                <span className="log-usuario-hora">{formatarMomento(turno.momento)}</span>
+                              )}
+                            </div>
+                            {turno.texto && <div className="log-bolha-usuario">{turno.texto}</div>}
+                            {turno.imagens && turno.imagens.length > 0 && (
                               <GradeImagensSessao
-                                imagens={bloco.imagens}
+                                imagens={turno.imagens}
                                 aoAbrirLightbox={(itens, indice) => setLightbox({ itens, indice })}
                               />
                             )}
@@ -820,7 +870,7 @@ export function TelaSessoes({
                         );
                       }
 
-                      const { corpo, rodape } = separarRodapeControle(bloco.texto);
+                      const { corpo, rodape } = separarRodapeControle(turno.texto);
                       return (
                         <li key={i} className="log-chat-item log-chat-ia">
                           <div className="log-ia-cabecalho">
@@ -828,10 +878,60 @@ export function TelaSessoes({
                             <strong className="log-ia-nome">
                               {rotuloPapel("assistente", detalhe.resumo.agente)}
                             </strong>
-                            {bloco.momento && (
-                              <span className="log-ia-hora">{formatarMomento(bloco.momento)}</span>
+                            {turno.momento && (
+                              <span className="log-ia-hora">{formatarMomento(turno.momento)}</span>
                             )}
                           </div>
+                          {turno.atividades.length > 0 && (
+                            <div className="log-ia-atividades">
+                              {turno.atividades.map((ativ, idxAtiv) => {
+                                const resumo = resumoDaAtividade(ativ.comandos.length, ativ.arquivos.length);
+                                return (
+                                  <details key={idxAtiv} className="log-atividade">
+                                    <summary className="log-atividade-resumo">
+                                      <ChevronRight
+                                        className="log-atividade-seta"
+                                        size={14}
+                                        strokeWidth={1.75}
+                                        aria-hidden
+                                      />
+                                      {ativ.comandos.length > 0 ? (
+                                        <Terminal size={13} strokeWidth={1.75} aria-hidden />
+                                      ) : (
+                                        <FileEdit size={13} strokeWidth={1.75} aria-hidden />
+                                      )}
+                                      <span>{resumo}</span>
+                                      {ativ.momento && (
+                                        <span className="log-atividade-hora">
+                                          {formatarMomento(ativ.momento)}
+                                        </span>
+                                      )}
+                                    </summary>
+                                    <div className="log-atividade-corpo">
+                                      {ativ.comandos.length > 0 && (
+                                        <ul className="log-atividade-lista">
+                                          {ativ.comandos.map((cmd, idx) => (
+                                            <li key={`c-${idx}`} className="mono">
+                                              {cmd}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      )}
+                                      {ativ.arquivos.length > 0 && (
+                                        <ul className="log-atividade-lista">
+                                          {ativ.arquivos.map((arq, idx) => (
+                                            <li key={`a-${idx}`} className="mono">
+                                              {arq}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      )}
+                                    </div>
+                                  </details>
+                                );
+                              })}
+                            </div>
+                          )}
                           {corpo && (
                             <div className="log-markdown">
                               <ReactMarkdown
@@ -842,9 +942,9 @@ export function TelaSessoes({
                               </ReactMarkdown>
                             </div>
                           )}
-                          {bloco.imagens && bloco.imagens.length > 0 && (
+                          {turno.imagens && turno.imagens.length > 0 && (
                             <GradeImagensSessao
-                              imagens={bloco.imagens}
+                              imagens={turno.imagens}
                               classeExtra="log-imagens-grade-ia"
                               aoAbrirLightbox={(itens, indice) => setLightbox({ itens, indice })}
                             />

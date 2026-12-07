@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Eye, EyeOff, FileArchive, FolderOpen, X } from "lucide-react";
 import { mensagemDeErro } from "../api";
+import { useEventoTauri } from "../estado/armazem";
 import {
   abrirPastaDocumento,
-  aoGerarDocumento,
   descartarEntregaDocumento,
+  EVENTO_DOCUMENTO_GERADO,
   listarEntregasDocumentos,
   type EntregaDocumento,
 } from "../editor/apiExportacao";
@@ -71,33 +72,27 @@ export function AvisoDocumentoGerado({ segredosDestravados }: { segredosDestrava
     }
 
     let ativo = true;
-    let parar: (() => void) | null = null;
-
     listarEntregasDocumentos()
       .then((lista) => {
-        if (!ativo) return;
-        setEntregas(lista);
-      })
-      .catch(() => undefined);
-
-    aoGerarDocumento((nova) => {
-      if (!ativo) return;
-      setEntregas((atual) => {
-        if (atual.some((e) => e.id === nova.id)) return atual;
-        return [...atual, nova];
-      });
-    })
-      .then((unlisten) => {
-        if (ativo) parar = unlisten;
-        else unlisten();
+        if (ativo) setEntregas(lista);
       })
       .catch(() => undefined);
 
     return () => {
       ativo = false;
-      parar?.();
     };
   }, [segredosDestravados]);
+
+  useEventoTauri<EntregaDocumento>(
+    EVENTO_DOCUMENTO_GERADO,
+    (nova) => {
+      setEntregas((atual) => {
+        if (atual.some((e) => e.id === nova.id)) return atual;
+        return [...atual, nova];
+      });
+    },
+    segredosDestravados,
+  );
 
   if (!segredosDestravados || entregas.length === 0) return null;
 

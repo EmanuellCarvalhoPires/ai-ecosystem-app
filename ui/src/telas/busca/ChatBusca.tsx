@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, CircleAlert, Globe, HardDrive, LoaderCircle, Maximize2, MessageSquare, MessageSquarePlus, Minimize2, Power, TriangleAlert, X } from "lucide-react";
 import "../../estilos/busca.css";
 import { mensagemDeErro } from "../../api";
 import { SELETOR_FOCAVEL, atalhoGlobalBloqueado, destinoDoTab } from "../../componentes/modalFoco";
-import { ouvirAcoesInterface } from "../../interfaceIa/apiInterface";
+import { useEventoTauri } from "../../estado/armazem";
+import { EVENTO_INTERFACE_IA, lerAcaoInterface } from "../../interfaceIa/apiInterface";
 import { abrirLinkExternoComAviso } from "../../links/apiLinksExternos";
 import { avisar } from "../comum/avisos";
 import {
@@ -14,19 +15,20 @@ import {
   buscaIndicePcIniciar,
   buscaMotorIniciar,
   buscaPerguntar,
-  ouvirEtapas,
-  ouvirIndicePc,
-  ouvirPassos,
+  EVENTO_ETAPA,
+  EVENTO_INDICE_PC,
+  EVENTO_PASSO,
   type Escopo,
   type EstadoBusca,
+  type EstadoIndicePc,
+  type EtapaBusca,
   type Fonte,
   type MensagemHistorico,
   type Motor,
+  type PassoBusca,
 } from "./apiBusca";
-import { AprovacaoTool } from "./AprovacaoTool";
-import { DesbloqueioCofre } from "./DesbloqueioCofre";
 import { Compositor } from "./Compositor";
-import { assinarConversa, lerConversa, mudarConversa, mudarTurno, novaConversa } from "./conversaBusca";
+import { lerConversa, mudarConversa, mudarTurno, novaConversa, useConversaBusca } from "./conversaBusca";
 import {
   avisosDoEscopo,
   cortarHistorico,
@@ -63,7 +65,7 @@ function movimentoReduzido(): boolean {
  */
 export function ChatBusca({ aoFechar, aoAbrirNota }: { aoFechar: () => void; aoAbrirNota: (caminho: string) => void }) {
   const idTitulo = useId();
-  const conversa = useSyncExternalStore(assinarConversa, lerConversa);
+  const conversa = useConversaBusca();
   const [estado, setEstado] = useState<EstadoBusca | null>(null);
   const [erroEstado, setErroEstado] = useState<string | null>(null);
   const [ligandoMotor, setLigandoMotor] = useState(false);
@@ -101,73 +103,29 @@ export function ChatBusca({ aoFechar, aoAbrirNota }: { aoFechar: () => void; aoA
   }, [carregarEstado]);
 
   // Etapas da busca em andamento ("Consultando o cofre", "Escrevendo a resposta"...).
-  useEffect(() => {
-    let ativo = true;
-    let soltar: (() => void) | null = null;
-    void ouvirEtapas((etapa) => {
-      const c = lerConversa();
-      if (etapa.id_conversa !== c.id) return;
-      const carregando = c.turnos.find((t) => t.carregando);
-      if (carregando) mudarTurno(carregando.id, (t) => ({ ...t, etapas: [...t.etapas, etapa.texto] }));
-    }).then((f) => {
-      if (ativo) soltar = f;
-      else f();
-    });
-    return () => {
-      ativo = false;
-      soltar?.();
-    };
-  }, []);
+  useEventoTauri<EtapaBusca>(EVENTO_ETAPA, (etapa) => {
+    const c = lerConversa();
+    if (etapa.id_conversa !== c.id) return;
+    const carregando = c.turnos.find((t) => t.carregando);
+    if (carregando) mudarTurno(carregando.id, (t) => ({ ...t, etapas: [...t.etapas, etapa.texto] }));
+  });
 
   // Passos do agente (tools chamadas): chegam quando começam e quando terminam.
-  useEffect(() => {
-    let ativo = true;
-    let soltar: (() => void) | null = null;
-    void ouvirPassos(({ id_conversa, passo }) => {
-      const c = lerConversa();
-      if (id_conversa !== c.id) return;
-      const carregando = c.turnos.find((t) => t.carregando);
-      if (carregando) mudarTurno(carregando.id, (t) => ({ ...t, passos: aplicarPasso(t.passos, passo) }));
-    }).then((f) => {
-      if (ativo) soltar = f;
-      else f();
-    });
-    return () => {
-      ativo = false;
-      soltar?.();
-    };
-  }, []);
+  useEventoTauri<PassoBusca>(EVENTO_PASSO, ({ id_conversa, passo }) => {
+    const c = lerConversa();
+    if (id_conversa !== c.id) return;
+    const carregando = c.turnos.find((t) => t.carregando);
+    if (carregando) mudarTurno(carregando.id, (t) => ({ ...t, passos: aplicarPasso(t.passos, passo) }));
+  });
 
-  useEffect(() => {
-    let ativo = true;
-    let soltar: (() => void) | null = null;
-    void ouvirIndicePc((indice) => {
-      if (ativo) setEstado((e) => (e === null ? e : { ...e, indice_pc: indice }));
-    }).then((f) => {
-      if (ativo) soltar = f;
-      else f();
-    });
-    return () => {
-      ativo = false;
-      soltar?.();
-    };
-  }, []);
+  useEventoTauri<EstadoIndicePc>(EVENTO_INDICE_PC, (indice) => {
+    setEstado((e) => (e === null ? e : { ...e, indice_pc: indice }));
+  });
 
   // AIE-72: a IA mostrou algo na tela (árvore, arquivo, Kanban, tela, busca): recua para o canto.
-  useEffect(() => {
-    let ativo = true;
-    let soltar: (() => void) | null = null;
-    void ouvirAcoesInterface(() => {
-      if (ativo) setRecuado(true);
-    }).then((f) => {
-      if (ativo) soltar = f;
-      else f();
-    });
-    return () => {
-      ativo = false;
-      soltar?.();
-    };
-  }, []);
+  useEventoTauri<unknown>(EVENTO_INTERFACE_IA, (payload) => {
+    if (lerAcaoInterface(payload) !== null) setRecuado(true);
+  });
 
   // Foco: entra no campo e volta para quem abriu o chat ao fechar.
   useEffect(() => {
@@ -563,8 +521,6 @@ export function ChatBusca({ aoFechar, aoAbrirNota }: { aoFechar: () => void; aoA
               )}
             </div>
           )}
-          <DesbloqueioCofre idConversa={conversa.id} ativa={enviando} />
-          <AprovacaoTool idConversa={conversa.id} ativa={enviando} />
           <Compositor
             campoRef={campoRef}
             valor={conversa.rascunho}

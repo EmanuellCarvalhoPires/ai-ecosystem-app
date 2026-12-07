@@ -10,7 +10,8 @@
 
 .cabecalho-arquivo {
   display: flex;
-  gap: var(--space-2);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
   align-items: center;
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
@@ -40,6 +41,31 @@
   flex: none;
 }
 
+.cabecalho-arquivo-acoes {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  flex: none;
+  margin-left: auto;
+}
+
+.cabecalho-arquivo-botao {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.cabecalho-arquivo-botao[data-copiado="true"] {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.visualizador-padrao .cabecalho-arquivo-acoes {
+  margin-left: 0;
+  margin-top: var(--space-2);
+}
+
 .faixa-somente-leitura {
   display: flex;
   align-items: center;
@@ -53,6 +79,7 @@
 
 .barra-visualizador {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
   padding: var(--space-2) var(--space-4);
@@ -64,6 +91,12 @@
   min-height: 0;
   overflow: auto;
   padding: var(--space-4);
+}
+
+.corpo-arquivo:focus-visible,
+.grade-rolagem:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .erro-carga {
@@ -295,7 +328,8 @@
 }
 
 .editor-texto .situacao-arquivo {
-  margin-left: auto;
+  white-space: nowrap;
+  flex: none;
   font-size: 12px;
   color: var(--text-muted);
 }

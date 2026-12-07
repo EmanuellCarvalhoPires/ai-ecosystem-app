@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   MODELO_JSON_CREDENCIAL_API,
   camposIniciaisDoTipo,
+  contarAgrupamentosPorTipo,
   filtrarAgrupamentos,
   montarPayloadCriacao,
   montarPayloadEdicao,
+  motivoBloqueioExclusaoTipo,
   rotuloSensibilidade,
   validarFormularioAgrupamento,
   validarJsonCredencial,
@@ -459,5 +461,59 @@ describe("rotuloSensibilidade", () => {
     expect(rotuloSensibilidade("token")).toBe("Token / Segredo");
     expect(rotuloSensibilidade("dado_pessoal")).toBe("Dado pessoal");
     expect(rotuloSensibilidade("visivel")).toBe("Visível");
+  });
+});
+
+describe("contarAgrupamentosPorTipo e motivoBloqueioExclusaoTipo", () => {
+  const tipoPersonalizado: DefinicaoTipo = {
+    id: "provedor_erp",
+    nome: "Provedor ERP",
+    descricao: "Credenciais de ERP",
+    predefinido: false,
+    campos: [],
+  };
+
+  it("conta agrupamentos por tipo_id de forma case-insensitive", () => {
+    const lista: AgrupamentoResumo[] = [
+      {
+        id: "1",
+        nome: "ERP_A",
+        tipo_id: "provedor_erp",
+        descricao: "",
+        campos: [],
+        criado_em: "2026-11-19T10:00:00.000Z",
+        atualizado_em: "2026-11-19T10:00:00.000Z",
+      },
+      {
+        id: "2",
+        nome: "ERP_B",
+        tipo_id: "Provedor_ERP",
+        descricao: "",
+        campos: [],
+        criado_em: "2026-11-19T10:00:00.000Z",
+        atualizado_em: "2026-11-19T10:00:00.000Z",
+      },
+      {
+        id: "3",
+        nome: "Empresa_A",
+        tipo_id: "empresa",
+        descricao: "",
+        campos: [],
+        criado_em: "2026-11-19T10:00:00.000Z",
+        atualizado_em: "2026-11-19T10:00:00.000Z",
+      },
+    ];
+
+    const contagem = contarAgrupamentosPorTipo(lista);
+    expect(contagem.get("provedor_erp")).toBe(2);
+    expect(contagem.get("empresa")).toBe(1);
+    expect(contagem.get("livre")).toBeUndefined();
+  });
+
+  it("retorna motivo para tipo predefinido e tipo em uso, e null para tipo sem uso", () => {
+    expect(motivoBloqueioExclusaoTipo(TIPO_EMPRESA, 0)).toContain("predefinidos");
+    expect(motivoBloqueioExclusaoTipo(tipoPersonalizado, 0)).toBeNull();
+    expect(motivoBloqueioExclusaoTipo(tipoPersonalizado, 1)).toContain("1 agrupamento");
+    expect(motivoBloqueioExclusaoTipo(tipoPersonalizado, 3)).toContain("3 agrupamentos");
   });
 });

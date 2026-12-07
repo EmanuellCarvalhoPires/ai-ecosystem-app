@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  abaAtivaProtegida,
   ESTADO_INICIAL,
+  HISTORICO_ABAS_INICIAL,
+  LIMITE_ABAS,
+  LIMITE_ABAS_FECHADAS,
+  LIMITE_RECENTES,
   abrir,
   abrirEmSegundoPlano,
   abrirOuSubstituir,
@@ -11,10 +16,11 @@ import {
   anterior,
   ativar,
   ativarNotas,
+  avancarAba,
   carregar,
+  empilharAbaFechada,
   fechar,
-  LIMITE_ABAS,
-  LIMITE_RECENTES,
+  fecharAbaComFlush,
   abasParaFecharADireita,
   abasParaFecharOutras,
   moverAba,
@@ -22,13 +28,20 @@ import {
   mudarVisaoEsquerda,
   painelDireitoVisivel,
   painelEsquerdoVisivel,
+  podeAvancarAba,
+  podeVoltarAba,
   proxima,
+  reabrirUltimaAbaFechada,
   redimensionar,
   registrarRecente,
+  registrarVisitaAba,
   removerCaminho,
   removerRecente,
   renomearCaminho,
+  rotearAberturaNota,
+  salvarTodasAntesDeSair,
   serializar,
+  voltarAba,
   type EstadoCasca,
 } from "./estadoCasca";
 import {
@@ -36,6 +49,7 @@ import {
   caminhoDaNota,
   caminhoDoArquivo,
   caminhoDoQuadro,
+  comandoDoModulo,
   definicaoDoModulo,
   ehIdAba,
   ehIdArquivo,
@@ -48,8 +62,10 @@ import {
   MODULOS,
   nomeDoArquivo,
   rotuloDaAba,
+  usaPainelDireitoDoModulo,
   usaPainelDoModulo,
 } from "./modulos";
+import { PACOTE_POR_ID } from "./pacotesInstalados";
 import { itemDoMenu } from "./secoesConfiguracao";
 
 /** Monta um estado congelado para detectar mutações. */
@@ -624,5 +640,171 @@ describe("mostrarVisaoNoPainel (AIE-72)", () => {
     expect(r.ativa).toBe("nota:Pasta/Nota.md");
     expect(r.visaoEsquerda).toBe("arquivos");
     expect(r.esquerdaAberta).toBe(true);
+  });
+});
+
+describe("histórico e reabertura de abas", () => {
+  it("registra visitas, volta e avança pulando abas que já foram fechadas", () => {
+    let estado = abrir(abrir(ESTADO_INICIAL, "grafo"), "segredos");
+    let hist = registrarVisitaAba(HISTORICO_ABAS_INICIAL, "status");
+    hist = registrarVisitaAba(hist, "grafo");
+    hist = registrarVisitaAba(hist, "segredos");
+    // Visitar a mesma aba não duplica nem altera o histórico.
+    expect(registrarVisitaAba(hist, "segredos")).toBe(hist);
+
+    // Fecha "grafo": voltar a partir de "segredos" deve pular direto para "status".
+    estado = fechar(estado, "grafo");
+    expect(podeVoltarAba(hist, estado.abas)).toBe(true);
+    expect(podeAvancarAba(hist, estado.abas)).toBe(false);
+
+    const voltou = voltarAba(estado, hist);
+    expect(voltou.moveu).toBe(true);
+    expect(voltou.estado.ativa).toBe("status");
+    expect(podeAvancarAba(voltou.historico, voltou.estado.abas)).toBe(true);
+
+    const avancou = avancarAba(voltou.estado, voltou.historico);
+    expect(avancou.moveu).toBe(true);
+    expect(avancou.estado.ativa).toBe("segredos");
+
+    // Registrar nova visita no meio da pilha descarta o ramo "avançar".
+    const ramificado = registrarVisitaAba(voltou.historico, "inspector");
+    expect(ramificado.pilha).toEqual(["status", "inspector"]);
+    expect(ramificado.indice).toBe(1);
+  });
+
+  it("empilha abas fechadas sem duplicar, respeita o limite e reabre a última fechada ausente", () => {
+    let pilha = empilharAbaFechada([], "grafo");
+    pilha = empilharAbaFechada(pilha, "inspector");
+    pilha = empilharAbaFechada(pilha, "grafo");
+    expect(pilha).toEqual(["inspector", "grafo"]);
+
+    for (let i = 0; i < LIMITE_ABAS_FECHADAS + 5; i++) {
+      pilha = empilharAbaFechada(pilha, idDaNota(`n${i}.md`));
+    }
+    expect(pilha).toHaveLength(LIMITE_ABAS_FECHADAS);
+
+    // Se a última da pilha já está aberta, reabre a anterior ainda fechada.
+    const estado = congelado({ abas: ["status", pilha[pilha.length - 1]], ativa: "status" });
+    const reabriu = reabrirUltimaAbaFechada(estado, pilha);
+    expect(reabriu.reaberta).toBe(pilha[pilha.length - 2]);
+    expect(reabriu.estado.ativa).toBe(pilha[pilha.length - 2]);
+    expect(reabriu.pilha).toHaveLength(LIMITE_ABAS_FECHADAS - 2);
+  });
+
+  it("abaAtivaProtegida detecta situações que impedem substituição da aba", () => {
+    const comNota = congelado({ abas: ["nota:A.md"], ativa: "nota:A.md" });
+    expect(abaAtivaProtegida(comNota, () => "sujo")).toBe(true);
+    expect(abaAtivaProtegida(comNota, () => "limpo")).toBe(false);
+    expect(abaAtivaProtegida(congelado({ ativa: "status" }), () => "sujo")).toBe(false);
+  });
+});
+
+describe("rotearAberturaNota", () => {
+  it("decide de forma síncrona para não-.md e acertos em cache", async () => {
+    const rotas: string[] = [];
+    await rotearAberturaNota("img/foto.png", { ehQuadroKanban: vi.fn() }, (r) => rotas.push(r));
+    await rotearAberturaNota(
+      "Quadro.md",
+      { consultarEmCache: () => true, ehQuadroKanban: vi.fn() },
+      (r) => rotas.push(r),
+    );
+    await rotearAberturaNota(
+      "Nota.md",
+      { consultarEmCache: () => false, ehQuadroKanban: vi.fn() },
+      (r) => rotas.push(r),
+    );
+    expect(rotas).toEqual(["editor", "quadro", "editor"]);
+  });
+
+  it("consulta ehQuadroKanban quando não há cache e cai no editor em erro ou timeout", async () => {
+    const quadro = await rotearAberturaNota(
+      "Quadro.md",
+      { consultarEmCache: () => null, ehQuadroKanban: async () => true },
+      () => undefined,
+    );
+    expect(quadro).toBe("quadro");
+
+    const erro = await rotearAberturaNota(
+      "Falha.md",
+      { ehQuadroKanban: async () => { throw new Error("falhou"); } },
+      () => undefined,
+    );
+    expect(erro).toBe("editor");
+
+    vi.useFakeTimers();
+    try {
+      const rotas: string[] = [];
+      const promessa = rotearAberturaNota(
+        "Lento.md",
+        { ehQuadroKanban: () => new Promise(() => undefined), prazoMs: 50 },
+        (r) => rotas.push(r),
+      );
+      await vi.advanceTimersByTimeAsync(50);
+      expect(await promessa).toBe("editor");
+      expect(rotas).toEqual(["editor"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("fecharAbaComFlush e salvarTodasAntesDeSair", () => {
+  it("fecha e empilha a aba quando o salvamento sucede; mantém aberta e ativa quando falha", async () => {
+    const inicio = congelado({ abas: ["status", "nota:A.md", "nota:B.md"], ativa: "nota:B.md" });
+
+    const falhou = await fecharAbaComFlush(inicio, "nota:A.md", {
+      pilhaFechadas: [],
+      salvarAntesDeFechar: async () => false,
+    });
+    expect(falhou.fechou).toBe(false);
+    expect(falhou.estado.ativa).toBe("nota:A.md");
+    expect(falhou.pilhaFechadas).toEqual([]);
+
+    const fechou = await fecharAbaComFlush(inicio, "nota:A.md", {
+      pilhaFechadas: [],
+      salvarAntesDeFechar: async () => true,
+    });
+    expect(fechou.fechou).toBe(true);
+    expect(fechou.caminhoSalvo).toBe("A.md");
+    expect(fechou.estado.abas).toEqual(["status", "nota:B.md"]);
+    expect(fechou.pilhaFechadas).toEqual(["nota:A.md"]);
+  });
+
+  it("confirma saída quando tudo salva e cancela com mensagem quando falha", async () => {
+    const sair = vi.fn(async () => undefined);
+    const cancelar = vi.fn(async () => undefined);
+    const ok = await salvarTodasAntesDeSair({
+      salvarTodos: async () => true,
+      decidirSaida: (salvou) => (salvou ? { acao: "sair" } : { acao: "avisar", mensagem: "erro" }),
+      sairDoApp: sair,
+      cancelarSaida: cancelar,
+    });
+    expect(ok).toEqual({ saiu: true, mensagemErro: null });
+    expect(sair).toHaveBeenCalledTimes(1);
+    expect(cancelar).not.toHaveBeenCalled();
+
+    sair.mockClear();
+    const falha = await salvarTodasAntesDeSair({
+      salvarTodos: async () => false,
+      decidirSaida: (salvou) => (salvou ? { acao: "sair" } : { acao: "avisar", mensagem: "há pendentes" }),
+      sairDoApp: sair,
+      cancelarSaida: cancelar,
+    });
+    expect(falha).toEqual({ saiu: false, mensagemErro: "há pendentes" });
+    expect(cancelar).toHaveBeenCalledTimes(1);
+    expect(sair).not.toHaveBeenCalled();
+  });
+});
+
+describe("metadados declarativos de MODULOS", () => {
+  it("expõe pacoteOpcional, painel direito e comando de forma consistente", () => {
+    expect(usaPainelDireitoDoModulo("sessoes")).toBe(true);
+    expect(usaPainelDireitoDoModulo("status")).toBe(false);
+    expect(usaPainelDireitoDoModulo(null)).toBe(false);
+    expect(comandoDoModulo(definicaoDoModulo("grafo"))).toEqual({ id: "abrir-grafo", rotulo: "Abrir o grafo" });
+    expect(comandoDoModulo(definicaoDoModulo("status"))).toEqual({ id: "abrir-status", rotulo: "Abrir Status" });
+    expect(PACOTE_POR_ID["grafo"]).toBe("grafo-codigo");
+    expect(PACOTE_POR_ID["abrir-templates"]).toBe("moldes");
+    expect(PACOTE_POR_ID["stickynotes"]).toBe("sticky-foco-ditado");
   });
 });

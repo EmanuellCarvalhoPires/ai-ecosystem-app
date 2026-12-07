@@ -39,7 +39,7 @@ export function algumaIndexando(pastas: readonly EstadoPastaIndexada[]): boolean
 export function detalheDaPasta(pasta: EstadoPastaIndexada): string | null {
   if (pasta.erro) return pasta.erro;
   if (pasta.status === "aguardando") {
-    return "O índice desta pasta abre quando o app é destravado e a busca roda no app (rota Serviço ou Sombra).";
+    return "O índice desta pasta abre quando o app é destravado.";
   }
   if (pasta.status === "indexando") return "Lendo a lista de arquivos em segundo plano. A tela se atualiza sozinha.";
   return null;

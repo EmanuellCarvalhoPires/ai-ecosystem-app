@@ -229,3 +229,26 @@ export function rotuloSensibilidade(s: Sensibilidade): string {
       return "Visível";
   }
 }
+
+/** Conta quantos agrupamentos usam cada `tipo_id` (normalizado em minúsculas). */
+export function contarAgrupamentosPorTipo(lista: AgrupamentoResumo[]): Map<string, number> {
+  const contagem = new Map<string, number>();
+  for (const ag of lista) {
+    const chave = ag.tipo_id.toLowerCase();
+    contagem.set(chave, (contagem.get(chave) ?? 0) + 1);
+  }
+  return contagem;
+}
+
+/** Motivo acessível para bloquear a exclusão de um tipo de agrupamento, ou `null` se puder excluir. */
+export function motivoBloqueioExclusaoTipo(tipo: DefinicaoTipo, emUso: number): string | null {
+  if (tipo.predefinido) {
+    return "Tipos predefinidos são protegidos e não podem ser excluídos.";
+  }
+  if (emUso > 0) {
+    const unidade = emUso === 1 ? "agrupamento" : "agrupamentos";
+    const referencia = emUso === 1 ? "esse agrupamento" : "esses agrupamentos";
+    return `Em uso por ${emUso} ${unidade}. Mude o tipo ou remova ${referencia} antes de excluir este tipo.`;
+  }
+  return null;
+}

@@ -8,8 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ai_ecosystem_core::pastas::{self, pasta_dados, ARQUIVO_FAVORITOS, PASTA_HISTORICO};
 use ai_ecosystem_index::cofre::IndiceCofre;
 use ai_ecosystem_index::navegacao::{
-    self as indice, EntradaArvore, Grafo, LinkSaida, Mencao, OpcoesGrafo, ResultadoBusca,
-    TagContagem,
+    self as indice, DeltaArvore, EntradaArvore, Grafo, LinkSaida, Mencao, OpcoesGrafo,
+    ResultadoBusca, TagContagem,
 };
 use ai_ecosystem_index::parser::Cabecalho;
 use ai_ecosystem_notas::arquivos::{self, RelatorioRenomeacao};
@@ -296,7 +296,7 @@ where
     T: Send + 'static,
     F: FnOnce(&IndiceCofre) -> T + Send + 'static,
 {
-    let alca = Arc::clone(&estado.alca_busca);
+    let alca = Arc::clone(&estado.alcas.busca);
     em_segundo_plano(move || {
         alca.ler(consulta)
             .ok_or_else(|| ERRO_INDICE_FECHADO.to_string())
@@ -310,6 +310,15 @@ pub(crate) async fn cofre_arvore(
     estado: State<'_, EstadoApp>,
 ) -> Result<Vec<EntradaArvore>, String> {
     ler_indice(&estado, indice::arvore).await
+}
+
+/// Mudanças incrementais na árvore do cofre para os caminhos informados.
+#[tauri::command]
+pub(crate) async fn cofre_arvore_delta(
+    estado: State<'_, EstadoApp>,
+    caminhos: Vec<String>,
+) -> Result<DeltaArvore, String> {
+    ler_indice(&estado, move |i| indice::arvore_delta(i, &caminhos)).await
 }
 
 /// Caminho absoluto da pasta do cofre no sistema de arquivos.
@@ -326,7 +335,7 @@ pub(crate) async fn cofre_buscar(
     consulta: String,
     limite: usize,
 ) -> Result<Vec<ResultadoBusca>, String> {
-    let alca = Arc::clone(&estado.alca_busca);
+    let alca = Arc::clone(&estado.alcas.busca);
     em_segundo_plano(move || {
         alca.buscar(&consulta, limite)
             .ok_or_else(|| ERRO_INDICE_FECHADO.to_string())
@@ -398,7 +407,7 @@ pub(crate) async fn arquivo_renomear(
 ) -> Result<RelatorioRenomeacao, String> {
     let cofre = pasta_do_cofre(&estado).await?;
     let cofre_trabalho = cofre.clone();
-    let alca_busca = Arc::clone(&estado.alca_busca);
+    let alca_busca = Arc::clone(&estado.alcas.busca);
     let relatorio = em_segundo_plano(move || {
         let cofre = cofre_trabalho;
         let relatorio = arquivos::renomear(&cofre, &de, &para).map_err(texto)?;
@@ -424,7 +433,7 @@ pub(crate) async fn arquivo_renomear(
         Ok(relatorio)
     })
     .await?;
-    estado.alca_notas.indice(&cofre).invalidar();
+    estado.alcas.notas.indice(&cofre).invalidar();
     Ok(relatorio)
 }
 
@@ -435,7 +444,14 @@ pub(crate) async fn pasta_criar(
     caminho: String,
 ) -> Result<String, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    em_segundo_plano(move || arquivos::criar_pasta(&cofre, &caminho).map_err(texto)).await
+    let criada =
+        em_segundo_plano(move || arquivos::criar_pasta(&cofre, &caminho).map_err(texto)).await?;
+    let alca_busca = Arc::clone(&estado.alcas.busca);
+    let caminho_indice = criada.clone();
+    tokio::task::spawn_blocking(move || {
+        alca_busca.atualizar_caminhos(&[caminho_indice]);
+    });
+    Ok(criada)
 }
 
 /// Move um arquivo ou pasta para a lixeira do cofre e o tira dos favoritos.
@@ -446,6 +462,8 @@ pub(crate) async fn arquivo_excluir(
 ) -> Result<String, String> {
     let cofre = pasta_do_cofre(&estado).await?;
     let cofre_trabalho = cofre.clone();
+    let caminho_normalizado =
+        normalizar_relativo_pasta(&caminho).unwrap_or_else(|_| caminho.clone());
     let destino = em_segundo_plano(move || {
         let cofre = cofre_trabalho;
         let eh_pasta = resolver_pasta_no_cofre(&cofre, &caminho)
@@ -462,7 +480,11 @@ pub(crate) async fn arquivo_excluir(
         Ok(destino)
     })
     .await?;
-    estado.alca_notas.indice(&cofre).invalidar();
+    estado.alcas.notas.indice(&cofre).invalidar();
+    let alca_busca = Arc::clone(&estado.alcas.busca);
+    tokio::task::spawn_blocking(move || {
+        alca_busca.atualizar_caminhos(&[caminho_normalizado]);
+    });
     Ok(destino)
 }
 

@@ -3,6 +3,22 @@
 // chave aparece aqui: a interface manda o token uma vez para o cofre de segredos e só vê o nome.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { chamarComando } from "../../transporte/ipc";
+
+const ID_MODULO_BUSCA = "busca-ia-local";
+
+function comandoBusca<T>(
+  comando: string,
+  argumentos: Record<string, unknown> = {},
+  timeoutMs?: number,
+): Promise<T> {
+  return chamarComando<T>("modulo_ui_comando", {
+    id: ID_MODULO_BUSCA,
+    comando,
+    argumentos,
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+  });
+}
 
 /** Onde a busca procura: pastas do app, pastas indexadas, computador todo ou tudo + fontes externas. */
 export type Escopo = "app" | "indexadas" | "computador" | "tudo";
@@ -119,6 +135,7 @@ export interface ConfigBusca {
   indice_computador: ConfigIndiceComputador;
   internet: ConfigInternet;
   raciocinio: ConfigRaciocinio;
+  variante_motor?: "vulkan" | "cpu" | null;
 }
 
 /** Situação do raciocínio da IA local para o card das Configurações (AIE-71). */
@@ -180,7 +197,7 @@ export interface EnvioExterno {
   conteudo: string;
 }
 
-export type TipoAcao = "criar_arquivo" | "editar_arquivo" | "apagar" | "executar_comando";
+export type TipoAcao = "criar_arquivo" | "editar_arquivo" | "apagar" | "executar_comando" | "abrir_programa";
 
 /** Ação que a IA propôs. Só roda depois do sim explícito, uma por vez. */
 export interface AcaoProposta {
@@ -296,81 +313,81 @@ export const EVENTO_INSTALACAO = "busca-instalacao";
 export const EVENTO_INDICE_PC = "busca-indice-pc";
 
 export function buscaEstado(): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_estado");
+  return comandoBusca<EstadoBusca>("busca_estado");
 }
 
 /** Instala o motor (se faltar) e baixa o modelo em segundo plano; o progresso chega por evento. */
 export function buscaInstalar(modeloId: string): Promise<void> {
-  return invoke<void>("busca_instalar", { modeloId });
+  return comandoBusca<void>("busca_instalar", { modelo_id: modeloId }, 0);
 }
 
 export function buscaCancelarInstalacao(): Promise<void> {
-  return invoke<void>("busca_cancelar_instalacao");
+  return comandoBusca<void>("busca_cancelar_instalacao");
 }
 
 export function buscaRemoverModelo(modeloId: string): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_remover_modelo", { modeloId });
+  return comandoBusca<EstadoBusca>("busca_remover_modelo", { modelo_id: modeloId });
 }
 
 /** Troca o modelo em uso (já baixado); reinicia o motor se estiver rodando. */
 export function buscaAtivarModelo(modeloId: string): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_ativar_modelo", { modeloId });
+  return comandoBusca<EstadoBusca>("busca_ativar_modelo", { modelo_id: modeloId });
 }
 
 export function buscaMotorIniciar(): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_motor_iniciar");
+  return comandoBusca<EstadoBusca>("busca_motor_iniciar", {}, 0);
 }
 
 export function buscaMotorParar(): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_motor_parar");
+  return comandoBusca<EstadoBusca>("busca_motor_parar");
 }
 
 export function buscaPerguntar(pedido: PedidoBusca): Promise<RespostaBusca> {
-  return invoke<RespostaBusca>("busca_perguntar", { pedido });
+  return comandoBusca<RespostaBusca>("busca_perguntar", { pedido }, 0);
 }
 
 export function buscaAcaoAprovar(id: string): Promise<ResultadoAcao> {
-  return invoke<ResultadoAcao>("busca_acao_aprovar", { id });
+  return comandoBusca<ResultadoAcao>("busca_acao_aprovar", { id });
 }
 
 export function buscaAcaoRecusar(id: string): Promise<void> {
-  return invoke<void>("busca_acao_recusar", { id });
+  return comandoBusca<void>("busca_acao_recusar", { id });
 }
 
 export function buscaConfigDefinir(alteracao: AlteracaoConfigBusca): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_config_definir", { alteracao });
+  return comandoBusca<EstadoBusca>("busca_config_definir", { alteracao });
 }
 
 /** Mede a velocidade do modelo e testa se ele expõe o raciocínio (uma vez; cerca de 10 s). */
 export function buscaRaciocinioMedir(): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_raciocinio_medir");
+  return comandoBusca<EstadoBusca>("busca_raciocinio_medir", {}, 0);
 }
 
 /** "Tentar de novo" do log: grava o que ficou pendente numa falha de gravação. */
 export function iaLocalLogRegravar(id: string): Promise<InfoLogBusca> {
-  return invoke<InfoLogBusca>("ia_local_log_regravar", { id });
+  return comandoBusca<InfoLogBusca>("ia_local_log_regravar", { id });
 }
 
 /** Para a busca em andamento da conversa: o agente encerra no próximo passo ou fecha a CLI. */
 export function buscaCancelarPergunta(idConversa: string): Promise<void> {
-  return invoke<void>("busca_cancelar_pergunta", { idConversa });
+  return comandoBusca<void>("busca_cancelar_pergunta", { id_conversa: idConversa });
 }
 
 export function buscaIndicePcIniciar(): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_indice_pc_iniciar");
+  return comandoBusca<EstadoBusca>("busca_indice_pc_iniciar");
 }
 
 export function buscaIndicePcPausar(): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_indice_pc_pausar");
+  return comandoBusca<EstadoBusca>("busca_indice_pc_pausar");
 }
 
 export function buscaIndicePcRetomar(): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_indice_pc_retomar");
+  return comandoBusca<EstadoBusca>("busca_indice_pc_retomar");
 }
 
 /** Desliga o índice do computador e apaga o que foi indexado. */
 export function buscaIndicePcLimpar(): Promise<EstadoBusca> {
-  return invoke<EstadoBusca>("busca_indice_pc_limpar");
+  return comandoBusca<EstadoBusca>("busca_indice_pc_limpar");
 }
 
 /** Guarda um token do `claude setup-token` cifrado no Environment Keys (precisa dos segredos destravados). */
@@ -390,58 +407,6 @@ export function buscaChaveClaudeAtivar(nome: string | null): Promise<EstadoBusca
 /** Abre no aplicativo padrão um arquivo que apareceu como fonte (fora do cofre). */
 export function buscaAbrirArquivo(caminho: string): Promise<void> {
   return invoke<void>("busca_abrir_arquivo", { caminho });
-}
-
-/** Chamada do `tools_run` que não é leitura e espera a decisão da pessoa. */
-export interface PedidoTool {
-  id: string;
-  id_conversa: string;
-  tool: string;
-  operacao: string;
-  argumentos: string;
-  alerta: string | null;
-}
-
-export function ouvirPedidosTool(aoReceber: (pedido: PedidoTool) => void): Promise<UnlistenFn> {
-  return listen<PedidoTool>("busca-aprovacao-tool", (e) => aoReceber(e.payload));
-}
-
-export function buscaToolPendentes(idConversa: string): Promise<PedidoTool[]> {
-  return invoke<PedidoTool[]>("busca_tool_pendentes", { idConversa });
-}
-
-/** Só o id e a decisão vão para o app: a chamada fica guardada lá desde o pedido. */
-export function buscaToolDecidir(id: string, aprovado: boolean): Promise<void> {
-  return invoke<void>("busca_tool_decidir", { id, aprovado });
-}
-
-/** AIE-81: uma tool pausou porque o cofre de segredos está travado. A senha não vem neste pedido. */
-export interface PedidoDesbloqueio {
-  id: string;
-  id_conversa: string;
-  tool: string;
-}
-
-export function ouvirPedidosDesbloqueio(aoReceber: (pedido: PedidoDesbloqueio) => void): Promise<UnlistenFn> {
-  return listen<PedidoDesbloqueio>("busca-desbloqueio-cofre", (e) => aoReceber(e.payload));
-}
-
-/** O pedido foi resolvido (liberado aqui ou em outra tela, cancelado ou a busca parou). */
-export function ouvirFimDesbloqueio(aoReceber: (id: string) => void): Promise<UnlistenFn> {
-  return listen<{ id: string }>("busca-desbloqueio-cofre-fim", (e) => aoReceber(e.payload.id));
-}
-
-export function buscaDesbloqueioPendentes(idConversa: string): Promise<PedidoDesbloqueio[]> {
-  return invoke<PedidoDesbloqueio[]>("busca_desbloqueio_pendentes", { idConversa });
-}
-
-/** Libera o cofre com a senha. Erro (senha errada, por exemplo) deixa o pedido esperando. */
-export function buscaDesbloqueioSenha(id: string, senha: string): Promise<void> {
-  return invoke<void>("busca_desbloqueio_senha", { id, senha });
-}
-
-export function buscaDesbloqueioCancelar(id: string): Promise<void> {
-  return invoke<void>("busca_desbloqueio_cancelar", { id });
 }
 
 export function ouvirEtapas(aoReceber: (etapa: EtapaBusca) => void): Promise<UnlistenFn> {

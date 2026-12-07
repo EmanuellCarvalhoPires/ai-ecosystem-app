@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Database, FileJson, FileText, FolderOpen, Info, ScrollText, Trash2 } from "lucide-react";
+import { Copy, CornerDownRight, Database, FileJson, FileText, FolderOpen, Info, ScrollText, Trash2 } from "lucide-react";
 import { mensagemDeErro } from "../../api";
 import { avisar } from "../comum/avisos";
 import { confirmar } from "../comum/Modal";
@@ -20,8 +20,9 @@ import {
   type ResumoExecucao,
   type TipoGuardado,
 } from "./iaLocal";
-import { pastaDoProjeto } from "./sessoes";
+import { pastaDoProjeto, rotuloTipoFilha } from "./sessoes";
 import "./iaLocal.css";
+import "./sessoes.css";
 
 const ICONE_GUARDADO: Record<TipoGuardado, typeof FileText> = {
   nota: FileText,
@@ -71,6 +72,14 @@ export function PainelResumoExecucao({ aoAbrirNota }: { aoAbrirNota: (caminho: s
     };
   }, [chave, agente, id, externo]);
 
+  const derivadas = useMemo(
+    () =>
+      sessao === null
+        ? []
+        : (lista ?? []).filter((s) => s.agente === sessao.agente && s.pai_id === sessao.id),
+    [lista, sessao],
+  );
+
   const resumo = useMemo<ResumoExecucao | null>(() => {
     if (sessao === null || detalhe === null || detalhe.chave !== chaveDaSessao(sessao)) return null;
     if (sessao.agente === "ia-local") {
@@ -93,7 +102,7 @@ export function PainelResumoExecucao({ aoAbrirNota }: { aoAbrirNota: (caminho: s
       modelo: doExtra?.modelo ?? null,
       pasta: pastaDoProjeto(sessao.cwd),
       turnos: detalhe.sessao.turnos,
-      derivadas: (lista ?? []).filter((s) => s.agente === sessao.agente && s.pai_id === sessao.id).length,
+      derivadas: derivadas.length,
       comandos: eventos.filter((e) => e.tipo === "comando").length,
       arquivos: eventos.filter((e) => e.tipo === "arquivo").length,
       duracaoMs: duracaoDosEventos(eventos.map((e) => e.momento)),
@@ -101,7 +110,7 @@ export function PainelResumoExecucao({ aoAbrirNota }: { aoAbrirNota: (caminho: s
       tamanhoBytes: doExtra?.tamanho ?? null,
       temNota,
     });
-  }, [sessao, detalhe, extra, nota, lista]);
+  }, [sessao, detalhe, extra, nota, derivadas]);
 
   const caminhoNotaIa =
     sessao?.agente === "ia-local" && detalhe?.ia != null && detalhe.chave === chave ? detalhe.ia.meta.caminho_nota : null;
@@ -155,7 +164,7 @@ export function PainelResumoExecucao({ aoAbrirNota }: { aoAbrirNota: (caminho: s
           <span className="rotulo-painel">Resumo da execução</span>
           {resumo?.aoVivo === true && (
             <span className="resumo-exec-vivo">
-              <span className="sessao-ponto-vivo" aria-hidden />
+              <span className="sessao-ponto-vivo" aria-hidden="true" />
               Ao vivo
             </span>
           )}
@@ -169,14 +178,16 @@ export function PainelResumoExecucao({ aoAbrirNota }: { aoAbrirNota: (caminho: s
           </p>
         ) : (
           <>
-            <dl className="resumo-exec-campos">
-              {resumo.linhas.map((l) => (
-                <div key={l.rotulo} className="resumo-exec-linha">
-                  <dt>{l.rotulo}</dt>
-                  <dd>{l.valor}</dd>
-                </div>
-              ))}
-            </dl>
+            <section className="resumo-exec-cartao" aria-label="Metadados da execução">
+              <dl className="resumo-exec-campos">
+                {resumo.linhas.map((l) => (
+                  <div key={l.rotulo} className="resumo-exec-linha">
+                    <dt>{l.rotulo}</dt>
+                    <dd>{l.valor}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
 
             {resumo.aviso !== null && (
               <p className="resumo-exec-aviso">
@@ -185,8 +196,8 @@ export function PainelResumoExecucao({ aoAbrirNota }: { aoAbrirNota: (caminho: s
               </p>
             )}
 
-            <div className="resumo-exec-secao">
-              <span className="rotulo-painel">Onde está guardado</span>
+            <section className="resumo-exec-cartao resumo-exec-secao" aria-label="Onde está guardado">
+              <span className="resumo-exec-cartao-titulo">Onde está guardado</span>
               <ul className="resumo-exec-guardado">
                 {resumo.guardado.map((g) => {
                   const Icone = ICONE_GUARDADO[g.tipo];
@@ -208,7 +219,32 @@ export function PainelResumoExecucao({ aoAbrirNota }: { aoAbrirNota: (caminho: s
                   );
                 })}
               </ul>
-            </div>
+
+              {derivadas.length > 0 && (
+                <div className="resumo-exec-derivadas">
+                  <span className="resumo-exec-cartao-titulo">Subagentes e derivadas</span>
+                  <ul className="resumo-exec-guardado">
+                    {derivadas.map((filha) => {
+                      const chaveFilha = chaveDaSessao(filha);
+                      return (
+                        <li key={chaveFilha}>
+                          <button
+                            type="button"
+                            className="resumo-exec-item resumo-exec-item-botao resumo-exec-derivada-botao"
+                            title={filha.titulo}
+                            onClick={() => escolherSessao(chaveFilha)}
+                          >
+                            <CornerDownRight size={14} strokeWidth={1.75} aria-hidden />
+                            <span className="resumo-exec-derivada-titulo">{filha.titulo}</span>
+                            <span className="sessao-selo-tipo">{rotuloTipoFilha(filha.tipo_filha)}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </section>
 
             <div className="resumo-exec-acoes">
               {resumo.podeApagar ? (

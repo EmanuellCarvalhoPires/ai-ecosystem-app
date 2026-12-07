@@ -47,11 +47,9 @@ export function Campo({
         </p>
       )}
       {children(controle)}
-      {erro && (
-        <p className="erro-campo" id={`${id}-erro`}>
-          {erro}
-        </p>
-      )}
+      <p className="erro-campo" id={erro ? `${id}-erro` : undefined} role={erro ? "alert" : undefined}>
+        {erro ?? ""}
+      </p>
     </div>
   );
 }
@@ -251,11 +249,9 @@ export function ListaEditavel({
           </button>
         )}
       </div>
-      {erro !== null && (
-        <p className="erro-campo" id={`${id}-erro`} role="alert">
-          {erro}
-        </p>
-      )}
+      <p className="erro-campo" id={erro !== null ? `${id}-erro` : undefined} role={erro !== null ? "alert" : undefined}>
+        {erro ?? ""}
+      </p>
     </div>
   );
 }

@@ -24,6 +24,7 @@ import {
   Square,
   Timer,
 } from "lucide-react";
+import type { DestinoNota } from "../../../editor/registroEditores";
 import { mensagemDeErro } from "../../../api";
 import { AgentBadge } from "../../../componentes/AgentBadge";
 import { avisar } from "../../comum/avisos";
@@ -376,6 +377,7 @@ interface PropsBarraChat {
   qtdMensagensAtivas: number;
   encerrando: boolean;
   perguntando: boolean;
+  animacoesAtivas?: boolean;
   aoAlternarAtivo: () => void;
   aoAlterarMotor: (
     motor: MotorChatLateral | null,
@@ -651,6 +653,7 @@ export function BarraChatLateral({
   qtdMensagensAtivas,
   encerrando,
   perguntando,
+  animacoesAtivas = true,
   aoAlternarAtivo,
   aoAlterarMotor,
   aoEncerrar,
@@ -660,7 +663,9 @@ export function BarraChatLateral({
 
   return (
     <div
-      className={`ai-kanban-chat-bar${ativo ? " is-ativo" : ""}${perguntando ? " is-trabalhando" : ""}`}
+      className={`ai-kanban-chat-bar${ativo ? " is-ativo" : ""}${perguntando ? " is-trabalhando" : ""}${
+        !animacoesAtivas ? " is-sem-animacoes" : ""
+      }`}
     >
       <div className="ai-kanban-chat-bar-row">
         <button
@@ -851,6 +856,8 @@ interface PropsConversaAtiva {
   perguntando: boolean;
   perguntaPendente: string | null;
   confirmandoId: string | null;
+  animacoesAtivas?: boolean;
+  aoAbrirNota?: (caminhoNota: string, destino?: DestinoNota) => void;
   aoConfirmarSugestao: (id: string) => void;
   aoDescartarSugestao: (id: string) => void;
   aoCancelar: () => void;
@@ -864,6 +871,8 @@ export function ConversaAtivaChatLateral({
   perguntando,
   perguntaPendente,
   confirmandoId,
+  animacoesAtivas = true,
+  aoAbrirNota,
   aoConfirmarSugestao,
   aoDescartarSugestao,
   aoCancelar,
@@ -880,7 +889,10 @@ export function ConversaAtivaChatLateral({
   }
 
   return (
-    <div className="ai-kanban-chat-thread" aria-live="polite">
+    <div
+      className={`ai-kanban-chat-thread${!animacoesAtivas ? " is-sem-animacoes" : ""}`}
+      aria-live="polite"
+    >
       {mensagens.map((m) => {
         if (m.autor === "usuario") {
           return (
@@ -915,7 +927,11 @@ export function ConversaAtivaChatLateral({
               </div>
 
               <div className="ai-kanban-chat-ia-body markdown-rendered">
-                <MarkdownComentario texto={m.texto} caminhoTicket={caminhoTicket} />
+                <MarkdownComentario
+                  texto={m.texto}
+                  caminhoTicket={caminhoTicket}
+                  aoAbrirNota={aoAbrirNota}
+                />
               </div>
 
               {m.sugestao_agente && (
@@ -988,21 +1004,27 @@ export function ListaConversasEncerradas({
   conversas,
   cardsAbertos,
   cardRecemCriado,
+  animacoesAtivas = true,
+  aoAbrirNota,
   aoAlternarCard,
 }: {
   caminhoTicket: string;
   conversas: ConversaEncerradaChat[];
   cardsAbertos: ReadonlySet<string>;
   cardRecemCriado: string | null;
+  animacoesAtivas?: boolean;
+  aoAbrirNota?: (caminhoNota: string, destino?: DestinoNota) => void;
   aoAlternarCard: (id: string) => void;
 }) {
   if (conversas.length === 0) return null;
 
   return (
-    <div className="ai-kanban-chat-archived-list">
+    <div
+      className={`ai-kanban-chat-archived-list${!animacoesAtivas ? " is-sem-animacoes" : ""}`}
+    >
       {conversas.map((conv) => {
         const aberto = cardsAbertos.has(conv.id);
-        const recemCriado = cardRecemCriado === conv.id;
+        const recemCriado = animacoesAtivas && cardRecemCriado === conv.id;
         return (
           <div
             key={conv.id}
@@ -1069,7 +1091,11 @@ export function ListaConversasEncerradas({
                           : `${rotuloAutorIa(m.motor ?? conv.motor)} · ${formatarHoraCurta(m.criada_em_ms)}`}
                       </div>
                       <div className="ai-kanban-chat-dropdown-msg-body markdown-rendered">
-                        <MarkdownComentario texto={m.texto} caminhoTicket={caminhoTicket} />
+                        <MarkdownComentario
+                          texto={m.texto}
+                          caminhoTicket={caminhoTicket}
+                          aoAbrirNota={aoAbrirNota}
+                        />
                       </div>
                       {m.sugestao_agente && m.sugestao_agente.status === "entregue" && (
                         <span className="ai-kanban-chat-dropdown-sent">

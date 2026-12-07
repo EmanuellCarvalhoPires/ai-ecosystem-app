@@ -9,14 +9,8 @@ pub const PASTA_LOGS: &str = "logs";
 /// Subpasta de eventos pendentes gravados pelos hooks dos agentes.
 pub const PASTA_SPOOL: &str = "spool";
 
-/// Pasta de gravação dos logs quando operando em modo sombra.
-pub const PASTA_SOMBRA: &str = "logs-sombra";
-
 /// Nome do arquivo de checkpoints principal do sincronizador.
 pub const ARQUIVO_CHECKPOINTS: &str = "checkpoints.json";
-
-/// Nome do arquivo de checkpoints utilizado no modo sombra.
-pub const ARQUIVO_CHECKPOINTS_SOMBRA: &str = "checkpoints-sombra.json";
 
 /// Caminho relativo aos checkpoints legados do plugin no cofre do Obsidian.
 pub const CAMINHO_CHECKPOINTS_PLUGIN: &str = ".obsidian/plugins/ai-log-manager/checkpoints.json";
@@ -45,7 +39,6 @@ pub mod projetos;
 pub mod protobuf;
 pub mod redator;
 pub mod sessoes;
-pub mod sombra;
 pub mod subnotas;
 pub mod tempo;
 pub mod titulo;

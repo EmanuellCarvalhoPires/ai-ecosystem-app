@@ -542,11 +542,7 @@ async fn trocar_senha_atualiza_autenticacao_tokens_e_nativos() {
         .await
         .unwrap();
 
-    let mut tokens_plugin = BTreeMap::new();
-    tokens_plugin.insert("AI-Ecosystem".to_string(), "aie_plugin_123".to_string());
-    let token_app = servico
-        .emitir_token("Claude Code", "claude-code", &tokens_plugin)
-        .unwrap();
+    let token_app = servico.emitir_token("Claude Code", "claude-code").unwrap();
 
     // Valida erros de entrada antes da troca.
     assert!(matches!(
@@ -566,12 +562,6 @@ async fn trocar_senha_atualiza_autenticacao_tokens_e_nativos() {
     servico.trocar_senha(SENHA, nova_senha).await.unwrap();
     assert_eq!(trocas.load(Ordering::SeqCst), 1);
 
-    // Token do plugin continua decifrável na mesma sessão (chave em memória atualizada).
-    assert_eq!(
-        servico.tokens_plugin_do_agente("claude-code").unwrap(),
-        tokens_plugin
-    );
-
     // Ao travar, fechar() da fábrica é chamado.
     servico.travar().await.unwrap();
     assert_eq!(fechamentos.load(Ordering::SeqCst), 1);
@@ -589,16 +579,12 @@ async fn trocar_senha_atualiza_autenticacao_tokens_e_nativos() {
     ));
     servico.destravar(nova_senha).await.unwrap();
 
-    // Token do app emitido antes continua autenticando e token do plugin continua abrindo.
+    // Token do app emitido antes continua autenticando.
     let clientes = Clientes::carregar(dados.path()).unwrap();
     let contexto = clientes
         .autenticar(Some(&format!("Bearer {token_app}")))
         .unwrap();
     assert_eq!(contexto.agente, "claude-code");
-    assert_eq!(
-        servico.tokens_plugin_do_agente("claude-code").unwrap(),
-        tokens_plugin
-    );
 
     servico.travar().await.unwrap();
     assert_eq!(fechamentos.load(Ordering::SeqCst), 2);
@@ -621,11 +607,7 @@ async fn falha_em_trocar_chave_no_nativo_nao_altera_senha_nem_tokens() {
         .await
         .unwrap();
 
-    let mut tokens_plugin = BTreeMap::new();
-    tokens_plugin.insert("AI-Ecosystem".to_string(), "aie_plugin_abc".to_string());
-    servico
-        .emitir_token("Claude Code", "claude-code", &tokens_plugin)
-        .unwrap();
+    servico.emitir_token("Claude Code", "claude-code").unwrap();
 
     let err = servico
         .trocar_senha(SENHA, "nova-senha-valida-2")
@@ -640,10 +622,6 @@ async fn falha_em_trocar_chave_no_nativo_nao_altera_senha_nem_tokens() {
         Err(ErroNucleo::SenhaIncorreta)
     ));
     servico.destravar(SENHA).await.unwrap();
-    assert_eq!(
-        servico.tokens_plugin_do_agente("claude-code").unwrap(),
-        tokens_plugin
-    );
     servico.travar().await.unwrap();
 }
 
@@ -657,12 +635,7 @@ async fn recuperar_senha_exige_travado_descarta_tokens_plugin_e_troca_senha() {
         .await
         .unwrap();
 
-    let mut tokens_plugin = BTreeMap::new();
-    tokens_plugin.insert("AI-Ecosystem".to_string(), "aie_plugin_1".to_string());
-    tokens_plugin.insert("Outro".to_string(), "aie_plugin_2".to_string());
-    let token_app = servico
-        .emitir_token("Claude Code", "claude-code", &tokens_plugin)
-        .unwrap();
+    let token_app = servico.emitir_token("Claude Code", "claude-code").unwrap();
 
     // Destravado dá erro.
     assert!(matches!(
@@ -708,12 +681,12 @@ async fn recuperar_senha_exige_travado_descarta_tokens_plugin_e_troca_senha() {
     ));
     assert_eq!(chamadas.load(Ordering::SeqCst), 1);
 
-    // Código certo descarta os 2 tokens do plugin e grava a nova senha.
+    // Código certo grava a nova senha.
     let descartados = servico
         .recuperar_senha("CODE-CERT", "nova-senha-recuperada")
         .await
         .unwrap();
-    assert_eq!(descartados, 2);
+    assert_eq!(descartados, 0);
     assert_eq!(chamadas.load(Ordering::SeqCst), 2);
 
     // Senha antiga não funciona; nova destrava.
@@ -723,15 +696,11 @@ async fn recuperar_senha_exige_travado_descarta_tokens_plugin_e_troca_senha() {
     ));
     servico.destravar("nova-senha-recuperada").await.unwrap();
 
-    // Token do app continua válido e tokens do plugin foram descartados.
+    // Token do app continua válido.
     let clientes = Clientes::carregar(dados.path()).unwrap();
     assert!(clientes
         .autenticar(Some(&format!("Bearer {token_app}")))
         .is_some());
-    assert!(servico
-        .tokens_plugin_do_agente("claude-code")
-        .unwrap()
-        .is_empty());
 
     servico.travar().await.unwrap();
 }
@@ -911,14 +880,7 @@ async fn recuperar_senha_com_servico_aberto_e_segredos_travados_sincroniza_clien
         .await
         .unwrap();
 
-    let mut tokens_plugin = BTreeMap::new();
-    tokens_plugin.insert(
-        "AI-Ecosystem".to_string(),
-        "aie_plugin_sintetico_1".to_string(),
-    );
-    let token_app = servico
-        .emitir_token("Claude Code", "claude-code", &tokens_plugin)
-        .unwrap();
+    let token_app = servico.emitir_token("Claude Code", "claude-code").unwrap();
     servico.travar().await.unwrap();
 
     // Simula a abertura real do app após configurado: serviço aberto, segredos travados.
@@ -934,18 +896,15 @@ async fn recuperar_senha_com_servico_aberto_e_segredos_travados_sincroniza_clien
     servico.iniciar_aberto().await.unwrap();
     assert!(servico.esta_destravado());
     assert!(!servico.segredos_destravados());
-    assert!(servico.clientes_resumo().unwrap()[0].tem_token_plugin);
 
     let descartados = servico
         .recuperar_senha("CODE-VALIDO", "nova-senha-sintetica-1")
         .await
         .unwrap();
-    assert_eq!(descartados, 1);
+    assert_eq!(descartados, 0);
 
-    // Em memória, o cliente já reflete que o token do plugin foi descartado, sem precisar reiniciar.
     let resumos = servico.clientes_resumo().unwrap();
     assert_eq!(resumos.len(), 1);
-    assert!(!resumos[0].tem_token_plugin);
 
     // A nova senha libera os segredos e preserva o token do app no disco.
     servico
@@ -956,6 +915,58 @@ async fn recuperar_senha_com_servico_aberto_e_segredos_travados_sincroniza_clien
     assert!(clientes
         .autenticar(Some(&format!("Bearer {token_app}")))
         .is_some());
+
+    servico.travar().await.unwrap();
+}
+
+#[tokio::test]
+async fn definir_configs_aplica_invariantes_direto_no_servico() {
+    use ai_ecosystem_core::config::{ConfigKanban, ConfigLogs, ConfigScripts, ConfigTemplates};
+
+    let (dados, cofre) = pastas_de_teste();
+    let porta = porta_livre();
+    let mut servico = Servico::novo(dados.path().to_path_buf()).unwrap();
+    servico
+        .configurar(cofre.path().to_path_buf(), u32::from(porta), SENHA)
+        .await
+        .unwrap();
+
+    assert!(servico
+        .definir_logs(ConfigLogs {
+            debounce_segundos: 301,
+            ..Default::default()
+        })
+        .is_err());
+    assert!(servico
+        .definir_scripts(ConfigScripts {
+            pastas_permitidas: vec!["../fora".to_string()],
+            ..Default::default()
+        })
+        .is_err());
+    assert!(servico
+        .definir_kanban(ConfigKanban {
+            pasta_dos_cards: Some("C:cards".to_string()),
+            ..Default::default()
+        })
+        .is_err());
+    assert!(servico
+        .definir_templates(ConfigTemplates {
+            regra_de_colisao: Some("append".to_string()),
+            ..Default::default()
+        })
+        .is_err());
+
+    let kanban = servico
+        .definir_kanban(ConfigKanban {
+            pasta_dos_cards: Some("Quadros".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(kanban.pasta_dos_cards.as_deref(), Some("Quadros"));
+    assert_eq!(
+        servico.kanban().unwrap().pasta_dos_cards.as_deref(),
+        Some("Quadros")
+    );
 
     servico.travar().await.unwrap();
 }

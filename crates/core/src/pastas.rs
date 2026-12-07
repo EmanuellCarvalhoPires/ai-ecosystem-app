@@ -22,8 +22,6 @@ pub const ARQUIVO_CONFIG: &str = "config.json";
 pub const ARQUIVO_DESCOBERTA: &str = "servico.json";
 /// Banco SQLite de uso.
 pub const ARQUIVO_USO: &str = "uso.sqlite";
-/// Rotas dos módulos (plugin, sombra ou serviço).
-pub const ARQUIVO_MODULOS: &str = "modulos.json";
 /// Regras do motor de políticas.
 pub const ARQUIVO_POLITICAS: &str = "politicas.json";
 /// Clientes do app (hash dos tokens e tokens do plugin cifrados).

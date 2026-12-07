@@ -1,34 +1,36 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { historicoApp } from "../../historico/historicoAcoes";
 
-vi.mock("./apiKanban", () => ({
-  kanbanAnexar: vi.fn(async () => ({})),
-  kanbanLerAnexo: vi.fn(async () => new ArrayBuffer(2)),
-  kanbanRemoverAnexo: vi.fn(async () => ({})),
-  kanbanArquivarTicket: vi.fn(async () => ({})),
-  kanbanCamposTicket: vi.fn(async () => ({})),
-  kanbanChecklist: vi.fn(async () => ({ checklists: [] })),
-  kanbanColunaConcluida: vi.fn(async () => ({})),
-  kanbanEditarTicket: vi.fn(async () => ({})),
-  kanbanMoverCard: vi.fn(async () => ({})),
-  kanbanMoverColuna: vi.fn(async () => ({})),
-  kanbanRestaurarTicket: vi.fn(async () => ({})),
-}));
+vi.mock("./apiKanban", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./apiKanban")>();
+  return {
+    ...original,
+    kanbanAnexar: vi.fn(async () => ({})),
+    kanbanLerAnexo: vi.fn(async () => new ArrayBuffer(2)),
+    kanbanRemoverAnexo: vi.fn(async () => ({})),
+    kanbanArquivarTicket: vi.fn(async () => ({})),
+    kanbanAtualizarTicket: vi.fn(async () => ({})),
+    kanbanChecklist: vi.fn(async () => ({ checklists: [] })),
+    kanbanColunaConcluida: vi.fn(async () => ({})),
+    kanbanMoverCard: vi.fn(async () => ({})),
+    kanbanMoverColuna: vi.fn(async () => ({})),
+    kanbanRestaurarTicket: vi.fn(async () => ({})),
+  };
+});
 
+import { definirAdaptadorIpc } from "../../transporte/ipc";
 import * as api from "./apiKanban";
 import {
   anexarComHistorico,
   arquivarTicketComHistorico,
-  camposTicketComHistorico,
+  atualizarTicketComHistorico,
   checklistComHistorico,
   contextoDoQuadro,
-  editarTicketComHistorico,
-  inversoCamposTicket,
-  inversoEdicaoTicket,
+  inversoPatchTicket,
   moverCardComHistorico,
   moverColunaComHistorico,
   removerAnexoComHistorico,
-  rotuloCamposTicket,
+  rotuloPatchTicket,
 } from "./acoesKanban";
 import type { Ticket } from "./apiKanban";
 
@@ -64,54 +66,110 @@ beforeEach(() => {
 });
 
 describe("inversos de edição", () => {
-  it("campos: devolve os valores anteriores só dos campos editados", () => {
-    const antes = ticket({ dates: { due: "2026-01-01" }, coverColor: "#fff" });
-    expect(inversoCamposTicket(antes, { titulo: "Novo", etiquetas: ["b"], capa: "", datas: {} })).toEqual({
+  it("patch unificado: devolve os valores anteriores dos campos padrão e estendidos", () => {
+    const antes = ticket({ dates: { due: "2026-01-01", completed: true }, coverColor: "#fff" });
+    expect(
+      inversoPatchTicket(antes, {
+        titulo: "Novo",
+        status: "Feito",
+        descricao: "n",
+        concluido: false,
+        etiquetas: ["b"],
+        capa: "",
+        datas: {},
+      }),
+    ).toEqual({
       titulo: "Título",
+      status: "A Fazer",
+      descricao: "texto",
+      concluido: true,
       etiquetas: ["a"],
       capa: "#fff",
-      datas: { due: "2026-01-01" },
+      datas: { due: "2026-01-01", completed: true },
     });
-    expect(inversoCamposTicket(ticket(), { assignee: "x", agentModel: "m" })).toEqual({
+    expect(inversoPatchTicket(ticket(), { assignee: "x", agentModel: "m" })).toEqual({
       assignee: "",
       agentModel: "",
     });
   });
 
-  it("campos: contexto e regras volta ao texto anterior ou vazio", () => {
-    expect(inversoCamposTicket(ticket({ contextRules: "regra" }), { contextoRegras: "outra" })).toEqual({
+  it("patch unificado: contexto e regras volta ao texto anterior ou vazio", () => {
+    expect(inversoPatchTicket(ticket({ contextRules: "regra" }), { contextoRegras: "outra" })).toEqual({
       contextoRegras: "regra",
     });
-    expect(inversoCamposTicket(ticket(), { contextoRegras: "nova" })).toEqual({ contextoRegras: "" });
-    expect(rotuloCamposTicket({ contextoRegras: "x" })).toBe("editar contexto e regras");
-  });
-
-  it("edição: status, descrição e conclusão", () => {
-    const antes = ticket({ dates: { completed: true } });
-    expect(inversoEdicaoTicket(antes, { status: "Feito", descricao: "n", concluido: false })).toEqual({
-      status: "A Fazer",
-      descricao: "texto",
-      concluido: true,
-    });
+    expect(inversoPatchTicket(ticket(), { contextoRegras: "nova" })).toEqual({ contextoRegras: "" });
+    expect(rotuloPatchTicket({ contextoRegras: "x" })).toBe("editar contexto e regras");
+    expect(rotuloPatchTicket({ status: "Feito" })).toBe("mudar status");
+    expect(rotuloPatchTicket({ concluido: true }, true)).toBe("reabrir card");
+    expect(rotuloPatchTicket({ concluido: true }, false)).toBe("concluir card");
   });
 });
 
 describe("ações com histórico", () => {
-  it("editar campo: desfaz e refaz chamando a API com os valores certos", async () => {
+  it("editar campos estendidos: desfaz e refaz chamando kanbanAtualizarTicket com os valores certos", async () => {
     const antes = ticket();
-    await camposTicketComHistorico(antes, "Quadro.md", { etiquetas: ["b"] });
+    await atualizarTicketComHistorico(antes, "Quadro.md", { etiquetas: ["b"] });
     expect(historicoApp.proximoRotulo(CTX)).toBe("alterar etiquetas");
     await historicoApp.desfazer(CTX);
-    expect(api.kanbanCamposTicket).toHaveBeenLastCalledWith("cards/T-1.md", "Quadro.md", { etiquetas: ["a"] });
+    expect(api.kanbanAtualizarTicket).toHaveBeenLastCalledWith("cards/T-1.md", "Quadro.md", { etiquetas: ["a"] });
     await historicoApp.refazer(CTX);
-    expect(api.kanbanCamposTicket).toHaveBeenLastCalledWith("cards/T-1.md", "Quadro.md", { etiquetas: ["b"] });
+    expect(api.kanbanAtualizarTicket).toHaveBeenLastCalledWith("cards/T-1.md", "Quadro.md", { etiquetas: ["b"] });
   });
 
-  it("editar ticket: concluir vira reabrir ao desfazer", async () => {
-    await editarTicketComHistorico(ticket(), "Quadro.md", { concluido: true });
+  it("editar campos padrão e mistos: concluir vira reabrir ao desfazer e preserva status + assignee", async () => {
+    await atualizarTicketComHistorico(ticket(), "Quadro.md", { concluido: true });
     expect(historicoApp.proximoRotulo(CTX)).toBe("concluir card");
     await historicoApp.desfazer(CTX);
-    expect(api.kanbanEditarTicket).toHaveBeenLastCalledWith("cards/T-1.md", "Quadro.md", { concluido: false });
+    expect(api.kanbanAtualizarTicket).toHaveBeenLastCalledWith("cards/T-1.md", "Quadro.md", { concluido: false });
+
+    await atualizarTicketComHistorico(ticket({ status: "Em Andamento", assignee: "ana" }), "Quadro.md", {
+      status: "Feito",
+      assignee: "bia",
+    });
+    await historicoApp.desfazer(CTX);
+    expect(api.kanbanAtualizarTicket).toHaveBeenLastCalledWith("cards/T-1.md", "Quadro.md", {
+      status: "Em Andamento",
+      assignee: "ana",
+    });
+  });
+
+  it("kanbanAtualizarTicket delega para kanban_editar_ticket, kanban_campos_ticket ou ambos conforme o patch", async () => {
+    const original = (await vi.importActual<typeof import("./apiKanban")>("./apiKanban")).kanbanAtualizarTicket;
+    const chamadas: Array<{ comando: string; argumentos?: Record<string, unknown> }> = [];
+    definirAdaptadorIpc(async <T,>(comando: string, argumentos?: Record<string, unknown>) => {
+      chamadas.push({ comando, argumentos });
+      return ticket() as T;
+    });
+    try {
+      await original("cards/T-1.md", "Quadro.md", { status: "Feito", titulo: "Novo" });
+      await original("cards/T-1.md", "Quadro.md", { etiquetas: ["urgente"] });
+      await original("cards/T-1.md", "Quadro.md", { concluido: true, assignee: "ana", capa: "#000" });
+
+      expect(chamadas).toEqual([
+        {
+          comando: "kanban_editar_ticket",
+          argumentos: { ticket: "cards/T-1.md", quadro: "Quadro.md", edicao: { status: "Feito", titulo: "Novo" } },
+        },
+        {
+          comando: "kanban_campos_ticket",
+          argumentos: { ticket: "cards/T-1.md", quadro: "Quadro.md", campos: { etiquetas: ["urgente"] } },
+        },
+        {
+          comando: "kanban_editar_ticket",
+          argumentos: { ticket: "cards/T-1.md", quadro: "Quadro.md", edicao: { concluido: true } },
+        },
+        {
+          comando: "kanban_campos_ticket",
+          argumentos: {
+            ticket: "cards/T-1.md",
+            quadro: "Quadro.md",
+            campos: { capa: "#000", assignee: "ana" },
+          },
+        },
+      ]);
+    } finally {
+      definirAdaptadorIpc();
+    }
   });
 
   it("mover card volta à coluna e posição de origem", async () => {

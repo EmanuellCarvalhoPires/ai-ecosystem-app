@@ -1,5 +1,6 @@
 // Cliente dos comandos da tela Kanban (src-tauri/src/kanban.rs).
 import { invoke } from "@tauri-apps/api/core";
+import { chamarComando } from "../../transporte/ipc";
 
 /** Resumo de um quadro do cofre. */
 export interface ResumoQuadro {
@@ -11,10 +12,8 @@ export interface ResumoQuadro {
   archivedCount: number;
 }
 
-/** Quadros do cofre com a rota do módulo e se a tela pode editar. */
+/** Quadros do cofre e eventual aviso de configuração. */
 export interface ListaQuadros {
-  rota: "plugin" | "sombra" | "servico";
-  editavel: boolean;
   quadros: ResumoQuadro[];
   aviso: string | null;
 }
@@ -37,10 +36,8 @@ export interface SkillsFavoritas {
   antigravity: string[];
 }
 
-/** Configuração efetiva da tela Kanban vinda do app e do data.json do plugin. */
+/** Configuração efetiva da tela Kanban vinda do app. */
 export interface ConfigKanbanTela {
-  rota: "plugin" | "sombra" | "servico";
-  editavel: boolean;
   aviso: string | null;
   usuarioAtivo: string;
   coresEtiquetas: Record<string, string>;
@@ -236,8 +233,26 @@ export interface TicketCriado {
   board: Quadro;
 }
 
-/** Alterações parciais usadas pela gaveta (M14). */
-export interface EdicaoTicket {
+/** Alterações parciais unificadas de um ticket. */
+export interface PatchTicket {
+  titulo?: string;
+  status?: string;
+  descricao?: string;
+  etiquetas?: string[];
+  membros?: string[];
+  prazo?: string;
+  concluido?: boolean;
+  assignee?: string;
+  datas?: DatasTicket;
+  capa?: string;
+  agentModel?: string;
+  agentEffort?: string;
+  /** Contexto e Regras do ticket; texto vazio limpa o campo. */
+  contextoRegras?: string;
+  camposPersonalizados?: Record<string, unknown>;
+}
+
+interface EdicaoTicketInterna {
   titulo?: string;
   status?: string;
   descricao?: string;
@@ -248,8 +263,7 @@ export interface EdicaoTicket {
   corCapa?: string;
 }
 
-/** Campos editáveis no modal completo do ticket. */
-export interface CamposTicket {
+interface CamposTicketInterno {
   titulo?: string;
   etiquetas?: string[];
   membros?: string[];
@@ -258,7 +272,6 @@ export interface CamposTicket {
   capa?: string;
   agentModel?: string;
   agentEffort?: string;
-  /** Contexto e Regras do ticket; texto vazio limpa o campo. */
   contextoRegras?: string;
   camposPersonalizados?: Record<string, unknown>;
 }
@@ -429,12 +442,95 @@ export function kanbanRestaurarTicket(quadro: string, ticket: string): Promise<Q
   return invoke<Quadro>("kanban_restaurar_ticket", { quadro, ticket });
 }
 
-export function kanbanEditarTicket(ticket: string, quadro: string, edicao: EdicaoTicket): Promise<Ticket> {
-  return invoke<Ticket>("kanban_editar_ticket", { ticket, quadro, edicao });
+function temCamposEstendidos(patch: PatchTicket): boolean {
+  return (
+    patch.assignee !== undefined ||
+    patch.datas !== undefined ||
+    patch.agentModel !== undefined ||
+    patch.agentEffort !== undefined ||
+    patch.contextoRegras !== undefined ||
+    patch.camposPersonalizados !== undefined
+  );
 }
 
-export function kanbanCamposTicket(ticket: string, quadro: string, campos: CamposTicket): Promise<Ticket> {
-  return invoke<Ticket>("kanban_campos_ticket", { ticket, quadro, campos });
+function temEdicaoBasica(patch: PatchTicket): boolean {
+  return (
+    patch.status !== undefined ||
+    patch.descricao !== undefined ||
+    patch.prazo !== undefined ||
+    patch.concluido !== undefined
+  );
+}
+
+function montarEdicaoBasica(patch: PatchTicket, incluirComuns: boolean): EdicaoTicketInterna {
+  const edicao: EdicaoTicketInterna = {};
+  if (patch.status !== undefined) edicao.status = patch.status;
+  if (patch.descricao !== undefined) edicao.descricao = patch.descricao;
+  if (patch.prazo !== undefined) edicao.prazo = patch.prazo;
+  if (patch.concluido !== undefined) edicao.concluido = patch.concluido;
+  if (incluirComuns) {
+    if (patch.titulo !== undefined) edicao.titulo = patch.titulo;
+    if (patch.etiquetas !== undefined) edicao.etiquetas = patch.etiquetas;
+    if (patch.membros !== undefined) edicao.membros = patch.membros;
+    if (patch.capa !== undefined) edicao.corCapa = patch.capa;
+  }
+  return edicao;
+}
+
+function montarCamposEstendidos(patch: PatchTicket): CamposTicketInterno {
+  const campos: CamposTicketInterno = {};
+  if (patch.titulo !== undefined) campos.titulo = patch.titulo;
+  if (patch.etiquetas !== undefined) campos.etiquetas = patch.etiquetas;
+  if (patch.membros !== undefined) campos.membros = patch.membros;
+  if (patch.capa !== undefined) campos.capa = patch.capa;
+  if (patch.assignee !== undefined) campos.assignee = patch.assignee;
+  if (patch.datas !== undefined) campos.datas = patch.datas;
+  if (patch.agentModel !== undefined) campos.agentModel = patch.agentModel;
+  if (patch.agentEffort !== undefined) campos.agentEffort = patch.agentEffort;
+  if (patch.contextoRegras !== undefined) campos.contextoRegras = patch.contextoRegras;
+  if (patch.camposPersonalizados !== undefined) campos.camposPersonalizados = patch.camposPersonalizados;
+  return campos;
+}
+
+/**
+ * Atualiza qualquer subconjunto de campos de um ticket por uma interface única,
+ * roteando internamente para `kanban_editar_ticket` e/ou `kanban_campos_ticket`.
+ */
+export async function kanbanAtualizarTicket(
+  ticket: string,
+  quadro: string,
+  patch: PatchTicket,
+): Promise<Ticket> {
+  const basica = temEdicaoBasica(patch);
+  const estendido = temCamposEstendidos(patch);
+
+  if (basica && !estendido) {
+    return chamarComando<Ticket>("kanban_editar_ticket", {
+      ticket,
+      quadro,
+      edicao: montarEdicaoBasica(patch, true),
+    });
+  }
+
+  let resultado: Ticket | undefined;
+  if (basica) {
+    resultado = await chamarComando<Ticket>("kanban_editar_ticket", {
+      ticket,
+      quadro,
+      edicao: montarEdicaoBasica(patch, false),
+    });
+  }
+
+  const campos = montarCamposEstendidos(patch);
+  if (Object.keys(campos).length > 0 || !basica) {
+    resultado = await chamarComando<Ticket>("kanban_campos_ticket", {
+      ticket,
+      quadro,
+      campos,
+    });
+  }
+
+  return resultado as Ticket;
 }
 
 export function kanbanChecklist(

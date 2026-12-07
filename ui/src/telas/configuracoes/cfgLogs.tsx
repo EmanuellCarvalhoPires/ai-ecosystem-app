@@ -31,7 +31,7 @@ import {
 } from "../valoresConfig";
 import { Carregando, useAoMudarEstado } from "./comum";
 
-export function SecaoLogs({ revisaoRota = 0 }: { revisaoRota?: number }) {
+export function SecaoLogs() {
   const [estado, setEstado] = useState<EstadoLogs | null>(null);
   const [relatorio, setRelatorio] = useState<RelatorioReconciliacao | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -77,10 +77,6 @@ export function SecaoLogs({ revisaoRota = 0 }: { revisaoRota?: number }) {
   }, [aplicarValores, mostrarErro]);
 
   useAoMudarEstado(() => void carregarEstado());
-
-  useEffect(() => {
-    if (revisaoRota > 0) void carregarEstado();
-  }, [revisaoRota, carregarEstado]);
 
   async function atualizar() {
     setOcupado(true);
@@ -204,9 +200,6 @@ export function SecaoLogs({ revisaoRota = 0 }: { revisaoRota?: number }) {
             </p>
             {!estado.hooks.exe_existe && (
               <p className="aviso">Executável do hook não encontrado. Compile ou reinstale o app antes de instalar.</p>
-            )}
-            {estado.hooks.plugin_antigo && (
-              <p className="aviso">Há hooks antigos no arquivo do agente. Remova-os antes de instalar os novos.</p>
             )}
             <div className="linha-botoes">
               <button

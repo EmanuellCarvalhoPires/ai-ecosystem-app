@@ -6,11 +6,12 @@ import { Bookmark, BookmarkMinus, FileText, Folder, LayoutDashboard, SquareKanba
 import { mensagemDeErro } from "../api";
 import { MenuContexto } from "../casca/MenuContexto";
 import { itensMenuAbrirNota, propsAberturaItem } from "../casca/menuAbrirNota";
+import { useEventoTauri } from "../estado/armazem";
 import { kanbanQuadros } from "../telas/kanban/apiKanban";
 import { normalizarCaminho } from "../telas/kanban/quadrosConhecidos";
 import {
-  aoMudarCofre,
   cofreArvore,
+  EVENTO_COFRE,
   favoritosLer,
   favoritosSalvar,
   type Favorito,
@@ -52,57 +53,48 @@ export function PainelFavoritos({
   const favoritosRef = useRef<Favorito[]>([]);
 
   // Carrega favoritos, árvore e quadros ao montar e a cada mudança no cofre (com atraso).
-  useEffect(() => {
-    let vivo = true;
-    let timer: number | null = null;
-    let parar: (() => void) | null = null;
+  const vivoRef = useRef(true);
+  const timerCofreRef = useRef<number | null>(null);
 
-    function carregar() {
-      const meu = ++pedido.current;
-      Promise.all([favoritosLer(), cofreArvore(), kanbanQuadros().catch(() => null)])
-        .then(([lista, arvore, listaQuadros]) => {
-          if (!vivo || meu !== pedido.current) return;
-          favoritosRef.current = lista;
-          setFavoritos(lista);
-          setExistentes(new Set(arvore.map((e) => e.caminho)));
-          setPastas(new Set(arvore.filter((e) => e.eh_pasta).map((e) => e.caminho)));
-          if (listaQuadros !== null) {
-            setQuadros(new Set(listaQuadros.quadros.map((q) => normalizarCaminho(q.filePath))));
-          }
-          setErro(null);
-        })
-        .catch((e: unknown) => {
-          if (!vivo || meu !== pedido.current) return;
-          setErro(mensagemDeErro(e));
-        });
-    }
-
-    carregar();
-    aoMudarCofre(() => {
-      if (!vivo) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        carregar();
-      }, ATRASO_COFRE_MS);
-    })
-      .then((p) => {
-        if (vivo) {
-          parar = p;
-        } else {
-          p();
+  const carregar = useCallback(() => {
+    const meu = ++pedido.current;
+    Promise.all([favoritosLer(), cofreArvore(), kanbanQuadros().catch(() => null)])
+      .then(([lista, arvore, listaQuadros]) => {
+        if (!vivoRef.current || meu !== pedido.current) return;
+        favoritosRef.current = lista;
+        setFavoritos(lista);
+        setExistentes(new Set(arvore.map((e) => e.caminho)));
+        setPastas(new Set(arvore.filter((e) => e.eh_pasta).map((e) => e.caminho)));
+        if (listaQuadros !== null) {
+          setQuadros(new Set(listaQuadros.quadros.map((q) => normalizarCaminho(q.filePath))));
         }
+        setErro(null);
       })
-      .catch(() => undefined);
+      .catch((e: unknown) => {
+        if (!vivoRef.current || meu !== pedido.current) return;
+        setErro(mensagemDeErro(e));
+      });
+  }, []);
+
+  useEffect(() => {
+    vivoRef.current = true;
+    carregar();
 
     const contador = pedido;
     return () => {
-      vivo = false;
+      vivoRef.current = false;
       contador.current += 1;
-      if (timer !== null) window.clearTimeout(timer);
-      parar?.();
+      if (timerCofreRef.current !== null) window.clearTimeout(timerCofreRef.current);
     };
-  }, []);
+  }, [carregar]);
+
+  useEventoTauri(EVENTO_COFRE, () => {
+    if (timerCofreRef.current !== null) window.clearTimeout(timerCofreRef.current);
+    timerCofreRef.current = window.setTimeout(() => {
+      timerCofreRef.current = null;
+      carregar();
+    }, ATRASO_COFRE_MS);
+  });
 
   /** Salva a nova lista e passa a usar a que o app devolver. */
   function salvar(nova: Favorito[]) {

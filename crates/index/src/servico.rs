@@ -60,6 +60,7 @@ struct EstadoBusca {
     /// depois de `carregado`.
     comecou_vazio: AtomicBool,
     ultima_atualizacao: Mutex<Option<String>>,
+    ultima_duracao_ms: Mutex<Option<u64>>,
     erro: Mutex<Option<String>>,
 }
 
@@ -94,28 +95,37 @@ impl EstadoBusca {
     fn executar(&self, tool: &str, args: &Value) -> Value {
         self.esperar_primeira_carga();
         let guarda = self.indice.read().unwrap_or_else(PoisonError::into_inner);
+        let redator = self.servicos.redator();
+        let pastas_projeto_dinamicas = self.servicos.pastas_projeto();
+        let pastas_projeto = pastas_projeto_dinamicas
+            .as_deref()
+            .unwrap_or(&self.pastas_projeto);
         let ctx = ContextoTools {
             indice: &guarda,
             excluidas: &self.excluidas,
             extrator: &self.extrator,
-            pastas_projeto: &self.pastas_projeto,
+            pastas_projeto,
             limite_resposta: self
                 .servicos
                 .limite_resposta()
                 .unwrap_or(self.limite_resposta),
             indexadas: Some(&self.indexadas),
+            redator: redator.as_ref(),
         };
         tools::executar(tool, args, &ctx)
     }
 
     /// Reconciliação inicial; marca pronto ao terminar, mesmo se falhar.
     fn reconciliar_inicial(&self) {
+        let inicio = Instant::now();
         let resultado = catch_unwind(AssertUnwindSafe(|| {
             reconciliar(&self.indice, Some(&self.banco));
         }));
         match resultado {
             Ok(()) => {
                 *travar(&self.ultima_atualizacao) = Some(chrono::Utc::now().to_rfc3339());
+                *travar(&self.ultima_duracao_ms) =
+                    Some(u64::try_from(inicio.elapsed().as_millis()).unwrap_or(u64::MAX));
             }
             Err(_) => self.guardar_erro("a reconciliação inicial falhou".to_string()),
         }
@@ -124,6 +134,7 @@ impl EstadoBusca {
 
     /// Reconstrói o índice do zero: limpa o banco persistido, zera o índice em memória e relê todo o cofre.
     fn reconstruir(&self) -> Result<(), String> {
+        let inicio = Instant::now();
         self.pronto.store(false, Ordering::Release);
         let resultado = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
             {
@@ -141,6 +152,8 @@ impl EstadoBusca {
         match resultado {
             Ok(Ok(())) => {
                 *travar(&self.ultima_atualizacao) = Some(chrono::Utc::now().to_rfc3339());
+                *travar(&self.ultima_duracao_ms) =
+                    Some(u64::try_from(inicio.elapsed().as_millis()).unwrap_or(u64::MAX));
                 *travar(&self.erro) = None;
                 Ok(())
             }
@@ -247,6 +260,7 @@ impl ServicoBusca {
             carregado: AtomicBool::new(false),
             comecou_vazio: AtomicBool::new(false),
             ultima_atualizacao: Mutex::new(None),
+            ultima_duracao_ms: Mutex::new(None),
             erro: Mutex::new(None),
         });
         let parar = Arc::new(AtomicBool::new(false));
@@ -357,6 +371,8 @@ impl ModuloNativo for ServicoBusca {
             "arquivos": arquivos,
             "pronto": self.estado.pronto.load(Ordering::Acquire),
             "ultima_atualizacao": travar(&self.estado.ultima_atualizacao).clone(),
+            "ultima_duracao_ms": *travar(&self.estado.ultima_duracao_ms),
+            "excluidas": self.estado.excluidas,
             "erro": travar(&self.estado.erro).clone(),
             "pastas_indexadas": self.estado.indexadas.estados(),
         })
@@ -628,6 +644,82 @@ mod testes {
         assert_eq!(estado["notas"], json!(2));
         assert_eq!(estado["pronto"], json!(true));
         assert!(estado["ultima_atualizacao"].as_str().is_some());
+        assert!(estado["ultima_duracao_ms"].as_u64().is_some());
+        assert_eq!(estado["excluidas"], json!([]));
+    }
+
+    #[test]
+    fn estado_expoe_pastas_excluidas_do_cofre() {
+        use ai_ecosystem_core::compartilhado::ServicosCompartilhados;
+
+        let cofre = cofre_com_data_json(Some(r#"{"pastasForaDoIndice": ["Anexos", "Arquivo"]}"#));
+        let dados = tempfile::Builder::new().prefix("dados-").tempdir().unwrap();
+        let alca = AlcaBusca::nova();
+        let fabrica = FabricaBusca {
+            alca: Arc::clone(&alca),
+        };
+        let ctx = ContextoModulo {
+            pasta_cofre: cofre.path().to_path_buf(),
+            pasta_dados: dados.path().to_path_buf(),
+            pastas_projeto: vec![],
+            limite_resposta: 40_000,
+            chave: None,
+            aprovacoes: None,
+            espera_aprovacao: Duration::from_secs(120),
+            servicos: ServicosCompartilhados::novo(),
+        };
+        let modulo = fabrica.abrir(&ctx).unwrap();
+        let limite = Instant::now() + Duration::from_secs(5);
+        while !alca.pronto() && Instant::now() < limite {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(modulo.estado()["excluidas"], json!(["Anexos", "Arquivo"]));
+        fabrica.fechar();
+    }
+
+    #[test]
+    fn pastas_projeto_trocadas_em_execucao_valem_na_proxima_busca() {
+        use ai_ecosystem_core::compartilhado::ServicosCompartilhados;
+
+        let cofre = cofre_com_data_json(None);
+        let projeto = tempfile::Builder::new()
+            .prefix("projeto-aie111-")
+            .tempdir()
+            .unwrap();
+        std::fs::write(
+            projeto.path().join("marcador_unico.rs"),
+            "fn marcador_unico_aie111() {}",
+        )
+        .unwrap();
+        let dados = tempfile::Builder::new().prefix("dados-").tempdir().unwrap();
+        let alca = AlcaBusca::nova();
+        let fabrica = FabricaBusca {
+            alca: Arc::clone(&alca),
+        };
+        let servicos = ServicosCompartilhados::novo();
+        let ctx = ContextoModulo {
+            pasta_cofre: cofre.path().to_path_buf(),
+            pasta_dados: dados.path().to_path_buf(),
+            pastas_projeto: vec![],
+            limite_resposta: 40_000,
+            chave: None,
+            aprovacoes: None,
+            espera_aprovacao: Duration::from_secs(120),
+            servicos: Arc::clone(&servicos),
+        };
+        let _modulo = fabrica.abrir(&ctx).unwrap();
+        let limite = Instant::now() + Duration::from_secs(5);
+        while !alca.pronto() && Instant::now() < limite {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let args = json!({"termos": ["marcador_unico_aie111"]});
+        let antes = alca.executar_tool("search", &args).unwrap().to_string();
+        assert!(!antes.contains("marcador_unico.rs"), "{antes}");
+
+        servicos.definir_pastas_projeto(vec![projeto.path().to_path_buf()]);
+        let depois = alca.executar_tool("search", &args).unwrap().to_string();
+        assert!(depois.contains("marcador_unico.rs"), "{depois}");
+        fabrica.fechar();
     }
 
     #[test]

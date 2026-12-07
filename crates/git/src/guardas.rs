@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use ai_ecosystem_core::credenciais::eh_sensivel_texto;
+use ai_ecosystem_core::protecao::eh_caminho_sensivel_no_cofre;
 use regex::Regex;
 
 use crate::erros::{ErroGit, ResultadoGit};
@@ -203,19 +203,10 @@ pub fn validar_pathspec(caminhos: &[String]) -> ResultadoGit<()> {
     Ok(())
 }
 
-/// União das regras de `core::credenciais` com os arquivos extras protegidos pelo plugin
-/// (`.deploy-target`, `data.json`, `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `segredos.enc`).
+/// Delegação para a guarda canônica do núcleo (`core::protecao::eh_caminho_sensivel_no_cofre`).
+/// `data.json` fora de `<config_dir>/plugins/*/` não é bloqueado.
 pub fn eh_caminho_sensivel(caminho: &str) -> bool {
-    if eh_sensivel_texto(caminho) {
-        return true;
-    }
-    let base = caminho
-        .replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .to_lowercase();
-    base == ".deploy-target" || base == "data.json"
+    eh_caminho_sensivel_no_cofre(caminho, ".obsidian")
 }
 
 const FLAGS_LONGAS_PROIBIDAS: &[&str] = &[
@@ -273,12 +264,12 @@ mod testes {
             "priv.key",
             "id_rsa",
             ".deploy-target",
-            "data.json",
+            ".obsidian/plugins/ai-x/data.json",
             "sub/.ssh/id_ed25519",
         ] {
             assert!(eh_caminho_sensivel(p), "{p} deveria ser sensível");
         }
-        for p in ["src/main.rs", "README.md", "docs/guia.md"] {
+        for p in ["src/main.rs", "README.md", "docs/guia.md", "data.json"] {
             assert!(!eh_caminho_sensivel(p), "{p} não deveria ser sensível");
         }
     }

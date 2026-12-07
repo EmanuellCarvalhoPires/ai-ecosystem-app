@@ -157,7 +157,6 @@ fn abrir_cria_cofre_e_tirar_codigo_pendente_sai_uma_unica_vez() {
     let ctx = contexto_teste(&cofre, &dados, Some(Chave::de_bytes([7; 32])), None);
     let modulo = fabrica.abrir(&ctx).unwrap();
     assert!(CofreArquivo::existe(dados.path()));
-    assert!(modulo.tools_assumidas());
 
     let estado_antes: EstadoSegredos = {
         let serv = alca.servico().unwrap();
@@ -869,14 +868,7 @@ async fn fluxo_completo_recuperacao_e_regeneracao_de_codigo_no_servico() {
         })
         .unwrap();
     }
-    let mut tokens_plugin = BTreeMap::new();
-    tokens_plugin.insert(
-        "AI-Ecosystem".to_string(),
-        "token-plugin-sintetico".to_string(),
-    );
-    servico
-        .emitir_token("Claude Code", "claude-code", &tokens_plugin)
-        .unwrap();
+    servico.emitir_token("Claude Code", "claude-code").unwrap();
     servico.travar().await.unwrap();
 
     // 3. Reabre como no início normal (iniciar_aberto -> segredos travados).
@@ -898,7 +890,7 @@ async fn fluxo_completo_recuperacao_e_regeneracao_de_codigo_no_servico() {
     assert!(!servico2.segredos_destravados());
     assert!(!servico2.estado().codigo_pendente);
 
-    // Código errado falha com a mensagem esperada e preserva tokens do plugin.
+    // Código errado falha com a mensagem esperada.
     let erro_codigo = servico2
         .recuperar_senha(
             "0000-0000-0000-0000-0000-0000-0000-0000",
@@ -907,15 +899,13 @@ async fn fluxo_completo_recuperacao_e_regeneracao_de_codigo_no_servico() {
         .await
         .unwrap_err();
     assert!(erro_codigo.to_string().contains("não confere"));
-    assert!(servico2.clientes_resumo().unwrap()[0].tem_token_plugin);
 
-    // Recuperação com o código inicial descarta tokens do plugin e recifra o cofre.
+    // Recuperação com o código inicial recifra o cofre.
     let descartados = servico2
         .recuperar_senha(&codigo_inicial, "senha-recuperada-sintetica-2")
         .await
         .unwrap();
-    assert_eq!(descartados, 1);
-    assert!(!servico2.clientes_resumo().unwrap()[0].tem_token_plugin);
+    assert_eq!(descartados, 0);
 
     // Senha antiga falha; nova senha libera segredos e preserva dados.
     assert!(matches!(

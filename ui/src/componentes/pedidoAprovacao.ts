@@ -55,6 +55,14 @@ export interface DescricaoPedido {
   efeito: string;
   risco: Risco;
   rotuloRisco: string;
+  /** Rótulo curto para o selo do cartão/modal (ex.: "Ação destrutiva", "Chamada externa"). */
+  rotuloCartao: string;
+  /** Indica se a ação é irreversível (porta de mão única destrutiva). */
+  irreversivel: boolean;
+  /** Indica se exige hierarquia de decisão segura (destrutivo, externo ou indefinido). */
+  ehPortaMaoUnica: boolean;
+  /** Rótulo do acordeão recolhido de detalhes técnicos. */
+  rotuloDetalhes: string;
   /** Nome da tool para humanos: "obsidian write note" vira "Obsidian write note". */
   nomeLegivel: string;
 }
@@ -65,6 +73,14 @@ const ROTULOS_RISCO: Record<Risco, string> = {
   externo: "Envia para fora",
   destrutivo: "Pode apagar",
   indefinido: "Efeito desconhecido",
+};
+
+const ROTULOS_CARTAO: Record<Risco, string> = {
+  leitura: "Só leitura",
+  gravacao: "Altera dados",
+  externo: "Chamada externa",
+  destrutivo: "Ação destrutiva",
+  indefinido: "Revisar ação",
 };
 
 const EFEITOS_RISCO: Record<Risco, string> = {
@@ -162,21 +178,149 @@ export function descreverPedido(tool: string): DescricaoPedido {
     efeito: conhecida?.efeito ?? EFEITOS_RISCO[risco],
     risco,
     rotuloRisco: ROTULOS_RISCO[risco],
+    rotuloCartao: ROTULOS_CARTAO[risco],
+    irreversivel: risco === "destrutivo",
+    ehPortaMaoUnica: risco === "destrutivo" || risco === "externo" || risco === "indefinido",
+    rotuloDetalhes:
+      risco === "externo"
+        ? "Ver detalhes técnicos (payload HTTP sanitizado)"
+        : "Ver detalhes técnicos (argumentos JSON)",
     nomeLegivel,
   };
 }
 
-/** Argumentos do pedido para exibir: JSON com recuo quando for válido; senão o texto como veio. */
+/** Contexto humano extraído dos argumentos de um pedido, sem expor valores secretos. */
+export interface ContextoArgumentos {
+  host: string | null;
+  destino: string | null;
+  metodo: string | null;
+}
+
+const CHAVES_URL = ["url", "endpoint", "base_url", "uri"];
+const CHAVES_HOST = ["host", "hostname", "domain", "dominio"];
+const CHAVES_DESTINO = ["path", "caminho", "file", "arquivo", "nota", "note", "target", "repo", "repository", "branch"];
+const CHAVES_METODO = ["method", "metodo", "http_method"];
+
+const PADRAO_CHAVE_SENSIVEL =
+  /(token|secret|password|passwd|senha|authorization|api[_-]?key|cookie|credential|private[_-]?key|bearer|access[_-]?key)/i;
+
+function extrairHostDeUrl(valor: string): string | null {
+  const limpo = valor.trim();
+  if (!limpo) return null;
+  try {
+    const url = new URL(limpo.includes("://") ? limpo : `https://${limpo}`);
+    return url.hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+function primeiroTexto(obj: Record<string, unknown>, chaves: string[]): string | null {
+  for (const chave of chaves) {
+    const val = obj[chave];
+    if (typeof val === "string" && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return null;
+}
+
+/** Extrai host, destino/caminho e método HTTP dos argumentos JSON, sem nunca retornar credenciais. */
+export function extrairContextoArgumentos(resumo: string): ContextoArgumentos {
+  const texto = resumo.trim();
+  if (!texto) return { host: null, destino: null, metodo: null };
+  try {
+    const valor: unknown = JSON.parse(texto);
+    if (valor === null || typeof valor !== "object" || Array.isArray(valor)) {
+      return { host: null, destino: null, metodo: null };
+    }
+    const obj = valor as Record<string, unknown>;
+    const urlBruta = primeiroTexto(obj, CHAVES_URL);
+    const hostBruto = primeiroTexto(obj, CHAVES_HOST);
+    const host = (urlBruta ? extrairHostDeUrl(urlBruta) : null) ?? (hostBruto ? extrairHostDeUrl(hostBruto) : null);
+    const destino = primeiroTexto(obj, CHAVES_DESTINO);
+    const metodoBruto = primeiroTexto(obj, CHAVES_METODO);
+    const metodo = metodoBruto ? metodoBruto.toUpperCase() : null;
+    return { host, destino, metodo };
+  } catch {
+    return { host: null, destino: null, metodo: null };
+  }
+}
+
+function sanitizarValor(valor: unknown): unknown {
+  if (Array.isArray(valor)) return valor.map(sanitizarValor);
+  if (valor !== null && typeof valor === "object") {
+    const resultado: Record<string, unknown> = {};
+    for (const [chave, val] of Object.entries(valor as Record<string, unknown>)) {
+      if (PADRAO_CHAVE_SENSIVEL.test(chave)) {
+        // Placeholders do cofre (ex.: {{secret:NOME}}) são seguros; valores literais são mascarados.
+        if (typeof val === "string" && /^\{\{(secret|basic|bearer):[^}]+\}\}$/.test(val.trim())) {
+          resultado[chave] = val;
+        } else {
+          resultado[chave] = "[protegido]";
+        }
+      } else {
+        resultado[chave] = sanitizarValor(val);
+      }
+    }
+    return resultado;
+  }
+  return valor;
+}
+
+/** Mascara credenciais e tokens conhecidos em texto livre ou JSON truncado/inválido. */
+export function mascararTextoLivre(texto: string): string {
+  return texto
+    .replace(
+      /\b(Bearer|Basic)(\s+)(?!\{\{(?:secret|basic|bearer):[^}]+\}\})([^\s"',;}\]]+)/gi,
+      "$1$2[REDIGIDO]",
+    )
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "[REDIGIDO]")
+    .replace(/\bgh[pousr]_[A-Za-z0-9_]{8,}\b/g, "[REDIGIDO]")
+    .replace(/\bATATT[A-Za-z0-9_=-]{8,}/g, "[REDIGIDO]")
+    .replace(
+      /\b((?:access[_-]?|refresh[_-]?|id[_-]?)?token|password|passwd|senha|secret|api[_-]?key|authorization)(\s*=\s*)(?!\{\{(?:secret|basic|bearer):[^}]+\}\})([^\s&"',;}\]]+)/gi,
+      "$1$2[REDIGIDO]",
+    )
+    .replace(
+      /("(?:[^"]*(?:token|password|passwd|senha|secret|api[_-]?key|authorization)[^"]*)"\s*:\s*")((?!\{\{(?:secret|basic|bearer):[^}]+\}\})[^"\\]*(?:\\.[^"\\]*)*)/gi,
+      "$1[REDIGIDO]",
+    );
+}
+
+/** Argumentos do pedido para exibir: JSON com recuo quando for válido; senão texto mascarado. */
 export function formatarArgumentos(resumo: string): string {
   const texto = resumo.trim();
   if (texto === "") return "(sem argumentos)";
   try {
     const valor: unknown = JSON.parse(texto);
     if (valor !== null && typeof valor === "object" && Object.keys(valor).length === 0) return "(sem argumentos)";
-    return JSON.stringify(valor, null, 2);
+    return JSON.stringify(sanitizarValor(valor), null, 2);
   } catch {
-    return texto;
+    return mascararTextoLivre(texto);
   }
+}
+
+/** Gera frase humana de efeito combinando a descrição da tool e o contexto extraído dos argumentos. */
+export function descreverEfeitoHumano(tool: string, resumoArgs: string): string {
+  const descricao = descreverPedido(tool);
+  const contexto = extrairContextoArgumentos(resumoArgs);
+  if (descricao.risco === "destrutivo" && contexto.destino) {
+    return `Remove ${contexto.destino}. Esta operação pode ser irreversível.`;
+  }
+  if (descricao.risco === "externo" && contexto.host) {
+    const verbo = contexto.metodo ? `Envia ${contexto.metodo} para` : "Envia dados para";
+    return `${verbo} ${contexto.host}. Pode usar segredos protegidos do cofre.`;
+  }
+  if (descricao.risco === "gravacao" && contexto.destino) {
+    return `Altera ou cria ${contexto.destino}.`;
+  }
+  return descricao.efeito;
+}
+
+/** Só permite "Aprovar sempre para este host" em chamadas externas com host identificado; nunca em ações destrutivas. */
+export function podeAprovarSempreNoHost(risco: Risco, host: string | null): boolean {
+  return risco === "externo" && Boolean(host && host.trim().length > 0);
 }
 
 /** Evento da janela disparado depois de decidir ou adiar um pedido, para a casca atualizar o selo do sino. */

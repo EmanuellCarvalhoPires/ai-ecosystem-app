@@ -5,7 +5,6 @@
 import type {
   ConfigAnimacoes,
   ConfigKanban,
-  Destino,
   ConfigLogs,
   ConfigScripts,
   ConfigTemplates,
@@ -579,6 +578,11 @@ export function nomeDoCaminho(caminho: string): string {
   return partes[partes.length - 1] ?? caminho;
 }
 
+/** Verdadeiro quando o arquivo existe mas ainda não possui os marcadores do catálogo. */
+export function ehSemMarcadores(situacao: string): boolean {
+  return situacao.trim().toLowerCase().startsWith("sem marcadores");
+}
+
 /** Frase de resumo do resultado da geração, em linguagem comum. */
 export function resumoDaGeracao(resultados: readonly { situacao: string }[]): string {
   const total = resultados.length;
@@ -587,22 +591,29 @@ export function resumoDaGeracao(resultados: readonly { situacao: string }[]): st
   const atualizados = classes.filter((c) => c === "atualizado").length;
   const semMudanca = classes.filter((c) => c === "sem-mudanca").length;
   const problemas = classes.filter((c) => c === "problema").length;
-  if (atualizados === 0 && semMudanca === 0) return "Nenhum arquivo foi alterado: todos tiveram problema.";
-  const partes = [`${atualizados} de ${total} atualizado${atualizados === 1 ? "" : "s"}`];
+  const base = `${atualizados} de ${total} ${total === 1 ? "arquivo atualizado" : "arquivos atualizados"}`;
+  if (atualizados === 0 && semMudanca === 0) return `${base}: todos tiveram problema.`;
+  const partes = [base];
   if (semMudanca > 0) partes.push(`${semMudanca} já estava${semMudanca === 1 ? "" : "m"} em dia`);
   if (problemas > 0) partes.push(`${problemas} com problema`);
   return `${partes.join(", ")}.`;
 }
 
+/** Formata a duração em milissegundos de uma reindexação para exibição legível. */
+export function formatarDuracaoIndice(ms: number): string {
+  const valor = Math.max(0, Math.round(ms));
+  if (valor < 1000) return `${valor} ms`;
+  if (valor < 60_000) {
+    const segundos = (valor / 1000).toFixed(1).replace(".", ",");
+    return `${segundos} s`;
+  }
+  const minutos = Math.floor(valor / 60_000);
+  const restoSegundos = Math.round((valor % 60_000) / 1000);
+  return restoSegundos > 0 ? `${minutos} min ${restoSegundos} s` : `${minutos} min`;
+}
+
 /** Marcadores que delimitam o bloco do catálogo nos arquivos de instruções. */
 export const MARCADORES_CATALOGO = "<!-- ai-ecosystem-2:catalogo:inicio -->\n<!-- ai-ecosystem-2:catalogo:fim -->";
-
-// ---------- Rotas ----------
-
-/** Precisa de confirmação? Sair do plugin ou passar para Serviço muda quem responde aos agentes. */
-export function trocaPedeConfirmacao(atual: Destino, novo: Destino): boolean {
-  return atual !== novo && (atual === "plugin" || novo === "servico");
-}
 
 // ---------- Animações ----------
 

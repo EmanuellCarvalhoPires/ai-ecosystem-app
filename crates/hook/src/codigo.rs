@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use ai_ecosystem_core::pastas;
 use serde_json::{json, Map, Value};
 
-use crate::dicas::{normalizar, INTERVALO_AVISO_S, RETENCAO_AVISO_S};
+use crate::dicas::{INTERVALO_AVISO_S, RETENCAO_AVISO_S};
+use crate::protocolo::normalizar_caminho;
 
 /// Nome do arquivo (na pasta de dados) com as dicas já dadas por sessão e repositório.
 pub const NOME_ARQUIVO_DICAS: &str = "hook-dicas-codigo.json";
@@ -101,7 +102,7 @@ pub fn consumir_dica(pasta_dados: &Path, alvo: &str, sessao: Option<&str>, agora
     let Some(raiz) = raiz_com_grafo(alvo) else {
         return false;
     };
-    let raiz = normalizar(&raiz.to_string_lossy());
+    let raiz = normalizar_caminho(&raiz.to_string_lossy());
     let arquivo = pasta_dados.join(NOME_ARQUIVO_DICAS);
     let mut registro = ler_registro(&arquivo);
     podar(&mut registro, agora);

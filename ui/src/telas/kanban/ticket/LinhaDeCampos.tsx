@@ -19,7 +19,7 @@ import { AgentBadge } from "../../../componentes/AgentBadge";
 import { avisar } from "../../comum/avisos";
 import { Menu, type ItemMenu } from "../../comum/Menu";
 import { ESFORCOS_AGENTE, MODELOS_AGENTE } from "../agentesKanban";
-import { camposTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import type { Ticket } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import { nomeExibicaoAgente } from "../identidadeAgente";
@@ -80,7 +80,7 @@ export function LinhaDeCampos({
     if (!editavel || salvandoAgente) return;
     setSalvandoAgente(true);
     try {
-      const salvo = await camposTicketComHistorico(ticket, caminhoQuadro, patch);
+      const salvo = await atualizarTicketComHistorico(ticket, caminhoQuadro, patch);
       aoAdotarTicket(salvo);
       await recarregar();
     } catch (err) {

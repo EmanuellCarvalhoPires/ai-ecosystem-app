@@ -44,12 +44,60 @@ function traduzirLinhaPrevia(linha: string): string {
   return linha;
 }
 
+/** Limpa stack traces ou blocos JSON crus para nunca vazar texto técnico bruto na UI. */
+function limparTextoTecnico(texto: string): string {
+  const semStack = texto
+    .split(/\r?\n/)
+    .filter((linha) => !/^\s+at\s+/.test(linha))
+    .join("\n")
+    .trim();
+
+  if (!semStack) {
+    return "Ocorreu um erro interno ao montar a prévia deste molde.";
+  }
+
+  // Se o texto inteiro for um JSON cru (objeto ou array), substitui por mensagem humana.
+  if (
+    (semStack.startsWith("{") && semStack.endsWith("}")) ||
+    (semStack.startsWith("[") && semStack.endsWith("]"))
+  ) {
+    try {
+      const analisado = JSON.parse(semStack) as { message?: unknown; error?: unknown };
+      if (typeof analisado?.message === "string" && analisado.message.trim()) {
+        return limparTextoTecnico(analisado.message.trim());
+      }
+      if (typeof analisado?.error === "string" && analisado.error.trim()) {
+        return limparTextoTecnico(analisado.error.trim());
+      }
+      return "Os dados informados não puderam ser processados pelo molde.";
+    } catch {
+      // Não é JSON válido, segue o fluxo normal.
+    }
+  }
+
+  return semStack;
+}
+
+/**
+ * Extrai o nome técnico de um campo citado na mensagem de erro da prévia, quando existir,
+ * para permitir focar diretamente o campo com o botão "Ir para o campo".
+ */
+export function extrairCampoDeErroPrevia(erro: string): string | null {
+  const matchIngles = /Field "([^"]+)"/.exec(erro);
+  if (matchIngles) return matchIngles[1];
+  const matchPtAspas = /campo "([^"]+)"/i.exec(erro);
+  if (matchPtAspas) return matchPtAspas[1];
+  const matchPtSimples = /O campo ([a-zA-Z0-9_-]+) (?:precisa|não|deve)/i.exec(erro);
+  if (matchPtSimples) return matchPtSimples[1];
+  return null;
+}
+
 /**
  * Mensagem da prévia em português. Mensagens conhecidas são traduzidas; as demais ganham um
- * prefixo em português e o texto original como detalhe técnico.
+ * prefixo em português e têm stack traces/JSON crus removidos.
  */
 export function mensagemPreviaPtBr(erro: string): string {
-  const texto = erro.trim();
+  const texto = limparTextoTecnico(erro);
   const m = /^The data does not match the template "[^"]*"\. Fix and try again:\n([\s\S]*?)(?:\nCall get_template_schema[^\n]*)?$/.exec(
     texto,
   );

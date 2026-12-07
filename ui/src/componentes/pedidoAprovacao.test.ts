@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   PRAZO_APROVACAO_SEGUNDOS,
   classificarRisco,
+  descreverEfeitoHumano,
   descreverPedido,
+  extrairContextoArgumentos,
   formatarArgumentos,
   formatarContagem,
   fracaoRestante,
   frasePrazo,
   limiteDeAnuncio,
   nomeLegivelDaTool,
+  podeAprovarSempreNoHost,
   segundosRestantes,
 } from "./pedidoAprovacao";
 
@@ -126,5 +129,85 @@ describe("formatarArgumentos", () => {
   it("vazio vira aviso", () => {
     expect(formatarArgumentos("")).toBe("(sem argumentos)");
     expect(formatarArgumentos("{}")).toBe("(sem argumentos)");
+  });
+  it("sanitiza chaves sensíveis e preserva placeholders do cofre", () => {
+    const saida = formatarArgumentos(
+      JSON.stringify({
+        url: "https://api.bitbucket.org/2.0/prs",
+        authorization: "Bearer valor-secreto-real",
+        token: "{{secret:BITBUCKET_TOKEN}}",
+        nested: { api_key: "chave-oculta" },
+      }),
+    );
+    expect(saida).not.toContain("valor-secreto-real");
+    expect(saida).not.toContain("chave-oculta");
+    expect(saida).toContain("[protegido]");
+    expect(saida).toContain("{{secret:BITBUCKET_TOKEN}}");
+  });
+  it("mascara credenciais em texto livre e JSON truncado/inválido", () => {
+    const truncado =
+      '{"url":"https://api.example.com?token=tok_vaza_1&api_key=chave_vaza","header":"Bearer segredo123","openai":"sk-teste1234567890","gh":"ghp_1234567890abcdef","jira":"ATATT3xFfGF0abcd1234","basic":"Basic dXNlcjpzZW5oYQ==","password":"minha-senha","secret":"segredo-extra","safe":"{{secret:MEU_SEGREDO}}","fim":"cortado…';
+    const saida = formatarArgumentos(truncado);
+    expect(saida).not.toContain("segredo123");
+    expect(saida).not.toContain("sk-teste1234567890");
+    expect(saida).not.toContain("ghp_1234567890abcdef");
+    expect(saida).not.toContain("ATATT3xFfGF0abcd1234");
+    expect(saida).not.toContain("dXNlcjpzZW5oYQ==");
+    expect(saida).not.toContain("tok_vaza_1");
+    expect(saida).not.toContain("chave_vaza");
+    expect(saida).not.toContain("minha-senha");
+    expect(saida).not.toContain("segredo-extra");
+    expect(saida).toContain("[REDIGIDO]");
+    expect(saida).toContain("{{secret:MEU_SEGREDO}}");
+  });
+});
+
+describe("extrairContextoArgumentos", () => {
+  it("extrai host, destino e método de JSON válido", () => {
+    const ctx = extrairContextoArgumentos(
+      JSON.stringify({
+        url: "https://api.bitbucket.org/2.0/repositories/csp/app/pullrequests?token=abc",
+        method: "post",
+        branch: "feature/DEVAT-45",
+      }),
+    );
+    expect(ctx.host).toBe("api.bitbucket.org");
+    expect(ctx.metodo).toBe("POST");
+    expect(ctx.destino).toBe("feature/DEVAT-45");
+  });
+  it("devolve nulos quando argumentos não são JSON válido", () => {
+    expect(extrairContextoArgumentos("texto solto")).toEqual({
+      host: null,
+      destino: null,
+      metodo: null,
+    });
+  });
+});
+
+describe("descreverEfeitoHumano e portas de mão única", () => {
+  it("contextualiza ação destrutiva com o caminho da nota", () => {
+    const efeito = descreverEfeitoHumano(
+      "obsidian_delete_note",
+      JSON.stringify({ path: "Projetos/Clonador/rascunho-antigo.md" }),
+    );
+    expect(efeito).toContain("Projetos/Clonador/rascunho-antigo.md");
+    expect(efeito).toContain("irreversível");
+  });
+  it("contextualiza chamada externa com método e host", () => {
+    const efeito = descreverEfeitoHumano(
+      "http_request",
+      JSON.stringify({ method: "POST", url: "https://api.bitbucket.org/2.0/prs" }),
+    );
+    expect(efeito).toContain("POST");
+    expect(efeito).toContain("api.bitbucket.org");
+  });
+  it("marca ação destrutiva como irreversível e proíbe aprovar sempre", () => {
+    const desc = descreverPedido("obsidian_delete_note");
+    expect(desc.irreversivel).toBe(true);
+    expect(desc.ehPortaMaoUnica).toBe(true);
+    expect(desc.rotuloCartao).toBe("Ação destrutiva");
+    expect(podeAprovarSempreNoHost("destrutivo", "api.bitbucket.org")).toBe(false);
+    expect(podeAprovarSempreNoHost("externo", "api.bitbucket.org")).toBe(true);
+    expect(podeAprovarSempreNoHost("externo", null)).toBe(false);
   });
 });

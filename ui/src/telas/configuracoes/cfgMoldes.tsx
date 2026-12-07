@@ -25,7 +25,7 @@ import {
 } from "../valoresConfig";
 import { Carregando, useAoMudarEstado } from "./comum";
 
-export function SecaoMoldes({ revisaoRota = 0 }: { revisaoRota?: number }) {
+export function SecaoMoldes() {
   const [estado, setEstado] = useState<EstadoTemplates | null>(null);
   const [atualizando, setAtualizando] = useState(false);
   const retornoEstado = useRetorno();
@@ -69,10 +69,6 @@ export function SecaoMoldes({ revisaoRota = 0 }: { revisaoRota?: number }) {
   }, [aplicarValores, mostrarErro]);
 
   useAoMudarEstado(() => void carregarEstado());
-
-  useEffect(() => {
-    if (revisaoRota > 0) void carregarEstado();
-  }, [revisaoRota, carregarEstado]);
 
   async function atualizar() {
     setAtualizando(true);

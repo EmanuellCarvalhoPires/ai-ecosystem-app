@@ -1,11 +1,17 @@
 // Estado compartilhado das notas adesivas: lista, carregamento e erro.
 // Usado pela janela principal e reaproveitável pelas janelas flutuantes (`useNotas`).
 // Atualiza sozinho com `sticky-mudou` e, quando o arquivo muda fora do app, com `cofre-mudou`.
-import { useCallback, useSyncExternalStore } from "react";
-import { mensagemDeErro } from "../../api";
-import { aoMudarCofre } from "../../navegacao/apiNavegacao";
-import { aoMudarSticky, stickyConfigLer, stickyListar, type NotaAdesiva } from "./apiSticky";
-import { criarArmazem, encerrarEscuta } from "./armazem";
+import { useCallback } from "react";
+import { criarArmazem, escutarEventoTauri, useArmazem } from "../../estado/armazem";
+import { EVENTO_COFRE, type MudancaCofre } from "../../navegacao/apiNavegacao";
+import { mensagemDeErro } from "../../transporte/ipc";
+import {
+  EVENTO_STICKY_MUDOU,
+  stickyConfigLer,
+  stickyListar,
+  type MudancaSticky,
+  type NotaAdesiva,
+} from "./apiSticky";
 import { aplicarMudancaNota, mudancaAfetaPasta } from "./notasLogica";
 
 /** Espera, em ms, para juntar várias mudanças do cofre numa só recarga. */
@@ -36,9 +42,6 @@ async function carregar(): Promise<void> {
         .catch(() => null),
     ]);
     if (minha !== sequencia) return;
-    if (!Array.isArray(notas)) {
-      throw new Error("O módulo Sticky Notes retornou uma resposta inválida. Atualize-o no Catálogo de módulos.");
-    }
     armazem.definir((e) => ({ ...e, notas, pasta: pasta ?? e.pasta, carregando: false, carregada: true, erro: null }));
   } catch (e) {
     if (minha !== sequencia) return;
@@ -48,22 +51,18 @@ async function carregar(): Promise<void> {
 
 const armazem = criarArmazem<EstadoNotas>(INICIAL, (definir) => {
   void carregar();
-  let temporizador: number | undefined;
-  const pararSticky = encerrarEscuta(
-    aoMudarSticky((m) => {
-      definir((e) => ({ ...e, notas: aplicarMudancaNota(e.notas, m), erro: null }));
-    }),
-  );
-  const pararCofre = encerrarEscuta(
-    aoMudarCofre((m) => {
-      const pasta = armazem.ler().pasta;
-      if (pasta !== null && !mudancaAfetaPasta(m, pasta)) return;
-      window.clearTimeout(temporizador);
-      temporizador = window.setTimeout(() => void carregar(), ESPERA_RECARGA_MS);
-    }),
-  );
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const pararSticky = escutarEventoTauri<MudancaSticky>(EVENTO_STICKY_MUDOU, (m) => {
+    definir((e) => ({ ...e, notas: aplicarMudancaNota(e.notas, m), erro: null }));
+  });
+  const pararCofre = escutarEventoTauri<MudancaCofre>(EVENTO_COFRE, (m) => {
+    const pasta = armazem.ler().pasta;
+    if (pasta !== null && !mudancaAfetaPasta(m, pasta)) return;
+    clearTimeout(temporizador);
+    temporizador = setTimeout(() => void carregar(), ESPERA_RECARGA_MS);
+  });
   return () => {
-    window.clearTimeout(temporizador);
+    clearTimeout(temporizador);
     pararSticky();
     pararCofre();
   };
@@ -76,7 +75,7 @@ export function recarregarNotas(): Promise<void> {
 
 /** Lista de notas ao vivo, com carregamento e erro. */
 export function useNotas(): EstadoNotas & { recarregar: () => Promise<void> } {
-  const estado = useSyncExternalStore(armazem.assinar, armazem.ler);
+  const estado = useArmazem(armazem);
   const recarregar = useCallback(() => carregar(), []);
   return { ...estado, recarregar };
 }

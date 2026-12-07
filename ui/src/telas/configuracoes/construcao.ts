@@ -52,12 +52,15 @@ export function construcaoCancelar(): Promise<EstadoConstrucao> {
   return invoke<EstadoConstrucao>("construcao_cancelar");
 }
 
+export const EVENTO_CONSTRUCAO_LINHAS = "construcao-linhas";
+export const EVENTO_CONSTRUCAO_MUDOU = "construcao-mudou";
+
 export function aoChegarLinhas(callback: (lote: LoteLinhas) => void): Promise<UnlistenFn> {
-  return listen<LoteLinhas>("construcao-linhas", (e) => callback(e.payload));
+  return listen<LoteLinhas>(EVENTO_CONSTRUCAO_LINHAS, (e) => callback(e.payload));
 }
 
 export function aoMudarConstrucao(callback: () => void): Promise<UnlistenFn> {
-  return listen<unknown>("construcao-mudou", () => callback());
+  return listen<unknown>(EVENTO_CONSTRUCAO_MUDOU, () => callback());
 }
 
 /** Abre o seletor de pastas do Windows. Devolve null se cancelar. */

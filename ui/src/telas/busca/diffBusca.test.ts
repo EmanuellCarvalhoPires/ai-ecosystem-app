@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contarMudancas, diffLinhas, recortarDiff } from "./diffBusca";
+import { contarMudancas, diffLinhas, recortarDiff, rotuloCopiaAcao, textoNovoDoDiff, textoParaCopiarAcao } from "./diffBusca";
 
 describe("diffLinhas", () => {
   it("texto igual: tudo igual", () => {
@@ -51,5 +51,83 @@ describe("recortarDiff", () => {
 
   it("sem mudança, só um separador", () => {
     expect(recortarDiff(diffLinhas("a\nb", "a\nb"))).toEqual([{ separador: true, ocultas: 2 }]);
+  });
+});
+
+describe("textoParaCopiarAcao (AIE-172)", () => {
+  it("copia só o conteúdo proposto na criação, sem rótulos Adicionada:/+", () => {
+    const conteudo = "# Relatório\n- Cópia 1\n- Cópia 2\n- Cópia 3";
+    const texto = textoParaCopiarAcao({
+      tipo: "criar_arquivo",
+      caminho: "Relatorio.md",
+      conteudo,
+      comando: null,
+    });
+    expect(texto).toBe(conteudo);
+    expect(texto).not.toContain("Adicionada:");
+  });
+
+  it("copia só o conteúdo proposto na edição, sem rótulos Adicionada:/Removida:", () => {
+    const conteudo = "linha 1\nlinha 2 alterada\nlinha 3";
+    const texto = textoParaCopiarAcao({
+      tipo: "editar_arquivo",
+      caminho: "nota.md",
+      conteudo,
+      comando: null,
+    });
+    expect(texto).toBe(conteudo);
+    expect(texto).not.toContain("Adicionada:");
+    expect(texto).not.toContain("Removida:");
+  });
+
+  it("copia o comando exato em executar_comando e o caminho em apagar", () => {
+    expect(
+      textoParaCopiarAcao({
+        tipo: "executar_comando",
+        caminho: null,
+        conteudo: null,
+        comando: "cp a.txt b.txt && cp c.txt d.txt",
+      }),
+    ).toBe("cp a.txt b.txt && cp c.txt d.txt");
+
+    expect(
+      textoParaCopiarAcao({
+        tipo: "apagar",
+        caminho: "C:\\Cofre\\antiga.md",
+        conteudo: null,
+        comando: null,
+      }),
+    ).toBe("C:\\Cofre\\antiga.md");
+
+    expect(
+      textoParaCopiarAcao({
+        tipo: "abrir_programa",
+        caminho: "C:\\Tools\\script.ps1",
+        conteudo: null,
+        comando: null,
+      }),
+    ).toBe("C:\\Tools\\script.ps1");
+  });
+
+  it("retorna null quando não há conteúdo nem comando/caminho copiável", () => {
+    expect(textoParaCopiarAcao({ tipo: "criar_arquivo", caminho: null, conteudo: "", comando: null })).toBeNull();
+    expect(textoParaCopiarAcao({ tipo: "executar_comando", caminho: null, conteudo: null, comando: "" })).toBeNull();
+    expect(textoParaCopiarAcao({ tipo: "apagar", caminho: null, conteudo: null, comando: null })).toBeNull();
+    expect(textoParaCopiarAcao({ tipo: "abrir_programa", caminho: null, conteudo: null, comando: null })).toBeNull();
+  });
+
+  it("retorna rótulos acessíveis coerentes por tipo de ação", () => {
+    expect(rotuloCopiaAcao("criar_arquivo")).toBe("o conteúdo proposto");
+    expect(rotuloCopiaAcao("editar_arquivo")).toBe("o conteúdo proposto");
+    expect(rotuloCopiaAcao("executar_comando")).toBe("o comando");
+    expect(rotuloCopiaAcao("apagar")).toBe("o caminho");
+    expect(rotuloCopiaAcao("abrir_programa")).toBe("o caminho");
+  });
+});
+
+describe("textoNovoDoDiff (AIE-172)", () => {
+  it("reconstrói o texto proposto ignorando linhas removidas e separadores", () => {
+    const trechos = recortarDiff(diffLinhas("a\nb\nc\nd\ne\nf\ng", "a\nb\nc\nD\ne\nf\ng"), 1);
+    expect(textoNovoDoDiff(trechos)).toBe("c\nD\ne");
   });
 });

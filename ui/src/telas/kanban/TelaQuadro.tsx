@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  aoMudarConfigAnimacoes,
-  aoReceberEventoToolMcp,
+  EVENTO_ANIMACOES_CONFIG,
+  EVENTO_TOOL_MCP,
   lerConfigAnimacoes,
   mensagemDeErro,
   type ConfigAnimacoes,
   type EventoToolMcp,
 } from "../../api";
+import { useEventoTauri } from "../../estado/armazem";
 import type { DestinoNota } from "../../editor/registroEditores";
 import type { Situacao } from "../../editor/salvamento";
 import { destacarElemento, rolarAteElemento } from "../../interfaceIa/destaque";
@@ -16,7 +17,7 @@ import {
   lerPedidoKanban,
   pedidoEhDoQuadro,
 } from "../../interfaceIa/pedidoKanban";
-import { aoMudarCofre, type MudancaCofre } from "../../navegacao/apiNavegacao";
+import { EVENTO_COFRE, type MudancaCofre } from "../../navegacao/apiNavegacao";
 import { avisar } from "../comum/avisos";
 import { historicoApp } from "../../historico/historicoAcoes";
 import { contextoDoQuadro } from "./acoesKanban";
@@ -165,7 +166,6 @@ export function TelaQuadro({ caminho, ativo, aoAbrirNota, aoAbrirNotaNoEditor }:
 
   useEffect(() => {
     let ativoCfg = true;
-    const removers: Array<() => void> = [];
 
     lerConfigAnimacoes()
       .then((cfg) => {
@@ -173,69 +173,58 @@ export function TelaQuadro({ caminho, ativo, aoAbrirNota, aoAbrirNotaNoEditor }:
       })
       .catch(() => undefined);
 
-    aoMudarConfigAnimacoes((cfg) => {
-      if (ativoCfg) setConfigAnimacoes(cfg);
-    })
-      .then((un) => {
-        if (ativoCfg) removers.push(un);
-        else un();
-      })
-      .catch(() => undefined);
-
-    aoReceberEventoToolMcp((evento: EventoToolMcp) => {
-      if (!ativoCfg || !ativoRef.current || !animacoesAtivasRef.current) return;
-      const quadroAtual = quadroRef.current;
-      if (!eventoPertenceAoQuadro(evento, caminho, quadroAtual)) return;
-
-      if (evento.tool === "kanban_get_column" && evento.coluna) {
-        ativarColunaAgente(evento.coluna, evento.agente || evento.agenteId, TIMEOUT_COLUNA_MCP_MS);
-        return;
-      }
-
-      const modo = modoAnimacaoParaTool(evento.tool);
-      const encontrado = localizarCardDoEvento(evento, quadroAtual);
-      const agenteNome = evento.agente || evento.agenteId;
-
-      if (encontrado) {
-        registrarTratativa(encontrado.cardId, {
-          tool: evento.tool,
-          fase: evento.fase,
-          agente: agenteNome,
-          modo,
-        });
-      }
-
-      if (evento.fase === "inicio") {
-        if (encontrado && modo) {
-          setColunaAgenteAtiva((colAtual) => {
-            if (
-              colAtual &&
-              colAtual.coluna.trim().toLowerCase() === encontrado.coluna.trim().toLowerCase()
-            ) {
-              ativarColunaAgente(colAtual.coluna, agenteNome, TIMEOUT_COLUNA_MCP_MS);
-            }
-            return colAtual;
-          });
-        }
-        return;
-      }
-
-      if (modo && modo !== "destaque") {
-        void recarregar();
-      }
-    })
-      .then((un) => {
-        if (ativoCfg) removers.push(un);
-        else un();
-      })
-      .catch(() => undefined);
-
     return () => {
       ativoCfg = false;
-      for (const un of removers) un();
       limparTimersAnimacao();
     };
-  }, [caminho, recarregar, ativarColunaAgente, registrarTratativa, limparTimersAnimacao]);
+  }, [limparTimersAnimacao]);
+
+  useEventoTauri<ConfigAnimacoes>(EVENTO_ANIMACOES_CONFIG, (cfg) => {
+    setConfigAnimacoes(cfg);
+  });
+
+  useEventoTauri<EventoToolMcp>(EVENTO_TOOL_MCP, (evento) => {
+    if (!ativoRef.current || !animacoesAtivasRef.current) return;
+    const quadroAtual = quadroRef.current;
+    if (!eventoPertenceAoQuadro(evento, caminho, quadroAtual)) return;
+
+    if (evento.tool === "kanban_get_column" && evento.coluna) {
+      ativarColunaAgente(evento.coluna, evento.agente || evento.agenteId, TIMEOUT_COLUNA_MCP_MS);
+      return;
+    }
+
+    const modo = modoAnimacaoParaTool(evento.tool);
+    const encontrado = localizarCardDoEvento(evento, quadroAtual);
+    const agenteNome = evento.agente || evento.agenteId;
+
+    if (encontrado) {
+      registrarTratativa(encontrado.cardId, {
+        tool: evento.tool,
+        fase: evento.fase,
+        agente: agenteNome,
+        modo,
+      });
+    }
+
+    if (evento.fase === "inicio") {
+      if (encontrado && modo) {
+        setColunaAgenteAtiva((colAtual) => {
+          if (
+            colAtual &&
+            colAtual.coluna.trim().toLowerCase() === encontrado.coluna.trim().toLowerCase()
+          ) {
+            ativarColunaAgente(colAtual.coluna, agenteNome, TIMEOUT_COLUNA_MCP_MS);
+          }
+          return colAtual;
+        });
+      }
+      return;
+    }
+
+    if (modo && modo !== "destaque") {
+      void recarregar();
+    }
+  });
 
   useEffect(() => {
     montadoRef.current = true;
@@ -247,36 +236,21 @@ export function TelaQuadro({ caminho, ativo, aoAbrirNota, aoAbrirNotaNoEditor }:
     };
   }, [recarregar]);
 
-  useEffect(() => {
-    let ativo = true;
-    let parar: (() => void) | null = null;
-    let espera: number | undefined;
+  const esperaCofreRef = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      window.clearTimeout(esperaCofreRef.current);
+    },
+    [caminho, recarregar],
+  );
 
-    function agendar() {
-      window.clearTimeout(espera);
-      espera = window.setTimeout(() => {
-        if (ativo) void recarregar();
-      }, ATRASO_RECARGA_MS);
-    }
-
-    aoMudarCofre((mudanca) => {
-      if (!ativo) return;
-      if (mudancaAfetaQuadro(mudanca, caminho, quadroRef.current)) {
-        agendar();
-      }
-    })
-      .then((p) => {
-        if (ativo) parar = p;
-        else p();
-      })
-      .catch(() => undefined);
-
-    return () => {
-      ativo = false;
-      window.clearTimeout(espera);
-      parar?.();
-    };
-  }, [caminho, recarregar]);
+  useEventoTauri<MudancaCofre>(EVENTO_COFRE, (mudanca) => {
+    if (!mudancaAfetaQuadro(mudanca, caminho, quadroRef.current)) return;
+    window.clearTimeout(esperaCofreRef.current);
+    esperaCofreRef.current = window.setTimeout(() => {
+      if (montadoRef.current) void recarregar();
+    }, ATRASO_RECARGA_MS);
+  });
 
   const aplicarQuadro = useCallback((novo: Quadro) => {
     setQuadro((atual) => (atual ? mesclarQuadro(atual, novo) : novo));
@@ -336,13 +310,9 @@ export function TelaQuadro({ caminho, ativo, aoAbrirNota, aoAbrirNotaNoEditor }:
     rolarParaFimRef.current = fn;
   }, []);
 
-  const abrirImportarJira = useCallback(
-    (coluna: string) => {
-      if (!config?.editavel) return;
-      setColunaImportarJira(coluna);
-    },
-    [config?.editavel],
-  );
+  const abrirImportarJira = useCallback((coluna: string) => {
+    setColunaImportarJira(coluna);
+  }, []);
 
   const aoAposImportarJira = useCallback(
     async (coluna: string, resultado: ResultadoImportacaoJira) => {
@@ -373,7 +343,7 @@ export function TelaQuadro({ caminho, ativo, aoAbrirNota, aoAbrirNotaNoEditor }:
     return {
       quadro,
       config,
-      editavel: config.editavel,
+      editavel: true,
       caminho,
       aplicarQuadro,
       recarregar,

@@ -1,11 +1,12 @@
 //! Integração somente leitura com o Jira via notas do cofre e `ExecutorTools` (`jira_get_issue`).
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use ai_ecosystem_core::compartilhado::ExecutorTools;
 use ai_ecosystem_index::parser::analisar_nota;
 use regex::Regex;
+use serde::Serialize;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
@@ -143,10 +144,116 @@ pub enum ResolucaoReferenciaJira {
 }
 
 /// Retorno de `adicionar_ticket_do_jira`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TicketJiraImportado {
     pub ticket: Ticket,
     pub created: bool,
+}
+
+/// Linha de referência Jira analisada e resolvida para o diálogo de importação.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinhaReferenciaJira {
+    pub chave: String,
+    pub instancia: Option<String>,
+    pub origem: Option<String>,
+    pub status: String,
+    pub candidatas: Vec<String>,
+    pub erro: Option<String>,
+}
+
+/// Falha individual ao atualizar tickets do Jira no quadro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FalhaAtualizacaoJira {
+    pub key: String,
+    pub error: String,
+}
+
+/// Resumo da atualização em lote dos tickets do Jira de um quadro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResultadoAtualizacaoJira {
+    pub updated: usize,
+    pub failed: Vec<FalhaAtualizacaoJira>,
+}
+
+/// Analisa texto livre (URLs e chaves Jira) e resolve a instância de cada referência contra instâncias e prefixos.
+pub fn resolver_linhas_jira(
+    texto: &str,
+    instancias: &[InstanciaJira],
+    prefixos: &MapaPrefixos,
+) -> Vec<LinhaReferenciaJira> {
+    analisar_referencias_jira(texto)
+        .into_iter()
+        .map(
+            |referencia| match resolver_referencia_jira(&referencia, instancias, prefixos) {
+                ResolucaoReferenciaJira::Resolved {
+                    ref_jira,
+                    instance,
+                    source,
+                } => LinhaReferenciaJira {
+                    chave: ref_jira.key.unwrap_or(ref_jira.raw),
+                    instancia: Some(instance.name),
+                    origem: Some(
+                        match source {
+                            OrigemResolucaoJira::Url => "url",
+                            OrigemResolucaoJira::Prefix => "prefixo",
+                        }
+                        .to_string(),
+                    ),
+                    status: "resolvida".to_string(),
+                    candidatas: Vec::new(),
+                    erro: None,
+                },
+                ResolucaoReferenciaJira::Choose {
+                    ref_jira,
+                    reason,
+                    candidates,
+                } => LinhaReferenciaJira {
+                    chave: ref_jira.key.unwrap_or(ref_jira.raw),
+                    instancia: None,
+                    origem: Some(
+                        match reason {
+                            MotivoEscolhaJira::Ambiguous => "ambigua",
+                            MotivoEscolhaJira::Unknown => "desconhecida",
+                        }
+                        .to_string(),
+                    ),
+                    status: "escolher".to_string(),
+                    candidatas: candidates.into_iter().map(|c| c.name).collect(),
+                    erro: None,
+                },
+                ResolucaoReferenciaJira::Error { ref_jira, error } => {
+                    let msg = match error {
+                        ErroResolucaoJira::UrlWithoutKey => {
+                            "A URL não traz a chave de um ticket.".to_string()
+                        }
+                        ErroResolucaoJira::UnknownHost => format!(
+                            "Nenhuma instância do cofre usa o endereço {}.",
+                            ref_jira.host.as_deref().unwrap_or("")
+                        ),
+                        ErroResolucaoJira::NoInstances => {
+                            "Nenhuma instância do Jira no cofre (notas com a tag atlassian/instance)."
+                                .to_string()
+                        }
+                        ErroResolucaoJira::InvalidToken => {
+                            format!("\"{}\" não parece um ticket do Jira.", ref_jira.raw)
+                        }
+                    };
+                    LinhaReferenciaJira {
+                        chave: ref_jira.key.unwrap_or(ref_jira.raw),
+                        instancia: None,
+                        origem: None,
+                        status: "erro".to_string(),
+                        candidatas: Vec::new(),
+                        erro: Some(msg),
+                    }
+                }
+            },
+        )
+        .collect()
 }
 
 fn regex_prefixo_nome_instancia() -> &'static Regex {
@@ -1242,6 +1349,68 @@ impl ServicoKanban {
 
         Ok(())
     }
+
+    /// Atualiza todos os tickets do Jira presentes nas colunas de `caminho_quadro` e sincroniza títulos dos cards.
+    pub async fn atualizar_todos_jira(
+        self: &Arc<Self>,
+        caminho_quadro: &str,
+        autor: &str,
+        agora: &Agora,
+    ) -> ResultadoKanban<ResultadoAtualizacaoJira> {
+        let servico_leitura = Arc::clone(self);
+        let quadro_leitura = caminho_quadro.to_string();
+        let agora_leitura = agora.clone();
+        let alvos: Vec<(String, String)> = tokio::task::spawn_blocking(move || {
+            let board = servico_leitura.obter_quadro_com_agora(&quadro_leitura, &agora_leitura)?;
+            let mut lista = Vec::new();
+            for col in board.columns {
+                for card in col.cards {
+                    if let Some(ticket) = card.ticket_data {
+                        if let Some(jira) = ticket.jira {
+                            lista.push((ticket.file_path, jira.key));
+                        }
+                    }
+                }
+            }
+            Ok::<_, ErroKanban>(lista)
+        })
+        .await
+        .map_err(|e| ErroKanban::Mensagem(e.to_string()))??;
+
+        let mut updated = 0usize;
+        let mut failed: Vec<FalhaAtualizacaoJira> = Vec::new();
+        let mut atualizados: Vec<Ticket> = Vec::new();
+
+        for (caminho_ticket, chave) in alvos {
+            match self
+                .atualizar_ticket_do_jira(&caminho_ticket, "", autor, agora)
+                .await
+            {
+                Ok(ticket) => {
+                    atualizados.push(ticket);
+                    updated += 1;
+                }
+                Err(err) => {
+                    failed.push(FalhaAtualizacaoJira {
+                        key: chave,
+                        error: err.to_string(),
+                    });
+                }
+            }
+        }
+
+        if !atualizados.is_empty() {
+            let servico_sync = Arc::clone(self);
+            let quadro_sync = caminho_quadro.to_string();
+            tokio::task::spawn_blocking(move || {
+                servico_sync.sincronizar_titulos_dos_cards(&quadro_sync, &atualizados)
+            })
+            .await
+            .map_err(|e| ErroKanban::Mensagem(e.to_string()))??;
+        }
+
+        Ok(ResultadoAtualizacaoJira { updated, failed })
+    }
 }
 
 pub(crate) fn montar_nome_nota_jira(servico: &ServicoKanban, chave: &str, summary: &str) -> String {
@@ -1287,4 +1456,60 @@ pub(crate) fn registrar_atividade_importacao_jira(
         &format!("importou do Jira {chave} para \"{coluna}\""),
         agora,
     );
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn resolve_linhas_jira_por_url_prefixo_ambiguidade_e_erro() {
+        let instancias = vec![
+            InstanciaJira {
+                name: "Globex".to_string(),
+                url: "https://globex.atlassian.net".to_string(),
+            },
+            InstanciaJira {
+                name: "Empresa B".to_string(),
+                url: "https://empresab.atlassian.net".to_string(),
+            },
+        ];
+        let mut prefixos = MapaPrefixos::new();
+        prefixos.insert("ATL".to_string(), vec!["Globex".to_string()]);
+        prefixos.insert(
+            "DUP".to_string(),
+            vec!["Globex".to_string(), "Empresa B".to_string()],
+        );
+
+        let linhas = resolver_linhas_jira(
+            "atl-10, https://empresab.atlassian.net/browse/EB-2 DUP-3 XYZ-4 lixo",
+            &instancias,
+            &prefixos,
+        );
+        assert_eq!(linhas.len(), 5);
+
+        assert_eq!(linhas[0].chave, "ATL-10");
+        assert_eq!(linhas[0].status, "resolvida");
+        assert_eq!(linhas[0].instancia.as_deref(), Some("Globex"));
+        assert_eq!(linhas[0].origem.as_deref(), Some("prefixo"));
+
+        assert_eq!(linhas[1].chave, "EB-2");
+        assert_eq!(linhas[1].status, "resolvida");
+        assert_eq!(linhas[1].instancia.as_deref(), Some("Empresa B"));
+        assert_eq!(linhas[1].origem.as_deref(), Some("url"));
+
+        assert_eq!(linhas[2].chave, "DUP-3");
+        assert_eq!(linhas[2].status, "escolher");
+        assert_eq!(linhas[2].origem.as_deref(), Some("ambigua"));
+        assert_eq!(linhas[2].candidatas, vec!["Globex", "Empresa B"]);
+
+        assert_eq!(linhas[3].chave, "XYZ-4");
+        assert_eq!(linhas[3].status, "escolher");
+        assert_eq!(linhas[3].origem.as_deref(), Some("desconhecida"));
+        assert_eq!(linhas[3].candidatas, vec!["Globex", "Empresa B"]);
+
+        assert_eq!(linhas[4].chave, "lixo");
+        assert_eq!(linhas[4].status, "erro");
+        assert!(linhas[4].erro.as_deref().unwrap_or("").contains("lixo"));
+    }
 }

@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { EventoSessao, ImagemSessao, ResumoSessao } from "./apiSessoes";
+
+async function lerSessoesCss(): Promise<string> {
+  const moduloFs = "node:fs";
+  const { readFileSync } = (await import(/* @vite-ignore */ moduloFs)) as {
+    readFileSync: (caminho: URL, codificacao: "utf8") => string;
+  };
+  return readFileSync(new URL("./sessoes.css", import.meta.url), "utf8");
+}
 import {
   FILTRO_SESSOES_VAZIO,
   agruparEventos,
   agruparSessoes,
+  agruparTurnosVisuais,
   contarPorOrigem,
   dataUrlDaImagemSessao,
   filtrarSessoes,
@@ -18,6 +27,7 @@ import {
   rotuloPapel,
   rotuloTipoFilha,
   separarRodapeControle,
+  type BlocoConversa,
 } from "./sessoes";
 
 function sessao(
@@ -217,5 +227,67 @@ describe("prompt do botão Agents de um log", () => {
     const texto = montarPromptLogSessao("  ", "/h/abc.jsonl", "/cofre/Knowledge/Logs/abc.md");
     expect(texto).toContain("/cofre/Knowledge/Logs/abc.md");
     expect(texto).toContain("log da sessão abaixo");
+  });
+});
+
+describe("agruparTurnosVisuais", () => {
+  it("devolve lista vazia quando não há blocos", () => {
+    expect(agruparTurnosVisuais([])).toEqual([]);
+  });
+
+  it("transforma atividades órfãs antes do usuário e no fim em cartões de assistente", () => {
+    const ativAntes: BlocoConversa = {
+      tipo: "atividade",
+      momento: "2026-12-06T10:00:00Z",
+      comandos: ["git status"],
+      arquivos: [],
+    };
+    const ativDepois: BlocoConversa = {
+      tipo: "atividade",
+      momento: "2026-12-06T10:02:00Z",
+      comandos: [],
+      arquivos: ["src/a.ts"],
+    };
+    const usuario: BlocoConversa = {
+      tipo: "usuario",
+      momento: "2026-12-06T10:01:00Z",
+      texto: "Olá",
+    };
+
+    expect(agruparTurnosVisuais([ativAntes, usuario, ativDepois])).toEqual([
+      { tipo: "assistente", momento: "2026-12-06T10:00:00Z", texto: "", atividades: [ativAntes] },
+      { tipo: "usuario", momento: "2026-12-06T10:01:00Z", texto: "Olá", imagens: undefined },
+      { tipo: "assistente", momento: "2026-12-06T10:02:00Z", texto: "", atividades: [ativDepois] },
+    ]);
+  });
+
+  it("agrupa múltiplos turnos intercalando falas, atividades e imagens", () => {
+    const img: ImagemSessao = { nome: "tela.png", mime: "image/png", dados_base64: "AQID" };
+    const a1: BlocoConversa = { tipo: "atividade", momento: "10:01", comandos: ["npm test"], arquivos: [] };
+    const a2: BlocoConversa = { tipo: "atividade", momento: "10:02", comandos: [], arquivos: ["a.ts"] };
+    const blocos: BlocoConversa[] = [
+      { tipo: "usuario", momento: "10:00", texto: "Rode os testes", imagens: [img] },
+      a1,
+      a2,
+      { tipo: "assistente", momento: "10:03", texto: "Passaram.", imagens: [img] },
+      { tipo: "usuario", momento: "10:04", texto: "Valeu" },
+      { tipo: "assistente", momento: "10:05", texto: "De nada." },
+    ];
+
+    expect(agruparTurnosVisuais(blocos)).toEqual([
+      { tipo: "usuario", momento: "10:00", texto: "Rode os testes", imagens: [img] },
+      { tipo: "assistente", momento: "10:03", texto: "Passaram.", imagens: [img], atividades: [a1, a2] },
+      { tipo: "usuario", momento: "10:04", texto: "Valeu", imagens: undefined },
+      { tipo: "assistente", momento: "10:05", texto: "De nada.", imagens: undefined, atividades: [] },
+    ]);
+  });
+
+  it("não mantém espaçamentos literais em px em sessoes.css", async () => {
+    const sessoesCss = await lerSessoesCss();
+    expect(sessoesCss.length).toBeGreaterThan(0);
+    const linhasComLiteral = sessoesCss
+      .split(/\r?\n/)
+      .filter((linha) => /^\s*(?:padding|margin|gap|row-gap|column-gap)[a-z-]*:\s*[^;]*\b[1-9]\d*px\b/.test(linha));
+    expect(linhasComLiteral).toEqual([]);
   });
 });

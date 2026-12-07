@@ -4,10 +4,10 @@ import { CAMINHO_VAULT_PLUGIN, mensagemImportacaoPlugin } from "./importarPlugin
 
 export function PainelImportarPlugin({
   encontrado,
-  onImportado,
+  aoImportar,
 }: {
   encontrado: boolean;
-  onImportado: (texto: string) => void;
+  aoImportar: (texto: string) => void;
 }) {
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -20,7 +20,7 @@ export function PainelImportarPlugin({
     try {
       const relatorio = await importarSegredosPlugin(senha);
       setSenha("");
-      onImportado(mensagemImportacaoPlugin(relatorio));
+      aoImportar(mensagemImportacaoPlugin(relatorio));
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {

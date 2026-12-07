@@ -6,6 +6,7 @@ import { mensagemDeErro } from "../../../api";
 import { linkResolver } from "../../../editor/apiNotas";
 import { LinkExterno } from "../../../links/ChipLink";
 import { ehUrlExterna } from "../../../links/urls";
+import type { DestinoNota } from "../../../editor/registroEditores";
 import { separarAlvo } from "../../../navegacao/sumario";
 import { avisar } from "../../comum/avisos";
 import { useKanban } from "../ContextoKanban";
@@ -16,6 +17,8 @@ interface PropsMarkdownComentario {
   texto: string;
   /** Caminho do ticket, base para resolver os [[wikilinks]] relativos. */
   caminhoTicket: string;
+  /** Navegação customizada para wikilinks (ex.: salvar rascunho e fechar o modal do ticket). */
+  aoAbrirNota?: (caminhoNota: string, destino?: DestinoNota) => void;
 }
 
 /**
@@ -25,8 +28,9 @@ interface PropsMarkdownComentario {
 export const MarkdownComentario = memo(function MarkdownComentario({
   texto,
   caminhoTicket,
+  aoAbrirNota: aoAbrirNotaProp,
 }: PropsMarkdownComentario) {
-  const { aoAbrirNota } = useKanban();
+  const { aoAbrirNota: aoAbrirNotaContexto } = useKanban();
   const markdown = useMemo(() => converterWikilinksParaMarkdown(texto), [texto]);
 
   const componentes = useMemo<Components>(() => {
@@ -37,7 +41,11 @@ export const MarkdownComentario = memo(function MarkdownComentario({
       linkResolver(separado.nota || caminhoTicket, caminhoTicket)
         .then((resolvido) => {
           if (resolvido) {
-            aoAbrirNota(resolvido, separado.destino ?? undefined, true);
+            if (aoAbrirNotaProp) {
+              aoAbrirNotaProp(resolvido, separado.destino ?? undefined);
+            } else {
+              aoAbrirNotaContexto(resolvido, separado.destino ?? undefined, true);
+            }
           } else {
             avisar("Nota não encontrada no cofre.", { tipo: "aviso" });
           }
@@ -95,7 +103,7 @@ export const MarkdownComentario = memo(function MarkdownComentario({
           />
         ),
     };
-  }, [aoAbrirNota, caminhoTicket]);
+  }, [aoAbrirNotaProp, aoAbrirNotaContexto, caminhoTicket]);
 
   return (
     <Markdown

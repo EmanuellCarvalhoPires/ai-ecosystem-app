@@ -1,12 +1,21 @@
-//! Catálogo de módulos opcionais: consulta explícita, pacote local e desinstalação.
+//! Catálogo de módulos opcionais: consulta explícita, pacote local, desinstalação e seam único `modulo_ui_comando`.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
-use crate::texto;
+use crate::{texto, EstadoApp};
 use ai_ecosystem_core::config::Config;
-use ai_ecosystem_core::modulos_opcionais::{self, CatalogoRemoto, ModuloInstalado};
+use ai_ecosystem_core::modulos_opcionais::{
+    self, CatalogoRemoto, ModuloInstalado, OpcoesChamada, TIMEOUT_CHAMADA_PADRAO,
+};
 use ai_ecosystem_core::pastas;
 use serde::Serialize;
+use serde_json::json;
+use tauri::{AppHandle, Emitter, State};
+
+/// Evento emitido sempre que um módulo opcional é instalado, atualizado ou desinstalado.
+pub(crate) const EVENTO_MODULOS_MUDARAM: &str = "modulos-mudaram";
 
 #[derive(Debug, Serialize)]
 pub(crate) struct ItemCatalogo {
@@ -32,54 +41,84 @@ fn cofre_se_houver() -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub(crate) fn modulos_listar() -> Result<Vec<ModuloInstalado>, String> {
-    modulos_opcionais::listar(&pasta_dados(), cofre_se_houver().as_deref()).map_err(texto)
+pub(crate) fn modulos_listar(estado: State<'_, EstadoApp>) -> Result<Vec<ModuloInstalado>, String> {
+    estado.host_modulos.listar().map_err(texto)
 }
 
 #[tauri::command]
-pub(crate) fn modulos_instalar_zip(
+pub(crate) async fn modulos_instalar_zip(
+    app: AppHandle,
+    estado: State<'_, EstadoApp>,
     caminho: String,
     sha256: Option<String>,
     tamanho: Option<u64>,
 ) -> Result<ModuloInstalado, String> {
-    modulos_opcionais::instalar_zip(
-        &pasta_dados(),
-        cofre_se_houver().as_deref(),
-        std::path::Path::new(&caminho),
-        sha256.as_deref(),
-        tamanho,
-    )
-    .map_err(texto)
+    let host = estado.host_modulos.clone();
+    let instalado = tokio::task::spawn_blocking(move || {
+        host.instalar_zip(std::path::Path::new(&caminho), sha256.as_deref(), tamanho)
+            .map_err(texto)
+    })
+    .await
+    .map_err(texto)??;
+    let _ = app.emit(EVENTO_MODULOS_MUDARAM, &instalado);
+    Ok(instalado)
 }
 
 #[tauri::command]
-pub(crate) fn modulos_desinstalar(id: String) -> Result<(), String> {
-    modulos_opcionais::desinstalar(&pasta_dados(), cofre_se_houver().as_deref(), &id).map_err(texto)
+pub(crate) async fn modulos_desinstalar(
+    app: AppHandle,
+    estado: State<'_, EstadoApp>,
+    id: String,
+) -> Result<(), String> {
+    let host = estado.host_modulos.clone();
+    let id_evento = id.clone();
+    tokio::task::spawn_blocking(move || host.desinstalar(&id).map_err(texto))
+        .await
+        .map_err(texto)??;
+    let _ = app.emit(
+        EVENTO_MODULOS_MUDARAM,
+        json!({ "id": id_evento, "removido": true }),
+    );
+    Ok(())
 }
 
 #[tauri::command]
-pub(crate) fn modulo_ativos_ui(id: String) -> Result<modulos_opcionais::AtivosUiModulo, String> {
-    modulos_opcionais::ler_ativos_ui(&pasta_dados(), &id).map_err(texto)
+pub(crate) fn modulo_ativos_ui(
+    estado: State<'_, EstadoApp>,
+    id: String,
+) -> Result<modulos_opcionais::AtivosUiModulo, String> {
+    estado.host_modulos.ler_ativos_ui(&id).map_err(texto)
 }
 
 #[tauri::command]
-pub(crate) fn modulo_ui_comando(
+pub(crate) async fn modulo_ui_comando(
+    app: AppHandle,
+    estado: State<'_, EstadoApp>,
     id: String,
     comando: String,
     argumentos: serde_json::Value,
+    timeout_ms: Option<u64>,
 ) -> Result<serde_json::Value, String> {
-    let cofre =
-        cofre_se_houver().ok_or_else(|| "O cofre ainda não está configurado.".to_string())?;
-    let sem_segredos = std::collections::BTreeMap::new();
-    modulos_opcionais::executar_ui_comando(
-        &pasta_dados(),
-        &cofre,
-        &id,
-        &comando,
-        argumentos,
-        &sem_segredos,
-    )
-    .map_err(texto)
+    let host = estado.host_modulos.clone();
+    let timeout = match timeout_ms {
+        Some(0) => None,
+        Some(ms) => Some(Duration::from_millis(ms)),
+        None => Some(TIMEOUT_CHAMADA_PADRAO),
+    };
+    let app_notif = app.clone();
+    let opcoes = OpcoesChamada {
+        timeout,
+        cancelar: None,
+        ao_notificar: Some(Arc::new(move |metodo, params| {
+            let _ = app_notif.emit(metodo, params);
+        })),
+    };
+    tokio::task::spawn_blocking(move || {
+        host.executar_ui_comando(&id, &comando, argumentos, &opcoes)
+            .map_err(texto)
+    })
+    .await
+    .map_err(texto)?
 }
 
 /// Baixa o catálogo só quando a pessoa pede. Não instala nada.
@@ -121,6 +160,8 @@ pub(crate) async fn modulos_consultar_catalogo(url: String) -> Result<Vec<ItemCa
 /// Baixa o zip anunciado e só instala se o tamanho e o SHA-256 baterem.
 #[tauri::command]
 pub(crate) async fn modulos_instalar_url(
+    app: AppHandle,
+    estado: State<'_, EstadoApp>,
     url: String,
     sha256: String,
     tamanho: u64,
@@ -155,18 +196,14 @@ pub(crate) async fn modulos_instalar_url(
     std::fs::create_dir_all(&pasta).map_err(|erro| erro.to_string())?;
     let caminho = pasta.join("pacote.zip");
     std::fs::write(&caminho, &bytes).map_err(|erro| erro.to_string())?;
-    let cofre = cofre_se_houver();
-    let dados = pasta_dados();
-    tokio::task::spawn_blocking(move || {
-        modulos_opcionais::instalar_zip(
-            &dados,
-            cofre.as_deref(),
-            &caminho,
-            Some(&sha256),
-            Some(tamanho),
-        )
-        .map_err(texto)
+    let host = estado.host_modulos.clone();
+    let _ = cofre_se_houver();
+    let instalado = tokio::task::spawn_blocking(move || {
+        host.instalar_zip(&caminho, Some(&sha256), Some(tamanho))
+            .map_err(texto)
     })
     .await
-    .map_err(|erro| erro.to_string())?
+    .map_err(texto)??;
+    let _ = app.emit(EVENTO_MODULOS_MUDARAM, &instalado);
+    Ok(instalado)
 }

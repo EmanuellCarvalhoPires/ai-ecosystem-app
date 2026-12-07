@@ -2,16 +2,13 @@
 //!
 //! Só leitura: nada aqui grava transcripts, checkpoints nem notas.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ai_ecosystem_core::config::Config;
 use ai_ecosystem_core::integracao::pasta_pessoal;
 use ai_ecosystem_core::pastas::pasta_dados;
-use ai_ecosystem_logs::antigravity_sync::homes_antigravity;
-use ai_ecosystem_logs::grok::pasta_projetos_grok;
-use ai_ecosystem_logs::sessoes::{self, BrutoSessao, DetalheSessao, ResumoSessao};
+use ai_ecosystem_logs::sessoes::{self, BrutoSessao, DetalheSessao, FontesSessoes, ResumoSessao};
 use serde_json::{Map, Value};
 use tauri::State;
 
@@ -25,34 +22,19 @@ const LIMITE_LISTA: usize = 300;
 /// Teto do que a interface pode pedir com "Carregar mais".
 const LIMITE_LISTA_MAXIMO: usize = 1500;
 
-/// Pasta do Claude (pela configuração ou `<pasta pessoal>\.claude`) e homes do Antigravity.
-fn pastas_das_sessoes() -> (PathBuf, Vec<PathBuf>) {
+/// Fontes das sessões para os três agentes (Claude Code, Antigravity e Grok Build).
+fn fontes_das_sessoes() -> FontesSessoes {
     let pessoal = pasta_pessoal();
     let configurada = Config::carregar(&pasta_dados())
         .ok()
         .flatten()
         .and_then(|config| config.logs.pasta_claude);
-    let pasta_claude = configurada.unwrap_or_else(|| pessoal.join(".claude"));
-    (pasta_claude, homes_antigravity(&pessoal))
-}
-
-/// Pasta dos projetos do Grok Build (`<pasta pessoal>\.cursor\projects`).
-fn pasta_grok() -> PathBuf {
-    pasta_projetos_grok(&pasta_pessoal())
-}
-
-/// A sessão é do Grok Build?
-fn eh_grok(agente: &str) -> bool {
-    agente == sessoes::AGENTE_GROK
+    FontesSessoes::padrao(&pessoal, configurada)
 }
 
 /// Caminho do log de qualquer agente: Claude Code, Antigravity ou Grok Build.
 fn caminho_do_log(agente: &str, id: &str) -> Result<String, String> {
-    if eh_grok(agente) {
-        return sessoes::caminho_sessao_grok(&pasta_grok(), id);
-    }
-    let (pasta_claude, homes) = pastas_das_sessoes();
-    sessoes::caminho_sessao(&pasta_claude, &homes, agente, id)
+    sessoes::caminho_sessao(&fontes_das_sessoes(), agente, id)
 }
 
 fn agora_ms() -> u64 {
@@ -114,13 +96,9 @@ fn afinidade_da_nota(
 pub async fn sessoes_listar(limite: Option<usize>) -> Result<Vec<ResumoSessao>, String> {
     let limite = limite.unwrap_or(LIMITE_LISTA).clamp(1, LIMITE_LISTA_MAXIMO);
     em_segundo_plano(move || {
-        let (pasta_claude, homes) = pastas_das_sessoes();
+        let fontes = fontes_das_sessoes();
         let desde = agora_ms().saturating_sub(JANELA_LISTA_MS);
-        let mut lista = sessoes::listar_sessoes(&pasta_claude, &homes, desde, limite);
-        lista.extend(sessoes::listar_sessoes_grok(&pasta_grok(), desde));
-        lista.sort_by_key(|s| std::cmp::Reverse(s.mtime_ms));
-        lista.truncate(limite);
-        Ok(lista)
+        Ok(sessoes::listar_sessoes(&fontes, desde, limite))
     })
     .await
 }
@@ -128,27 +106,13 @@ pub async fn sessoes_listar(limite: Option<usize>) -> Result<Vec<ResumoSessao>, 
 /// Lê uma sessão por inteiro: resumo e linha do tempo.
 #[tauri::command]
 pub async fn sessao_ler(agente: String, id: String) -> Result<DetalheSessao, String> {
-    em_segundo_plano(move || {
-        if eh_grok(&agente) {
-            return sessoes::ler_sessao_grok(&pasta_grok(), &id);
-        }
-        let (pasta_claude, homes) = pastas_das_sessoes();
-        sessoes::ler_sessao(&pasta_claude, &homes, &agente, &id)
-    })
-    .await
+    em_segundo_plano(move || sessoes::ler_sessao(&fontes_das_sessoes(), &agente, &id)).await
 }
 
 /// Lê o conteúdo bruto da sessão (JSONL do Claude Code ou do Grok Build, ou JSONL/.db do Antigravity).
 #[tauri::command]
 pub async fn sessao_bruto(agente: String, id: String) -> Result<BrutoSessao, String> {
-    em_segundo_plano(move || {
-        if eh_grok(&agente) {
-            return sessoes::ler_sessao_bruto_grok(&pasta_grok(), &id);
-        }
-        let (pasta_claude, homes) = pastas_das_sessoes();
-        sessoes::ler_sessao_bruto(&pasta_claude, &homes, &agente, &id)
-    })
-    .await
+    em_segundo_plano(move || sessoes::ler_sessao_bruto(&fontes_das_sessoes(), &agente, &id)).await
 }
 
 /// Caminho absoluto do arquivo de log da sessão (JSONL ou `.db`), sem ler o conteúdo.
@@ -245,10 +209,10 @@ pub async fn sessao_nota_log(
     id: String,
 ) -> Result<Option<String>, String> {
     sessoes::validar_id(&id)?;
-    let alca = Arc::clone(&estado.alca_busca);
+    let alca = Arc::clone(&estado.alcas.busca);
     em_segundo_plano(move || {
-        let (pasta_claude, _) = pastas_das_sessoes();
-        let host_id = ai_ecosystem_logs::localizador::Localizador::novo(pasta_claude)
+        let fontes = fontes_das_sessoes();
+        let host_id = ai_ecosystem_logs::localizador::Localizador::novo(fontes.pasta_claude)
             .ler_sessao_json(&id)
             .and_then(|s| s.host_session_id);
         Ok(alca

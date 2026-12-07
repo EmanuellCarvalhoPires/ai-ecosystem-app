@@ -1,82 +1,37 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Download, Package, RefreshCw, Trash2 } from "lucide-react";
-import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { mensagemDeErro } from "../../api";
+import {
+  consultarCatalogoModulos,
+  desinstalarModulo,
+  instalarModuloUrl,
+  instalarModuloZip,
+  URL_CATALOGO_MODULOS,
+  useModulosInstalados,
+  type ItemCatalogo,
+} from "../../casca/pacotesInstalados";
 import { Retorno, useRetorno } from "../../componentes/Retorno";
+import { mensagemDeErro } from "../../transporte/ipc";
 import { situacaoCatalogo } from "./catalogoModulos";
 import { Carregando } from "./comum";
 
-interface ModuloInstalado {
-  id: string;
-  nome: string;
-  versao: string;
-  descricao: string;
-  tem_tools_ia: boolean;
-  entrevista_pendente: boolean;
-}
-
-interface ItemCatalogo {
-  id: string;
-  nome: string;
-  descricao: string;
-  versao: string;
-  tem_tools_ia: boolean;
-  url_zip: string;
-  tamanho_bytes: number;
-  sha256: string;
-}
-
-const URL_CATALOGO_GITHUB =
-  "https://raw.githubusercontent.com/EmanuellCarvalhoPires/ai-ecosystem-modulos/main/catalogo.json";
-
-function listar(): Promise<ModuloInstalado[]> {
-  return invoke<ModuloInstalado[]>("modulos_listar");
-}
-
-function instalarZip(caminho: string): Promise<ModuloInstalado> {
-  return invoke<ModuloInstalado>("modulos_instalar_zip", { caminho, sha256: null, tamanho: null });
-}
-
-function desinstalar(id: string): Promise<void> {
-  return invoke<void>("modulos_desinstalar", { id });
-}
-
-function consultar(url: string): Promise<ItemCatalogo[]> {
-  return invoke<ItemCatalogo[]>("modulos_consultar_catalogo", { url });
-}
-
-function instalarUrl(item: ItemCatalogo): Promise<ModuloInstalado> {
-  return invoke<ModuloInstalado>("modulos_instalar_url", {
-    url: item.url_zip,
-    sha256: item.sha256,
-    tamanho: item.tamanho_bytes,
-  });
-}
-
 export function SecaoCatalogoModulos() {
-  const [instalados, setInstalados] = useState<ModuloInstalado[] | null>(null);
-  const [url, setUrl] = useState(URL_CATALOGO_GITHUB);
+  const { modulos: instalados, carregado, erro: erroCarga } = useModulosInstalados();
+  const [url, setUrl] = useState(URL_CATALOGO_MODULOS);
   const [catalogo, setCatalogo] = useState<ItemCatalogo[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const retorno = useRetorno();
   const { mostrarErro, mostrarSucesso, limpar } = retorno;
 
-  const carregar = useCallback(async () => {
-    try {
-      setInstalados(await listar());
-    } catch (erro) {
-      mostrarErro(mensagemDeErro(erro));
-    }
-  }, [mostrarErro]);
-
   useEffect(() => {
-    void carregar();
-  }, [carregar]);
+    if (erroCarga) {
+      mostrarErro(erroCarga);
+    }
+  }, [erroCarga, mostrarErro]);
 
   useEffect(() => {
     let ativo = true;
-    consultar(URL_CATALOGO_GITHUB)
+    consultarCatalogoModulos(URL_CATALOGO_MODULOS)
       .then((lista) => {
         if (ativo) setCatalogo(lista);
       })
@@ -99,9 +54,8 @@ export function SecaoCatalogoModulos() {
       });
       if (typeof escolha !== "string") return;
       setOcupado(true);
-      const modulo = await instalarZip(escolha);
+      const modulo = await instalarModuloZip(escolha);
       mostrarSucesso(`${modulo.nome} instalado.`);
-      await carregar();
     } catch (erro) {
       mostrarErro(mensagemDeErro(erro));
     } finally {
@@ -118,7 +72,7 @@ export function SecaoCatalogoModulos() {
     }
     setOcupado(true);
     try {
-      setCatalogo(await consultar(endereco));
+      setCatalogo(await consultarCatalogoModulos(endereco));
     } catch (erro) {
       mostrarErro(mensagemDeErro(erro));
     } finally {
@@ -130,9 +84,8 @@ export function SecaoCatalogoModulos() {
     limpar();
     setOcupado(true);
     try {
-      const modulo = await instalarUrl(item);
+      const modulo = await instalarModuloUrl(item);
       mostrarSucesso(`${modulo.nome} instalado.`);
-      await carregar();
     } catch (erro) {
       mostrarErro(mensagemDeErro(erro));
     } finally {
@@ -144,9 +97,8 @@ export function SecaoCatalogoModulos() {
     limpar();
     setOcupado(true);
     try {
-      await desinstalar(id);
+      await desinstalarModulo(id);
       mostrarSucesso(`${nome} desinstalado.`);
-      await carregar();
     } catch (erro) {
       mostrarErro(mensagemDeErro(erro));
     } finally {
@@ -154,7 +106,7 @@ export function SecaoCatalogoModulos() {
     }
   }
 
-  if (instalados === null) {
+  if (!carregado && instalados.length === 0) {
     return (
       <section className="secao-config" id="cfg-catalogo-modulos">
         <Carregando />
@@ -227,7 +179,7 @@ export function SecaoCatalogoModulos() {
         {catalogo !== null && catalogo.length > 0 && (
           <ul className="lista-simples">
             {catalogo.map((item) => {
-              const situacao = situacaoCatalogo(item, instalados);
+              const situacao = situacaoCatalogo(item, [...instalados]);
               return (
                 <li key={item.id}>
                   <strong>{item.nome}</strong>

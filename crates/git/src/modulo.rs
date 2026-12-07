@@ -3384,10 +3384,6 @@ impl ModuloNativo for ModuloGit {
             "tools": self.catalogo.len(),
         })
     }
-
-    fn tools_assumidas(&self) -> bool {
-        true
-    }
 }
 
 /// Fábrica padrão para registrar o módulo `ai-git-tools` no [`ai_ecosystem_core::servico::Servico`].

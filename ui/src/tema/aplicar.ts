@@ -1,5 +1,6 @@
-import { aoMudarAparencia, lerAparencia } from "../api";
+import { EVENTO_APARENCIA, lerAparencia } from "../api";
 import type { AparenciaAtiva, ModoTema } from "../api";
+import { escutarEventoTauri } from "../estado/armazem";
 import { sincronizarBarraDeTitulo } from "./barraTitulo";
 import { resolverModo } from "./variaveis";
 
@@ -66,9 +67,5 @@ export async function iniciarTema(): Promise<void> {
   }
   if (assinado) return;
   assinado = true;
-  try {
-    await aoMudarAparencia(aplicarAparencia);
-  } catch {
-    // erro na assinatura é ignorado
-  }
+  escutarEventoTauri<AparenciaAtiva>(EVENTO_APARENCIA, aplicarAparencia);
 }

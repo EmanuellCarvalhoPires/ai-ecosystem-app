@@ -4,6 +4,7 @@
 .tela {
   height: 100%;
   overflow: hidden;
+  background: var(--bg);
 }
 
 .barra-titulo-janela {
@@ -12,6 +13,23 @@
   position: relative;
   padding-right: calc(3 * 44px + var(--space-2));
   user-select: none;
+}
+
+.barra-titulo-selo {
+  width: calc(var(--space-4) + var(--space-1));
+  height: calc(var(--space-4) + var(--space-1));
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.barra-titulo-separador {
+  color: var(--text-muted);
+  flex: none;
 }
 
 .centro {
@@ -31,7 +49,7 @@
 
 /* Linha de erro com altura reservada: a mensagem aparece sem empurrar os botões. */
 .linha-erro {
-  min-height: 3lh;
+  min-height: 20px;
   display: flex;
   align-items: flex-start;
 }
@@ -44,14 +62,150 @@
   margin-left: calc(-1 * var(--space-2));
 }
 
+.botao-link-alvo:hover,
 .botao-link-alvo:focus-visible {
   text-decoration: underline;
 }
 
+/* Passo 1: caminho selecionado e confirmação positiva sem duplicação. */
+.caixa-caminho-cofre {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.confirmacao-positiva {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Indicador visual + textual de força/comprimento da senha (GPU-only). */
+.forca-senha {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.forca-senha-trilha {
+  height: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.forca-senha-preenchimento {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  transform-origin: left center;
+  transform: scaleX(var(--forca-escala, 0));
+  transition: transform var(--duracao-micro-rapida) var(--curva-micro-entrada);
+}
+
+.forca-senha[data-nivel="curta"] .forca-senha-preenchimento {
+  background: var(--danger);
+}
+
+.forca-senha[data-nivel="minima"] .forca-senha-preenchimento {
+  background: var(--warning);
+}
+
+.forca-senha[data-nivel="boa"] .forca-senha-preenchimento,
+.forca-senha[data-nivel="forte"] .forca-senha-preenchimento {
+  background: var(--success);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .forca-senha-preenchimento {
+    transition: none;
+  }
+}
+
+/* Caixa única de senha: input sem borda própria e botão do olho embutido à direita. */
+.campo-senha,
 .campo-com-botao {
   display: flex;
-  gap: var(--space-2);
   align-items: center;
+  gap: 0;
+  flex-wrap: nowrap;
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding-right: var(--space-1);
+}
+
+.campo-senha:focus-within,
+.campo-com-botao:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-color: var(--accent);
+}
+
+.campo-senha:has(input:disabled),
+.campo-com-botao:has(input:disabled) {
+  background: var(--disabled-bg);
+  border-color: var(--border);
+}
+
+.campo-senha:has(input[aria-invalid="true"]),
+.campo-com-botao:has(input[aria-invalid="true"]) {
+  border-color: var(--danger);
+}
+
+.campo-senha .campo,
+.campo-com-botao .campo {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 38px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+}
+
+.campo-senha .campo:focus-visible,
+.campo-com-botao .campo:focus-visible {
+  outline: none;
+}
+
+.botao-mostrar-senha,
+.campo-senha .botao-icone {
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-8);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.botao-mostrar-senha:hover,
+.campo-senha .botao-icone:hover {
+  background: var(--hover);
+  color: var(--text);
+  border: none;
+}
+
+.botao-mostrar-senha:focus-visible,
+.campo-senha .botao-icone:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .botao-icone {
@@ -130,85 +284,288 @@
   color: var(--text);
 }
 
-/* Assistente: o formulário ocupa a coluna do conteúdo e os botões ficam sempre à vista. */
-.assistente {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  flex-wrap: nowrap;
+/* Assistente de configuração inicial: cartão centralizado elevado com trilha horizontal. */
+.cartao-assistente {
+  width: 100%;
+  max-width: 600px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  overflow: clip;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
 }
 
-.conteudo {
-  min-height: 0;
-  overflow-y: auto;
+.trilha-passos {
+  border-bottom: 1px solid var(--border);
+  padding: calc(var(--space-4) + var(--space-1) / 2) calc(var(--space-6) + var(--space-1));
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-2) + var(--space-1) / 2);
+}
+
+.trilha-passo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.trilha-passo-circulo {
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--sidebar);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex: none;
+}
+
+.trilha-passo-feito .trilha-passo-circulo {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--on-accent);
+}
+
+.trilha-passo-atual .trilha-passo-circulo {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.trilha-passo-rotulo {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.trilha-passo-atual .trilha-passo-rotulo {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.trilha-passo-feito .trilha-passo-rotulo {
+  color: var(--text);
+}
+
+.trilha-conector {
+  flex: 1;
+  height: 1px;
+  min-width: var(--space-2);
+  background: var(--border);
 }
 
 .assistente-formulario {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
-  flex: 1;
 }
 
-.linha-botoes-assistente {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-  padding: var(--space-3) 0;
+.assistente-corpo {
+  padding: calc(var(--space-6) + var(--space-1)) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.assistente-corpo h1 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.assistente-corpo .descricao {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-muted);
+}
+
+.cartao-assistente .cartao {
   background: var(--bg);
-  border-top: 1px solid var(--border);
 }
 
-.nome-pasta {
-  display: block;
+.checkbox-linha {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.checkbox-linha input {
+  accent-color: var(--accent);
+  width: var(--space-4);
+  height: var(--space-4);
+  margin: 0;
+  cursor: pointer;
+}
+
+.assistente-rodape {
+  background: var(--sidebar);
+  border-top: 1px solid var(--border);
+  padding: var(--space-4) var(--space-8);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+@media (max-width: 800px) {
+  .assistente-rodape {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+}
+
+@media (max-width: 560px) {
+  .trilha-passos {
+    padding: var(--space-3) var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .trilha-passo:not(.trilha-passo-atual) .trilha-passo-rotulo {
+    display: none;
+  }
+
+  .assistente-corpo {
+    padding: var(--space-6) var(--space-4);
+  }
+
+  .assistente-rodape {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+/* Tela de destravar: cartão centralizado elevado sobre o fundo. */
+.cartao-destravar {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8);
+  box-shadow: var(--shadow-pop);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.destravar-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.destravar-selo {
+  width: calc(var(--space-8) + var(--space-2));
+  height: calc(var(--space-8) + var(--space-2));
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.pilula-cofre {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--space-1) + var(--space-1) / 2);
+  padding: var(--space-1) calc(var(--space-2) + var(--space-1) / 2);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  max-width: 220px;
+}
+
+.pilula-cofre svg {
+  flex: none;
+}
+
+.pilula-cofre span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.passo > div {
-  min-width: 0;
+.destravar-cabecalho {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-1) + var(--space-1) / 2);
+  margin-bottom: var(--space-4);
 }
 
-@media (max-width: 800px) {
-  .assistente {
-    flex-direction: column;
-  }
+.cartao-destravar h1 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
 
-  /* Em janela estreita, os passos viram uma trilha horizontal compacta. */
-  .passos {
-    flex: none;
-    max-width: none;
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    overflow-x: auto;
-  }
+.cartao-destravar .descricao {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-muted);
+}
 
-  .passos-rotulo,
-  .passo strong + span {
-    display: none;
-  }
+.destravar-aviso {
+  margin-bottom: var(--space-4);
+}
 
-  .passo {
-    flex: none;
-    align-items: center;
-    padding: var(--space-1) var(--space-2);
-  }
+.destravar-formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
 
-  .conteudo {
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: var(--space-4);
-    gap: var(--space-4);
-  }
+.botao-destravar {
+  width: 100%;
+  height: 38px;
+}
 
-  .assistente-formulario {
-    gap: var(--space-4);
-  }
+.destravar-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: var(--space-1) auto 0;
+  min-height: var(--space-8);
+  text-decoration: underline;
+  font-size: 12px;
+}
+
+.destravar-rodape {
+  border-top: 1px solid var(--border);
+  padding-top: calc(var(--space-3) + var(--space-1) / 2);
+  margin-top: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--space-1) + var(--space-1) / 2);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+}
+
+.destravar-rodape svg {
+  flex: none;
 }
 
 /* Status. */

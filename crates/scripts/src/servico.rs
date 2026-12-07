@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use ai_ecosystem_core::compartilhado::ServicosCompartilhados;
 use ai_ecosystem_core::config::ConfigScripts;
 use ai_ecosystem_core::contrato::resultado_texto;
-use ai_ecosystem_core::redacao::Redator;
+use ai_ecosystem_core::protecao::{redigir, Redator};
 use ai_ecosystem_core::segredos::CofreSegredos;
 use serde_json::{json, Value};
 
@@ -23,6 +24,7 @@ pub struct ServicoScripts {
     pasta_cofre: PathBuf,
     config: ConfigScripts,
     cofre: Arc<dyn Fn() -> Option<Arc<dyn CofreSegredos>> + Send + Sync>,
+    redator_fn: Arc<dyn Fn() -> Option<Redator> + Send + Sync>,
     cache_declarados: Mutex<Option<Vec<String>>>,
 }
 
@@ -255,6 +257,23 @@ impl ServicoScripts {
             pasta_cofre,
             config,
             cofre,
+            redator_fn: Arc::new(|| None),
+            cache_declarados: Mutex::new(None),
+        }
+    }
+
+    /// Inicializa o serviço ligado aos serviços compartilhados do núcleo (cofre e redator).
+    pub fn novo_com_servicos(
+        pasta_cofre: PathBuf,
+        config: ConfigScripts,
+        servicos: Arc<ServicosCompartilhados>,
+    ) -> Self {
+        let servicos_cofre = Arc::clone(&servicos);
+        Self {
+            pasta_cofre,
+            config,
+            cofre: Arc::new(move || servicos_cofre.cofre()),
+            redator_fn: Arc::new(move || servicos.redator()),
             cache_declarados: Mutex::new(None),
         }
     }
@@ -446,13 +465,14 @@ impl ServicoScripts {
         };
 
         let cofre_redator = cofre_opt.clone();
+        let redator_externo = (self.redator_fn)();
         let redator: Redator = Arc::new(move |texto: &str| {
             let mascarado = if let Some(ref c) = cofre_redator {
                 c.redigir(texto)
             } else {
                 texto.to_string()
             };
-            ai_ecosystem_core::redacao::redigir_externo(&mascarado)
+            redigir(&mascarado, redator_externo.as_ref())
         });
 
         let entrada = EntradaExecucao {

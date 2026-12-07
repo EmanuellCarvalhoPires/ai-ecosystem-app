@@ -25,9 +25,11 @@ import type { PropsVisualizador } from "../../arquivos/visualizadores";
 import { LogoGraphify } from "../../componentes/LogoGraphify";
 import { ScreenHeader } from "../../componentes/ScreenHeader";
 import { MenuContexto, type ItemMenu } from "../../casca/MenuContexto";
+import { useEventoTauri } from "../../estado/armazem";
 import { avisar } from "../comum/avisos";
 import {
   contagensArtefatosGraphify,
+  EVENTO_GRAPHIFY_MUDOU,
   extrairResumoExtracaoRelatorio,
   filtrarArtefatosGraphify,
   formatarDataExecucao,
@@ -39,7 +41,6 @@ import {
   graphifyLerArtefato,
   graphifyLerWikiArtigo,
   graphifyReapontar,
-  aoMudarGraphify,
   lerVisaoResumida,
   prepararHtmlGrafoParaTema,
   resumirPerguntaGraphify,
@@ -165,26 +166,13 @@ export function TelaGraphify({ caminho, ativo, aoAbrirNota }: PropsVisualizador)
     void carregar();
   }, [carregar]);
 
-  useEffect(() => {
-    let ativoOuvinte = true;
-    let parar: (() => void) | null = null;
-    void aoMudarGraphify((caminhos) => {
-      if (!ativoOuvinte) return;
-      const normalizado = caminho.replace(/\\/g, "/");
-      if (caminhos.some((c) => c.replace(/\\/g, "/") === normalizado)) {
-        setHtmlGrafo(null);
-        void carregar();
-      }
-    })
-      .then((fn) => {
-        parar = fn;
-      })
-      .catch(() => undefined);
-    return () => {
-      ativoOuvinte = false;
-      parar?.();
-    };
-  }, [caminho, carregar]);
+  useEventoTauri<string[]>(EVENTO_GRAPHIFY_MUDOU, (caminhos) => {
+    const normalizado = caminho.replace(/\\/g, "/");
+    if (caminhos.some((c) => c.replace(/\\/g, "/") === normalizado)) {
+      setHtmlGrafo(null);
+      void carregar();
+    }
+  });
 
   const carregarHtmlGrafo = useCallback(async () => {
     if (!estado?.tem_graph_html) return;

@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState } from "react";
-import { aoMudarEstado, lerEstado, mensagemDeErro, type EstadoServico } from "./api";
+import { EVENTO_ESTADO, lerEstado, mensagemDeErro, type EstadoServico } from "./api";
+import { useEventoTauri } from "./estado/armazem";
 import { Casca } from "./casca/Casca";
 import { BarraTituloJanela } from "./componentes/BarraTituloJanela";
 import { ModalCodigoPendente } from "./componentes/ModalCodigoPendente";
@@ -14,7 +15,6 @@ export function App() {
 
   useEffect(() => {
     let ativo = true;
-    let pararDeOuvir: (() => void) | null = null;
     lerEstado()
       .then((e) => {
         if (ativo) setEstado(e);
@@ -22,22 +22,12 @@ export function App() {
       .catch((e: unknown) => {
         if (ativo) setErro(mensagemDeErro(e));
       });
-    aoMudarEstado((e) => {
-      if (ativo) setEstado(e);
-    })
-      .then((parar) => {
-        if (ativo) {
-          pararDeOuvir = parar;
-        } else {
-          parar();
-        }
-      })
-      .catch(() => undefined);
     return () => {
       ativo = false;
-      pararDeOuvir?.();
     };
   }, []);
+
+  useEventoTauri<EstadoServico>(EVENTO_ESTADO, setEstado);
 
   if (erro) {
     return (

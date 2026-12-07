@@ -1,39 +1,36 @@
-import { useSyncExternalStore } from "react";
+import { criarArmazem, useArmazem } from "../estado/armazem";
+import { confirmar } from "./DialogoConfirmacao";
 
 /**
  * Registro das alterações não salvas de cada tela com formulários (hoje só Configurações).
  * Os formulários marcam aqui quando ficam sujos; o menu de seções consulta antes de trocar.
  */
-const pendentes = new Map<string, boolean>();
-const inscritos = new Set<() => void>();
-function avisar(): void {
-  for (const cb of [...inscritos]) cb();
-}
+const armazem = criarArmazem<ReadonlySet<string>>(new Set());
 
 /** Marca ou desmarca as alterações pendentes da tela. */
 export function marcarAlteracoes(tela: string, sujo: boolean): void {
-  if ((pendentes.get(tela) ?? false) === sujo) return;
-  if (sujo) pendentes.set(tela, true);
-  else pendentes.delete(tela);
-  avisar();
+  armazem.definir((atual) => {
+    if (atual.has(tela) === sujo) return atual;
+    const proximo = new Set(atual);
+    if (sujo) proximo.add(tela);
+    else proximo.delete(tela);
+    return proximo;
+  });
 }
 
 /** Há alterações não salvas na tela? */
 export function haAlteracoesPendentes(tela: string): boolean {
-  return pendentes.get(tela) ?? false;
+  return armazem.ler().has(tela);
 }
 
 /** Inscreve um aviso de mudança; devolve a função que cancela. */
 export function inscreverAlteracoes(cb: () => void): () => void {
-  inscritos.add(cb);
-  return () => {
-    inscritos.delete(cb);
-  };
+  return armazem.assinar(cb);
 }
 
 /** Estado das alterações pendentes da tela, atualizado quando algum formulário muda. */
 export function useAlteracoesPendentes(tela: string): boolean {
-  return useSyncExternalStore(inscreverAlteracoes, () => haAlteracoesPendentes(tela));
+  return useArmazem(armazem, (atual) => atual.has(tela));
 }
 
 /** Texto do aviso ao sair de uma seção com alterações não salvas. */
@@ -54,4 +51,9 @@ export async function podeSairDaTela(
 ): Promise<boolean> {
   if (!haAlteracoesPendentes(tela)) return true;
   return confirmador({ ...AVISO_DESCARTAR, perigosa: true });
+}
+
+/** Pergunta ao usuário (com o diálogo do app) se pode sair da seção com alterações não salvas. */
+export function confirmarSaidaDaTela(tela: string): Promise<boolean> {
+  return podeSairDaTela(tela, confirmar);
 }

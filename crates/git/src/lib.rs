@@ -4,6 +4,7 @@
 
 pub mod aliases;
 pub mod cadastro;
+pub mod coordenador;
 pub mod credencial;
 pub mod erros;
 pub mod executor;
@@ -25,4 +26,5 @@ pub mod versoes;
 /// Id do módulo nativo (igual ao `module_id` do plugin descontinuado).
 pub const MODULO: &str = "ai-git-tools";
 
+pub use coordenador::{AmbienteGit, ConfigAgendador, CoordenadorGit, OuvinteEventosGit};
 pub use modulo::{ConfigModuloGit, FabricaGit, ModuloGit};

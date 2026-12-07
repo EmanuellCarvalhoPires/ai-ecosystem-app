@@ -1,10 +1,7 @@
-//! Clientes do app: tokens próprios por agente e tokens do plugin cifrados.
+//! Clientes do app: tokens próprios por agente.
 //!
-//! Cada agente tem um token próprio do app (guardado só como hash SHA-256). O token do plugin que o
-//! agente usava antes fica cifrado com uma chave derivada da senha de abertura do app, para poder
-//! voltar o agente ao plugin. O app só conhece a senha quando o usuário destrava.
+//! Cada agente tem um token próprio do app (guardado só como hash SHA-256).
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -12,7 +9,7 @@ use std::sync::RwLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::cripto::{bytes_aleatorios, cifrar_bytes, decifrar_bytes};
+use crate::cripto::bytes_aleatorios;
 pub use crate::cripto::{derivar_chave, Chave};
 use crate::erros::{ErroNucleo, Resultado};
 use crate::pastas::{gravar_atomico, ARQUIVO_CLIENTES};
@@ -30,30 +27,7 @@ pub fn gerar_token() -> String {
     format!("{PREFIXO_TOKEN}{}", hex::encode(bytes_aleatorios(32)))
 }
 
-/// Texto cifrado (ChaCha20-Poly1305) e o nonce usado, ambos em hexadecimal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TokenCifrado {
-    pub nonce: String,
-    pub cifrado: String,
-}
-
-fn cifrar(chave: &Chave, texto: &str) -> Resultado<TokenCifrado> {
-    let (nonce, cifrado) = cifrar_bytes(chave, texto.as_bytes(), b"")?;
-    Ok(TokenCifrado {
-        nonce: hex::encode(nonce),
-        cifrado: hex::encode(cifrado),
-    })
-}
-
-fn decifrar(chave: &Chave, token: &TokenCifrado) -> Resultado<String> {
-    let erro = || ErroNucleo::Cifra("a senha não confere com a dos tokens guardados".to_string());
-    let nonce = hex::decode(&token.nonce).map_err(|_| erro())?;
-    let cifrado = hex::decode(&token.cifrado).map_err(|_| erro())?;
-    let aberto = decifrar_bytes(chave, &nonce, &cifrado, b"").map_err(|_| erro())?;
-    String::from_utf8(aberto.to_vec()).map_err(|_| erro())
-}
-
-/// Um cliente do app (um agente) e os tokens do plugin que ele usava.
+/// Um cliente do app (um agente).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cliente {
     pub id: String,
@@ -62,9 +36,6 @@ pub struct Cliente {
     pub token_hash: String,
     pub dica: String,
     pub criado_em: String,
-    /// Chave = nome da entrada de registro do MCP no agente (ex.: "AI-Ecosystem").
-    #[serde(default)]
-    pub tokens_plugin: BTreeMap<String, TokenCifrado>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,7 +52,6 @@ pub struct ClienteResumo {
     pub agente: String,
     pub dica: String,
     pub criado_em: String,
-    pub tem_token_plugin: bool,
 }
 
 /// Quem fez a chamada, depois de autenticado.
@@ -140,24 +110,13 @@ impl Clientes {
         hex::decode(&self.arquivo.sal).unwrap_or_default()
     }
 
-    /// Emite um token novo para o agente e guarda os tokens do plugin cifrados.
+    /// Emite um token novo para o agente.
     /// Devolve o token em texto: esta é a única vez em que ele existe.
-    pub fn emitir(
-        &mut self,
-        nome: &str,
-        agente: &str,
-        tokens_plugin: &BTreeMap<String, String>,
-        chave: &Chave,
-    ) -> Resultado<String> {
+    pub fn emitir(&mut self, nome: &str, agente: &str) -> Resultado<String> {
         let token = gerar_token();
         let token_hash = hash_token(&token);
         let dica: String = token.chars().take(10).collect();
         let criado_em = chrono::Utc::now().to_rfc3339();
-
-        let mut cifrados = BTreeMap::new();
-        for (entrada, texto) in tokens_plugin {
-            cifrados.insert(entrada.clone(), cifrar(chave, texto)?);
-        }
 
         if let Some(existente) = self
             .arquivo
@@ -168,7 +127,6 @@ impl Clientes {
             existente.token_hash = token_hash;
             existente.dica = dica;
             existente.criado_em = criado_em;
-            existente.tokens_plugin.extend(cifrados);
         } else {
             self.arquivo.clientes.push(Cliente {
                 id: hex::encode(bytes_aleatorios(8)),
@@ -177,66 +135,10 @@ impl Clientes {
                 token_hash,
                 dica,
                 criado_em,
-                tokens_plugin: cifrados,
             });
         }
         self.salvar()?;
         Ok(token)
-    }
-
-    /// Tokens do plugin do agente, decifrados (agente ausente: mapa vazio).
-    pub fn tokens_plugin_do_agente(
-        &self,
-        agente: &str,
-        chave: &Chave,
-    ) -> Resultado<BTreeMap<String, String>> {
-        let mut saida = BTreeMap::new();
-        if let Some(cliente) = self.cliente_do_agente(agente) {
-            for (entrada, cifrado) in &cliente.tokens_plugin {
-                saida.insert(entrada.clone(), decifrar(chave, cifrado)?);
-            }
-        }
-        Ok(saida)
-    }
-
-    /// Primeiro token do plugin (ordem do mapa) do cliente, decifrado.
-    pub fn token_plugin(&self, cliente_id: &str, chave: &Chave) -> Resultado<Option<String>> {
-        let Some(cliente) = self.arquivo.clientes.iter().find(|c| c.id == cliente_id) else {
-            return Ok(None);
-        };
-        match cliente.tokens_plugin.values().next() {
-            Some(cifrado) => decifrar(chave, cifrado).map(Some),
-            None => Ok(None),
-        }
-    }
-
-    /// Recifra, com a chave nova, todos os tokens do plugin guardados (decifra com a antiga).
-    /// Não salva o arquivo: se algum token falhar, nada muda.
-    pub fn recifrar_tokens(&mut self, antiga: &Chave, nova: &Chave) -> Resultado<()> {
-        let mut novos: Vec<(usize, String, TokenCifrado)> = Vec::new();
-        for (i, cliente) in self.arquivo.clientes.iter().enumerate() {
-            for (entrada, cifrado) in &cliente.tokens_plugin {
-                let texto = decifrar(antiga, cifrado)?;
-                novos.push((i, entrada.clone(), cifrar(nova, &texto)?));
-            }
-        }
-        for (i, entrada, token) in novos {
-            self.arquivo.clientes[i]
-                .tokens_plugin
-                .insert(entrada, token);
-        }
-        Ok(())
-    }
-
-    /// Apaga os tokens do plugin guardados de todos os clientes e devolve quantos eram.
-    /// Não salva o arquivo.
-    pub fn descartar_tokens_plugin(&mut self) -> usize {
-        let mut total = 0;
-        for cliente in &mut self.arquivo.clientes {
-            total += cliente.tokens_plugin.len();
-            cliente.tokens_plugin.clear();
-        }
-        total
     }
 
     /// Remove o cliente do agente e salva. Devolve se algo foi removido.
@@ -260,7 +162,6 @@ impl Clientes {
                 agente: c.agente.clone(),
                 dica: c.dica.clone(),
                 criado_em: c.criado_em.clone(),
-                tem_token_plugin: !c.tokens_plugin.is_empty(),
             })
             .collect()
     }
@@ -326,28 +227,12 @@ impl Autenticador for RwLock<Clientes> {
 mod testes {
     use super::*;
 
-    const TOKEN_PLUGIN: &str =
-        "aie_0000000000000000000000000000000000000000000000000000000000000000";
-
-    fn mapa_plugin() -> BTreeMap<String, String> {
-        let mut mapa = BTreeMap::new();
-        mapa.insert("AI-Ecosystem".to_string(), TOKEN_PLUGIN.to_string());
-        mapa
-    }
-
-    fn chave_de_teste(clientes: &Clientes) -> Chave {
-        derivar_chave("senha-de-teste", &clientes.sal()).unwrap()
-    }
-
     #[test]
     fn emite_e_autentica() {
         let pasta = tempfile::tempdir().unwrap();
         let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
 
-        let token = clientes
-            .emitir("Claude Code", "claude-code", &mapa_plugin(), &chave)
-            .unwrap();
+        let token = clientes.emitir("Claude Code", "claude-code").unwrap();
 
         assert!(token.starts_with(PREFIXO_TOKEN));
         assert_eq!(token.len(), PREFIXO_TOKEN.len() + 64);
@@ -360,17 +245,13 @@ mod testes {
             clientes.cliente_do_agente("claude-code").unwrap().dica,
             token[..10]
         );
-        assert!(clientes.resumos()[0].tem_token_plugin);
     }
 
     #[test]
     fn token_errado_e_cabecalho_ausente_falham() {
         let pasta = tempfile::tempdir().unwrap();
         let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
-        clientes
-            .emitir("Claude Code", "claude-code", &mapa_plugin(), &chave)
-            .unwrap();
+        clientes.emitir("Claude Code", "claude-code").unwrap();
 
         let errado = format!("Bearer {PREFIXO_TOKEN}{}", "1".repeat(64));
         assert!(clientes.autenticar(Some(&errado)).is_none());
@@ -383,10 +264,7 @@ mod testes {
     fn bearer_com_maiusculas_e_espacos_autentica() {
         let pasta = tempfile::tempdir().unwrap();
         let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
-        let token = clientes
-            .emitir("Claude Code", "claude-code", &BTreeMap::new(), &chave)
-            .unwrap();
+        let token = clientes.emitir("Claude Code", "claude-code").unwrap();
 
         let cabecalho = format!("bearer   {token}  ");
         assert!(clientes.autenticar(Some(&cabecalho)).is_some());
@@ -398,29 +276,20 @@ mod testes {
     fn arquivo_salvo_nao_contem_tokens() {
         let pasta = tempfile::tempdir().unwrap();
         let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
-        let token = clientes
-            .emitir("Claude Code", "claude-code", &mapa_plugin(), &chave)
-            .unwrap();
+        let token = clientes.emitir("Claude Code", "claude-code").unwrap();
 
         let texto = fs::read_to_string(pasta.path().join(ARQUIVO_CLIENTES)).unwrap();
         assert!(!texto.contains(&token));
-        assert!(!texto.contains(TOKEN_PLUGIN));
         assert!(texto.contains(&hash_token(&token)));
     }
 
     #[test]
-    fn emitir_de_novo_invalida_o_anterior_e_mantem_tokens_plugin() {
+    fn emitir_de_novo_invalida_o_anterior() {
         let pasta = tempfile::tempdir().unwrap();
         let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
-        let primeiro = clientes
-            .emitir("Claude Code", "claude-code", &mapa_plugin(), &chave)
-            .unwrap();
+        let primeiro = clientes.emitir("Claude Code", "claude-code").unwrap();
 
-        let segundo = clientes
-            .emitir("Claude Code", "claude-code", &BTreeMap::new(), &chave)
-            .unwrap();
+        let segundo = clientes.emitir("Claude Code", "claude-code").unwrap();
 
         assert_ne!(primeiro, segundo);
         assert!(clientes
@@ -430,43 +299,13 @@ mod testes {
             .autenticar(Some(&format!("Bearer {segundo}")))
             .is_some());
         assert_eq!(clientes.resumos().len(), 1);
-        let tokens = clientes
-            .tokens_plugin_do_agente("claude-code", &chave)
-            .unwrap();
-        assert_eq!(tokens, mapa_plugin());
-        let id = clientes
-            .cliente_do_agente("claude-code")
-            .unwrap()
-            .id
-            .clone();
-        assert_eq!(
-            clientes.token_plugin(&id, &chave).unwrap().as_deref(),
-            Some(TOKEN_PLUGIN)
-        );
-    }
-
-    #[test]
-    fn chave_de_outra_senha_nao_decifra() {
-        let pasta = tempfile::tempdir().unwrap();
-        let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
-        clientes
-            .emitir("Claude Code", "claude-code", &mapa_plugin(), &chave)
-            .unwrap();
-
-        let outra = derivar_chave("outra-senha", &clientes.sal()).unwrap();
-        let resultado = clientes.tokens_plugin_do_agente("claude-code", &outra);
-        assert!(matches!(resultado, Err(ErroNucleo::Cifra(_))));
     }
 
     #[test]
     fn carregar_de_novo_mantem_o_sal_e_os_clientes() {
         let pasta = tempfile::tempdir().unwrap();
         let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
-        let token = clientes
-            .emitir("Claude Code", "claude-code", &mapa_plugin(), &chave)
-            .unwrap();
+        let token = clientes.emitir("Claude Code", "claude-code").unwrap();
         let sal = clientes.sal();
         assert_eq!(sal.len(), 16);
 
@@ -479,13 +318,39 @@ mod testes {
     }
 
     #[test]
+    fn clientes_antigo_com_tokens_plugin_carrega_ignorando_o_campo() {
+        let pasta = tempfile::tempdir().unwrap();
+        let antigo = serde_json::json!({
+            "versao": 1,
+            "sal": hex::encode(b"sal-de-16-bytes!"),
+            "clientes": [{
+                "id": "c1",
+                "nome": "Claude Code",
+                "agente": "claude-code",
+                "token_hash": hash_token("tok_legado"),
+                "dica": "tok_legado",
+                "criado_em": "2026-01-01T00:00:00Z",
+                "tokens_plugin": {
+                    "AI-Ecosystem": { "nonce": "00", "cifrado": "11" }
+                }
+            }]
+        });
+        fs::write(
+            pasta.path().join(ARQUIVO_CLIENTES),
+            serde_json::to_vec(&antigo).unwrap(),
+        )
+        .unwrap();
+
+        let carregado = Clientes::carregar(pasta.path()).unwrap();
+        assert_eq!(carregado.resumos().len(), 1);
+        assert!(carregado.autenticar(Some("Bearer tok_legado")).is_some());
+    }
+
+    #[test]
     fn remover_agente_remove_e_salva() {
         let pasta = tempfile::tempdir().unwrap();
         let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
-        clientes
-            .emitir("Claude Code", "claude-code", &BTreeMap::new(), &chave)
-            .unwrap();
+        clientes.emitir("Claude Code", "claude-code").unwrap();
 
         assert!(clientes.remover_agente("claude-code").unwrap());
         assert!(!clientes.remover_agente("claude-code").unwrap());
@@ -503,66 +368,6 @@ mod testes {
             Clientes::carregar(pasta.path()),
             Err(ErroNucleo::ConfigInvalida { .. })
         ));
-    }
-
-    #[test]
-    fn token_cifrado_antes_sem_aad_continua_decifrando() {
-        use chacha20poly1305::aead::{Aead, KeyInit};
-        use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
-
-        let chave = Chave::de_bytes([9u8; 32]);
-        let nonce = [3u8; 12];
-        let cifrado = ChaCha20Poly1305::new(Key::from_slice(chave.bytes()))
-            .encrypt(Nonce::from_slice(&nonce), TOKEN_PLUGIN.as_bytes())
-            .unwrap();
-        let token = TokenCifrado {
-            nonce: hex::encode(nonce),
-            cifrado: hex::encode(cifrado),
-        };
-        assert_eq!(decifrar(&chave, &token).unwrap(), TOKEN_PLUGIN);
-    }
-
-    #[test]
-    fn recifrar_tokens_abre_so_com_a_chave_nova() {
-        let pasta = tempfile::tempdir().unwrap();
-        let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let antiga = chave_de_teste(&clientes);
-        let nova = derivar_chave("outra-senha", &clientes.sal()).unwrap();
-        clientes
-            .emitir("Claude Code", "claude-code", &mapa_plugin(), &antiga)
-            .unwrap();
-
-        clientes.recifrar_tokens(&antiga, &nova).unwrap();
-
-        assert_eq!(
-            clientes
-                .tokens_plugin_do_agente("claude-code", &nova)
-                .unwrap(),
-            mapa_plugin()
-        );
-        assert!(matches!(
-            clientes.tokens_plugin_do_agente("claude-code", &antiga),
-            Err(ErroNucleo::Cifra(_))
-        ));
-    }
-
-    #[test]
-    fn descartar_tokens_plugin_devolve_a_contagem() {
-        let pasta = tempfile::tempdir().unwrap();
-        let mut clientes = Clientes::carregar(pasta.path()).unwrap();
-        let chave = chave_de_teste(&clientes);
-        let mut dois = mapa_plugin();
-        dois.insert("Outra".to_string(), "aie_x".to_string());
-        clientes
-            .emitir("Claude Code", "claude-code", &dois, &chave)
-            .unwrap();
-        clientes
-            .emitir("Gemini", "gemini", &mapa_plugin(), &chave)
-            .unwrap();
-
-        assert_eq!(clientes.descartar_tokens_plugin(), 3);
-        assert_eq!(clientes.descartar_tokens_plugin(), 0);
-        assert!(!clientes.resumos()[0].tem_token_plugin);
     }
 
     #[test]

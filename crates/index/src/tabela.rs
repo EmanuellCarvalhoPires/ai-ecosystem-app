@@ -11,7 +11,7 @@ use crate::exclusao::esta_excluida;
 use crate::extensoes::{caminho_de_exibicao, eh_caminho_absoluto, para_absoluto, Escopo};
 use crate::formato::json_result;
 use crate::leitor_xlsx::Aba;
-use crate::protecao::{eh_caminho_bloqueado, redigir_segredos};
+use crate::protecao::{eh_caminho_bloqueado, redigir_segredos, Redator};
 use crate::tabular::{indice_da_coluna, letra_da_coluna};
 use crate::texto::aparar_js;
 use crate::universal::ContextoUniversal;
@@ -201,9 +201,9 @@ fn montar_tabela(
 }
 
 /// Redige os segredos dos valores da tabela, qualquer que seja o formato.
-fn redigir_tabela(tabela: Value) -> Value {
+fn redigir_tabela(tabela: Value, redator: Option<&Redator>) -> Value {
     match tabela {
-        Value::String(s) => Value::String(redigir_segredos(&s)),
+        Value::String(s) => Value::String(redigir_segredos(&s, redator)),
         Value::Array(registros) => Value::Array(
             registros
                 .into_iter()
@@ -211,7 +211,9 @@ fn redigir_tabela(tabela: Value) -> Value {
                     Value::Object(obj) => Value::Object(
                         obj.into_iter()
                             .map(|(chave, valor)| match valor {
-                                Value::String(s) => (chave, Value::String(redigir_segredos(&s))),
+                                Value::String(s) => {
+                                    (chave, Value::String(redigir_segredos(&s, redator)))
+                                }
                                 outro => (chave, outro),
                             })
                             .collect(),
@@ -356,9 +358,10 @@ pub fn ler_tabela(params: &ParamsTabela, ctx: &ContextoUniversal) -> Map<String,
         .formato
         .clone()
         .unwrap_or_else(|| "markdown".to_string());
-    let tabela = redigir_tabela(montar_tabela(
-        &formato, &nomes, &indices, linhas, inicio, fim,
-    ));
+    let tabela = redigir_tabela(
+        montar_tabela(&formato, &nomes, &indices, linhas, inicio, fim),
+        ctx.redator,
+    );
 
     let mut resultado = Map::new();
     resultado.insert("arquivo".into(), json!(caminho));
@@ -381,7 +384,7 @@ pub fn ler_tabela(params: &ParamsTabela, ctx: &ContextoUniversal) -> Map<String,
 /// Lê uma página de uma planilha ou de um CSV/TSV e devolve o resultado MCP da tool `read_table`
 /// (JSON compacto e redigido, como o `jsonResult` do plugin).
 pub fn read_table(params: &ParamsTabela, ctx: &ContextoUniversal) -> Value {
-    json_result(&Value::Object(ler_tabela(params, ctx)))
+    json_result(&Value::Object(ler_tabela(params, ctx)), ctx.redator)
 }
 
 #[cfg(test)]
@@ -405,6 +408,7 @@ mod testes {
             extrator: &extrator,
             config_dir: ".obsidian",
             indexadas: None,
+            redator: None,
         };
         corpo(&read_table(&params, &ctx))
     }

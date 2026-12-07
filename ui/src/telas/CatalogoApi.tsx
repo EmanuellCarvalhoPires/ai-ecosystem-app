@@ -12,6 +12,7 @@ import {
   ListFilter,
   Package,
   RefreshCw,
+  Search,
   Shield,
   Zap,
   type LucideIcon,
@@ -29,18 +30,36 @@ export type TipoCatalogo = "instancias" | "tools" | "requests";
 
 const TITULOS_CATALOGO: Readonly<Record<TipoCatalogo, string>> = {
   instancias: "Instâncias",
-  tools: "Tools de API",
-  requests: "Requests",
+  tools: "Catálogo de API",
+  requests: "Requests HTTP",
 };
 
 const DESCRICOES_CATALOGO: Readonly<Record<TipoCatalogo, string>> = {
   instancias:
-    "Contas e serviços descritos nas notas do cofre (URL, e-mail, tags). As tools escolhem a instância pela tag; campos sensíveis ficam ocultos.",
+    "Contas e serviços mapeados nas notas do cofre (URL, e-mail e tags). Campos sensíveis ficam sempre ocultos.",
   tools:
-    "Operações prontas que os agentes chamam pelo nome, vindas dos pacotes .db do cofre. Somente leitura; valores de segredo nunca aparecem.",
+    "Operações prontas que os agentes chamam pelo nome, agrupadas por pacote. Somente leitura; valores secretos nunca aparecem.",
   requests:
-    "Modelos de chamada HTTP dos pacotes instalados (método, caminho e corpo). Servem de base para as tools e para o http_request.",
+    "Modelos de chamada HTTP dos pacotes instalados, com método, caminho e parâmetros.",
 };
+
+/** Retorna as classes semânticas (contraste WCAG 2.2 AA nos temas claro e escuro) para badges de método HTTP. */
+export function classeMetodoHttp(metodo: string | null | undefined): string {
+  switch ((metodo ?? "").trim().toUpperCase()) {
+    case "GET":
+      return "env-metodo-badge env-metodo-get";
+    case "POST":
+      return "env-metodo-badge env-metodo-post";
+    case "PUT":
+      return "env-metodo-badge env-metodo-put";
+    case "PATCH":
+      return "env-metodo-badge env-metodo-patch";
+    case "DELETE":
+      return "env-metodo-badge env-metodo-delete";
+    default:
+      return "env-metodo-badge env-metodo-outro";
+  }
+}
 
 /** Esqueleto da lista enquanto o catálogo carrega pela primeira vez. */
 function EsqueletoCatalogo({ tipo }: { tipo: TipoCatalogo }) {
@@ -675,7 +694,7 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
               <div className="pacotes-cabecalho">
                 <div>
                   <h3>Pacotes de API ({cardsPacotes.length})</h3>
-                  <p className="legenda">Clique num pacote para ver só as tools dele.</p>
+                  <p className="legenda">Clique num pacote para ver só as ferramentas dele.</p>
                 </div>
                 {categoriaTool && (
                   <button
@@ -717,8 +736,8 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                           title={
                             card.podeFiltrarTools
                               ? ativo
-                                ? `Mostrar tools de todos os pacotes`
-                                : `Mostrar só as tools de ${card.nome}`
+                                ? `Mostrar ferramentas de todos os pacotes`
+                                : `Mostrar só as ferramentas de ${card.nome}`
                               : "Este pacote só tem requests (veja a seção Requests)"
                           }
                           onClick={() => alternarFiltroPacote(card.nome)}
@@ -756,11 +775,12 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
             </div>
           )}
 
-          <div className="filtros">
-            <label className="grupo-campo">
-              <span className="rotulo">Buscar</span>
+          <div className="env-barra-filtros catalogo-barra-filtros">
+            <label className="env-busca-caixa">
+              <Search className="icone-sm env-busca-icone" strokeWidth={1.75} aria-hidden />
+              <span className="so-leitor">Buscar em {titulo.toLowerCase()}</span>
               <input
-                className="campo"
+                className="env-busca-input"
                 type="search"
                 value={busca}
                 onChange={(e) => {
@@ -768,23 +788,24 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                   setPagina(1);
                   setAberto(null);
                 }}
-                placeholder={`Buscar em ${titulo.toLowerCase()}`}
+                placeholder={`Buscar em ${titulo.toLowerCase()}...`}
                 autoComplete="off"
               />
             </label>
 
             {tipo === "instancias" && tagsDisponiveis.length > 0 && (
-              <label className="grupo-campo">
-                <span className="rotulo">Tag de serviço</span>
+              <label className="catalogo-filtro-inline">
+                <span className="so-leitor">Tag de serviço</span>
                 <select
-                  className="campo"
+                  className="campo catalogo-select-compacto"
+                  aria-label="Filtrar por tag de serviço"
                   value={tagInstancia}
                   onChange={(e) => {
                     setTagInstancia(e.target.value);
                     setAberto(null);
                   }}
                 >
-                  <option value="">Todas</option>
+                  <option value="">Todas as tags</option>
                   {tagsDisponiveis.map((t) => (
                     <option key={t} value={t}>
                       #{t}
@@ -795,10 +816,11 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
             )}
 
             {tipo === "tools" && categoriasTools.length > 0 && (
-              <label className="grupo-campo">
-                <span className="rotulo">Categoria / Pacote</span>
+              <label className="catalogo-filtro-inline">
+                <span className="so-leitor">Categoria ou pacote</span>
                 <select
-                  className="campo"
+                  className="campo catalogo-select-compacto"
+                  aria-label="Filtrar por categoria ou pacote"
                   value={categoriaTool}
                   onChange={(e) => {
                     setCategoriaTool(e.target.value);
@@ -806,7 +828,7 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                     setAberto(null);
                   }}
                 >
-                  <option value="">Todas</option>
+                  <option value="">Todos os pacotes</option>
                   {categoriasTools.map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -817,51 +839,75 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
             )}
 
             {tipo === "tools" && (
-              <label className="grupo-campo">
-                <span className="rotulo">Efeito</span>
-                <select
-                  className="campo"
-                  value={efeitoTool}
-                  onChange={(e) => {
-                    setEfeitoTool(e.target.value as "" | "leitura" | "grava");
-                    setPagina(1);
-                    setAberto(null);
-                  }}
-                >
-                  <option value="">Todos</option>
-                  <option value="leitura">Leitura</option>
-                  <option value="grava">Gravação</option>
-                </select>
-              </label>
+              <div className="env-chips" role="group" aria-label="Filtrar por efeito">
+                {(
+                  [
+                    { id: "", rotulo: "Todos" },
+                    { id: "leitura", rotulo: "Leitura" },
+                    { id: "grava", rotulo: "Gravação" },
+                  ] as const
+                ).map((opcao) => {
+                  const ativo = efeitoTool === opcao.id;
+                  return (
+                    <button
+                      key={opcao.id || "todos"}
+                      type="button"
+                      className={ativo ? "env-chip env-chip-ativo" : "env-chip"}
+                      aria-pressed={ativo}
+                      onClick={() => {
+                        setEfeitoTool(opcao.id);
+                        setPagina(1);
+                        setAberto(null);
+                      }}
+                    >
+                      {opcao.rotulo}
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
             {tipo === "requests" && metodosRequests.length > 0 && (
-              <label className="grupo-campo">
-                <span className="rotulo">Método HTTP</span>
-                <select
-                  className="campo"
-                  value={metodoReq}
-                  onChange={(e) => {
-                    setMetodoReq(e.target.value);
+              <div className="env-chips" role="group" aria-label="Filtrar por método HTTP">
+                <button
+                  type="button"
+                  className={metodoReq === "" ? "env-chip env-chip-ativo" : "env-chip"}
+                  aria-pressed={metodoReq === ""}
+                  onClick={() => {
+                    setMetodoReq("");
                     setPagina(1);
                     setAberto(null);
                   }}
                 >
-                  <option value="">Todos</option>
-                  {metodosRequests.map((m) => (
-                    <option key={m} value={m}>
+                  Todos
+                </button>
+                {metodosRequests.map((m) => {
+                  const ativo = metodoReq === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      className={ativo ? "env-chip env-chip-ativo" : "env-chip"}
+                      aria-pressed={ativo}
+                      onClick={() => {
+                        setMetodoReq(ativo ? "" : m);
+                        setPagina(1);
+                        setAberto(null);
+                      }}
+                    >
                       {m}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
             {tipo === "requests" && categoriasRequests.length > 0 && (
-              <label className="grupo-campo">
-                <span className="rotulo">Categoria</span>
+              <label className="catalogo-filtro-inline">
+                <span className="so-leitor">Categoria</span>
                 <select
-                  className="campo"
+                  className="campo catalogo-select-compacto"
+                  aria-label="Filtrar por categoria"
                   value={categoriaReq}
                   onChange={(e) => {
                     setCategoriaReq(e.target.value);
@@ -869,7 +915,7 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                     setAberto(null);
                   }}
                 >
-                  <option value="">Todas</option>
+                  <option value="">Todas as categorias</option>
                   {categoriasRequests.map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -921,91 +967,93 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
           )}
 
           {tipo === "instancias" && total > 0 && (
-            <div className="tabela-rolagem">
-              <table className="tabela tabela-quebra catalogo-tabela catalogo-tabela-instancias">
-                <caption className="so-leitor">Instâncias</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Nome</th>
-                    <th scope="col">Identificador / Tags</th>
-                    <th scope="col">Nota</th>
-                    <th scope="col">Campos</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {instancias.map((i) => {
-                    const expandida = aberto === i.caminho;
-                    return (
-                      <Fragment key={i.caminho}>
-                        <tr className={expandida ? "catalogo-linha-aberta" : undefined}>
-                          <td>
-                            <strong>{i.nome}</strong>
-                          </td>
-                          <td>
-                            <code className="mono">{i.id}</code>
-                            {i.tags.length > 0 && (
-                              <div className="catalogo-tags">
-                                {i.tags.map((t) => (
-                                  <span key={t} className="tag">
-                                    #{t}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </td>
-                          <td className="legenda mono">{i.caminho}</td>
-                          <td>
-                            <button
-                              type="button"
-                              className="botao catalogo-botao-compacto"
-                              aria-expanded={expandida}
-                              aria-label={`${expandida ? "Ocultar" : "Ver"} campos de ${i.nome}`}
-                              onClick={() => setAberto(expandida ? null : i.caminho)}
-                            >
-                              {expandida ? "Ocultar" : `Ver (${i.campos.length})`}
-                            </button>
-                          </td>
-                        </tr>
-                        {expandida && (
-                          <tr className="catalogo-linha-detalhe">
-                            <td colSpan={4}>
-                              <div className="catalogo-detalhe-caixa">
-                                {i.campos.length === 0 ? (
-                                  <p className="legenda">
-                                    Nenhum campo adicional no frontmatter.
-                                  </p>
-                                ) : (
-                                  <dl className="catalogo-detalhe-grade">
-                                    {i.campos.map((c) => (
-                                      <div key={c.nome} className="catalogo-detalhe-item">
-                                        <dt className="rotulo mono">{c.nome}</dt>
-                                        <dd className={c.oculto ? "aviso" : "mono"}>
-                                          {formatarCampoInstancia(c)}
-                                        </dd>
-                                      </div>
-                                    ))}
-                                  </dl>
-                                )}
-                              </div>
+            <div className="env-tabela-cartao">
+              <div className="tabela-rolagem">
+                <table className="tabela tabela-quebra catalogo-tabela env-tabela-unificada catalogo-tabela-instancias">
+                  <caption className="so-leitor">Instâncias</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Nome</th>
+                      <th scope="col">Identificador / Tags</th>
+                      <th scope="col">Nota</th>
+                      <th scope="col">Campos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {instancias.map((i) => {
+                      const expandida = aberto === i.caminho;
+                      return (
+                        <Fragment key={i.caminho}>
+                          <tr className={expandida ? "catalogo-linha-aberta" : undefined}>
+                            <td>
+                              <strong>{i.nome}</strong>
+                            </td>
+                            <td>
+                              <code className="mono">{i.id}</code>
+                              {i.tags.length > 0 && (
+                                <div className="catalogo-tags">
+                                  {i.tags.map((t) => (
+                                    <span key={t} className="tag">
+                                      #{t}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="legenda mono">{i.caminho}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className="botao catalogo-botao-compacto"
+                                aria-expanded={expandida}
+                                aria-label={`${expandida ? "Ocultar" : "Ver"} campos de ${i.nome}`}
+                                onClick={() => setAberto(expandida ? null : i.caminho)}
+                              >
+                                {expandida ? "Ocultar" : `Ver (${i.campos.length})`}
+                              </button>
                             </td>
                           </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          {expandida && (
+                            <tr className="catalogo-linha-detalhe">
+                              <td colSpan={4}>
+                                <div className="catalogo-detalhe-caixa">
+                                  {i.campos.length === 0 ? (
+                                    <p className="legenda">
+                                      Nenhum campo adicional na nota.
+                                    </p>
+                                  ) : (
+                                    <dl className="catalogo-detalhe-grade">
+                                      {i.campos.map((c) => (
+                                        <div key={c.nome} className="catalogo-detalhe-item">
+                                          <dt className="rotulo mono">{c.nome}</dt>
+                                          <dd className={c.oculto ? "aviso" : "mono"}>
+                                            {formatarCampoInstancia(c)}
+                                          </dd>
+                                        </div>
+                                      ))}
+                                    </dl>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
           {tipo === "tools" && total > 0 && (
-            <>
+            <div className="env-tabela-cartao">
               <div className="tabela-rolagem">
-                <table className="tabela tabela-quebra catalogo-tabela catalogo-tabela-tools">
-                  <caption className="so-leitor">Tools de API</caption>
+                <table className="tabela tabela-quebra catalogo-tabela env-tabela-unificada catalogo-tabela-tools">
+                  <caption className="so-leitor">Ferramentas de API</caption>
                   <thead>
                     <tr>
-                      <th scope="col">Tool</th>
+                      <th scope="col">Ferramenta</th>
                       <th scope="col">Categoria</th>
                       <th scope="col">Efeito</th>
                       <th scope="col">Parâmetros</th>
@@ -1020,11 +1068,12 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                         <Fragment key={t.id}>
                           <tr className={expandida ? "catalogo-linha-aberta" : undefined}>
                             <td>
-                              <code className="mono">{t.id}</code>
+                              <code className="mono env-nome-segredo">{t.id}</code>
                               <div className="legenda">{t.titulo}</div>
                               {t.metodo && t.path && (
-                                <div className="legenda mono">
-                                  {t.metodo} {t.path}
+                                <div className="catalogo-endpoint-linha">
+                                  <span className={classeMetodoHttp(t.metodo)}>{t.metodo.toUpperCase()}</span>
+                                  <code className="legenda mono">{t.path}</code>
                                 </div>
                               )}
                             </td>
@@ -1033,8 +1082,12 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                               {t.service_tag && <span className="tag">#{t.service_tag}</span>}
                             </td>
                             <td>
-                              <span className="tag">
-                                {t.grava ? "grava" : t.efeito || "leitura"}
+                              <span
+                                className={
+                                  t.grava ? "env-pill env-pill-aviso" : "env-pill env-pill-info"
+                                }
+                              >
+                                {t.grava ? "Gravação" : "Leitura"}
                               </span>
                             </td>
                             <td className="legenda">
@@ -1050,7 +1103,7 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                                   type="button"
                                   className="botao catalogo-botao-compacto"
                                   aria-expanded={expandida}
-                                  aria-label={`${expandida ? "Ocultar" : "Ver"} detalhes da tool ${t.id}`}
+                                  aria-label={`${expandida ? "Ocultar" : "Ver"} detalhes da ferramenta ${t.id}`}
                                   onClick={() => setAberto(expandida ? null : t.id)}
                                 >
                                   {expandida ? "Ocultar" : "Detalhes"}
@@ -1058,10 +1111,14 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                                 <button
                                   type="button"
                                   className="botao catalogo-botao-compacto"
-                                  aria-label={`Copiar id da tool ${t.id}`}
+                                  aria-label={`Copiar id da ferramenta ${t.id}`}
                                   onClick={() => void copiarTexto(t.id, t.id)}
                                 >
-                                  <Copy className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                  {copiadoId === t.id ? (
+                                    <Check className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                  ) : (
+                                    <Copy className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                  )}
                                   {copiadoId === t.id ? "Copiado" : "Copiar id"}
                                 </button>
                               </div>
@@ -1100,27 +1157,29 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                 </table>
               </div>
 
-              <BarraPaginacao
-                paginacao={toolsPaginadas}
-                porPagina={porPagina}
-                aoMudarPagina={(nova) => {
-                  setPagina(nova);
-                  setAberto(null);
-                }}
-                aoMudarPorPagina={(novoTamanho) => {
-                  setPorPagina(novoTamanho);
-                  setPagina(1);
-                  setAberto(null);
-                }}
-              />
-            </>
+              <div className="env-tabela-rodape">
+                <BarraPaginacao
+                  paginacao={toolsPaginadas}
+                  porPagina={porPagina}
+                  aoMudarPagina={(nova) => {
+                    setPagina(nova);
+                    setAberto(null);
+                  }}
+                  aoMudarPorPagina={(novoTamanho) => {
+                    setPorPagina(novoTamanho);
+                    setPagina(1);
+                    setAberto(null);
+                  }}
+                />
+              </div>
+            </div>
           )}
 
           {tipo === "requests" && total > 0 && (
-            <>
+            <div className="env-tabela-cartao">
               <div className="tabela-rolagem">
-                <table className="tabela tabela-quebra catalogo-tabela catalogo-tabela-requests">
-                  <caption className="so-leitor">Requests</caption>
+                <table className="tabela tabela-quebra catalogo-tabela env-tabela-unificada catalogo-tabela-requests">
+                  <caption className="so-leitor">Requests HTTP</caption>
                   <thead>
                     <tr>
                       <th scope="col">Request</th>
@@ -1144,14 +1203,18 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                               )}
                               {vinculadas.length > 0 && (
                                 <div className="legenda">
-                                  Tools: <code className="mono">{vinculadas.join(", ")}</code>
+                                  Ferramentas: <code className="mono">{vinculadas.join(", ")}</code>
                                 </div>
                               )}
                             </td>
                             <td>
                               <div className="catalogo-metodo-celula">
-                                <span className="tag catalogo-metodo">{r.metodo}</span>
-                                {r.grava && <span className="legenda">grava</span>}
+                                <span className={classeMetodoHttp(r.metodo)}>
+                                  {r.metodo.toUpperCase()}
+                                </span>
+                                {r.grava && (
+                                  <span className="legenda">Gravação</span>
+                                )}
                               </div>
                             </td>
                             <td>
@@ -1188,20 +1251,22 @@ export function CatalogoApi({ tipo }: { tipo: TipoCatalogo }) {
                 </table>
               </div>
 
-              <BarraPaginacao
-                paginacao={requestsPaginadas}
-                porPagina={porPagina}
-                aoMudarPagina={(nova) => {
-                  setPagina(nova);
-                  setAberto(null);
-                }}
-                aoMudarPorPagina={(novoTamanho) => {
-                  setPorPagina(novoTamanho);
-                  setPagina(1);
-                  setAberto(null);
-                }}
-              />
-            </>
+              <div className="env-tabela-rodape">
+                <BarraPaginacao
+                  paginacao={requestsPaginadas}
+                  porPagina={porPagina}
+                  aoMudarPagina={(nova) => {
+                    setPagina(nova);
+                    setAberto(null);
+                  }}
+                  aoMudarPorPagina={(novoTamanho) => {
+                    setPorPagina(novoTamanho);
+                    setPagina(1);
+                    setAberto(null);
+                  }}
+                />
+              </div>
+            </div>
           )}
         </>
       )}

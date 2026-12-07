@@ -34,6 +34,12 @@ pub enum ErroSegredos {
     )]
     TipoPredefinidoProtegido(String),
 
+    #[error(
+        "Não é possível remover o tipo de agrupamento {id}: ele está em uso por {em_uso} {}. Mude o tipo ou remova esses agrupamentos antes de excluir o tipo.",
+        if *em_uso == 1 { "agrupamento" } else { "agrupamentos" }
+    )]
+    TipoEmUso { id: String, em_uso: usize },
+
     #[error("Campo repetido no agrupamento ou tipo: {0}.")]
     CampoRepetido(String),
 

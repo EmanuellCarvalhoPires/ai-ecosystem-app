@@ -603,33 +603,42 @@ export function PainelPropriedades({
   }
 
   const Seta = recolhido ? ChevronRight : ChevronDown;
+  const frontmatterInvalido = propriedades !== null && !propriedades.valida;
+  const temErro = Boolean(erro) || frontmatterInvalido;
+  const totalPropriedades =
+    propriedades && propriedades.valida && propriedades.existe ? propriedades.itens.length : 0;
 
   let corpo = null;
   if (!recolhido && propriedades) {
     if (!propriedades.valida) {
       corpo = (
-        <p role="alert" className="propriedades-aviso">
-          Não consegui ler o frontmatter: {propriedades.erro}. Edite no modo
-          Fonte.
-        </p>
+        <div className="propriedades-corpo">
+          <p role="alert" className="propriedades-aviso">
+            Não consegui ler o frontmatter: {propriedades.erro}. Edite no modo
+            Fonte.
+          </p>
+        </div>
       );
     } else {
       corpo = (
-        <>
+        <div className="propriedades-corpo">
           {!propriedades.existe && (
             <p className="legenda propriedades-vazio">
               Esta nota não tem propriedades.
             </p>
           )}
-          {propriedades.existe &&
-            propriedades.itens.map((item) => (
-              <LinhaPropriedade
-                key={`${item.chave}:${JSON.stringify(item.valor)}`}
-                item={item}
-                somenteLeitura={somenteLeitura}
-                executar={executar}
-              />
-            ))}
+          {propriedades.existe && (
+            <div className="propriedades-grade">
+              {propriedades.itens.map((item) => (
+                <LinhaPropriedade
+                  key={`${item.chave}:${JSON.stringify(item.valor)}`}
+                  item={item}
+                  somenteLeitura={somenteLeitura}
+                  executar={executar}
+                />
+              ))}
+            </div>
+          )}
           {!somenteLeitura && (
             <FormularioAdicionar
               existentes={propriedades.itens.map((item) => item.chave)}
@@ -637,26 +646,35 @@ export function PainelPropriedades({
               carregarConhecidas={carregarConhecidas}
             />
           )}
-        </>
+        </div>
       );
     }
   }
 
   return (
     <section className="propriedades" aria-label="Propriedades da nota">
-      <div className="propriedades-caixa">
+      <div
+        className={temErro ? "propriedades-caixa propriedades-caixa-erro" : "propriedades-caixa"}
+        data-recolhido={recolhido ? "true" : "false"}
+      >
         <button
           type="button"
           className="propriedades-cabecalho"
           aria-expanded={!recolhido}
           onClick={alternar}
         >
-          <Seta aria-hidden />
-          Propriedades
+          <Seta className="propriedades-cabecalho-seta" strokeWidth={1.75} aria-hidden />
+          <span className="propriedades-cabecalho-titulo">Propriedades</span>
+          {totalPropriedades > 0 && (
+            <span className="propriedades-contagem">{totalPropriedades}</span>
+          )}
+          {recolhido && frontmatterInvalido && (
+            <span className="propriedades-estado-erro">Erro no frontmatter</span>
+          )}
         </button>
         {corpo}
         {erro && (
-          <p role="alert" className="propriedades-aviso">
+          <p role="alert" className="propriedades-aviso propriedades-aviso-externo">
             {erro}
           </p>
         )}

@@ -20,19 +20,27 @@ describe("contrato com o Rust", () => {
     });
   });
 
-  it("adicionar envia o horário junto da duração", async () => {
+  it("adicionar envia o horário junto da duração pelo seam modulo_ui_comando", async () => {
     await focoAdicionar("Revisar", 30, "15:30");
-    expect(invoke).toHaveBeenCalledWith("foco_adicionar", { titulo: "Revisar", duracaoMin: 30, horario: "15:30" });
+    expect(invoke).toHaveBeenCalledWith("modulo_ui_comando", {
+      id: "sticky-foco-ditado",
+      comando: "foco_adicionar",
+      argumentos: { titulo: "Revisar", duracao_min: 30, horario: "15:30" },
+    });
   });
 
-  it("editar envia o horário e nulo remove", async () => {
+  it("editar envia o horário e nulo remove pelo seam modulo_ui_comando", async () => {
     await focoEditar(2, "Revisar", "Revisar o PR", null, null);
-    expect(invoke).toHaveBeenCalledWith("foco_editar", {
-      indice: 2,
-      tituloEsperado: "Revisar",
-      titulo: "Revisar o PR",
-      duracaoMin: null,
-      horario: null,
+    expect(invoke).toHaveBeenCalledWith("modulo_ui_comando", {
+      id: "sticky-foco-ditado",
+      comando: "foco_editar",
+      argumentos: {
+        indice: 2,
+        titulo_esperado: "Revisar",
+        titulo: "Revisar o PR",
+        duracao_min: null,
+        horario: null,
+      },
     });
   });
 });

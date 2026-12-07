@@ -1,4 +1,4 @@
-//! Implementação do módulo nativo `ai-log-manager` (`ModuloNativo`), rotas, thread de trabalho e Inspector.
+//! Implementação do módulo nativo `ai-log-manager` (`ModuloNativo`), thread de trabalho e Inspector.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,9 +13,8 @@ use ai_ecosystem_core::integracao::pasta_pessoal;
 use ai_ecosystem_core::mcp::Futuro;
 use ai_ecosystem_core::nativos::{ContextoModulo, ModuloNativo};
 use ai_ecosystem_core::pastas::pasta_spool;
-use ai_ecosystem_core::rotas::Destino;
 use ai_ecosystem_core::spool::consumir as consumir_spool;
-use ai_ecosystem_core::uso::{Chamada, Diferenca};
+use ai_ecosystem_core::uso::Chamada;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Value};
 
@@ -27,11 +26,7 @@ use crate::motor::{
 };
 use crate::observador::{AlvosObservador, Mensagem, ObservadorLogs};
 use crate::projetos::RastreadorProjetos;
-use crate::sombra;
-use crate::{
-    ARQUIVO_CHECKPOINTS, ARQUIVO_CHECKPOINTS_SOMBRA, CAMINHO_CHECKPOINTS_PLUGIN, MODULO,
-    PASTA_LOGS, PASTA_SOMBRA,
-};
+use crate::{ARQUIVO_CHECKPOINTS, CAMINHO_CHECKPOINTS_PLUGIN, MODULO, PASTA_LOGS};
 
 const INTERVALO_RECV_TRABALHO: Duration = Duration::from_secs(60);
 const INTERVALO_TURNO_PARADO: Duration = Duration::from_secs(5 * 60);
@@ -70,7 +65,6 @@ impl TrabalhadorAtivo {
 }
 
 struct EstadoInterno {
-    rota: Destino,
     modo: ModoLogs,
     ativo: Option<HandleAtivo>,
 }
@@ -94,18 +88,19 @@ impl ModuloLogs {
     /// Abre o módulo informando explicitamente a pasta pessoal (útil para testes isolados).
     pub fn abrir_com_pessoal(ctx: &ContextoModulo, pasta_pessoal: PathBuf) -> Resultado<Arc<Self>> {
         let (cfg_logs, erro_cfg) = carregar_config_logs(&ctx.pasta_dados);
-        Ok(Arc::new(Self {
+        let modulo = Arc::new(Self {
             ctx: ctx.clone(),
             pasta_pessoal,
             transicao: Mutex::new(()),
             estado: Mutex::new(EstadoInterno {
-                rota: Destino::Servico,
                 modo: cfg_logs.modo,
                 ativo: None,
             }),
             trabalhador: Mutex::new(None),
             ultimo_erro: Arc::new(Mutex::new(erro_cfg)),
-        }))
+        });
+        modulo.iniciar_servico();
+        Ok(modulo)
     }
 
     /// Executa uma reconciliação imediata na thread de trabalho e devolve o relatório.
@@ -164,7 +159,11 @@ impl ModuloLogs {
         *guarda = None;
     }
 
-    fn subir_rota(&self, destino: Destino) {
+    fn iniciar_servico(&self) {
+        let _transicao = self
+            .transicao
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         self.parar_atual();
         self.limpar_erro();
 
@@ -175,33 +174,15 @@ impl ModuloLogs {
 
         {
             let mut guarda = self.estado.lock().unwrap_or_else(PoisonError::into_inner);
-            guarda.rota = destino;
             guarda.modo = config_logs.modo;
         }
 
-        if destino == Destino::Plugin {
-            return;
-        }
-
-        let (saida, caminho_cp, importar_plugin) = match destino {
-            Destino::Sombra => (
-                self.ctx.pasta_dados.join(PASTA_SOMBRA),
-                self.ctx
-                    .pasta_dados
-                    .join(PASTA_LOGS)
-                    .join(ARQUIVO_CHECKPOINTS_SOMBRA),
-                false,
-            ),
-            Destino::Servico => (
-                self.ctx.pasta_cofre.clone(),
-                self.ctx
-                    .pasta_dados
-                    .join(PASTA_LOGS)
-                    .join(ARQUIVO_CHECKPOINTS),
-                true,
-            ),
-            Destino::Plugin => unreachable!(),
-        };
+        let saida = self.ctx.pasta_cofre.clone();
+        let caminho_cp = self
+            .ctx
+            .pasta_dados
+            .join(PASTA_LOGS)
+            .join(ARQUIVO_CHECKPOINTS);
 
         let existir_antes = caminho_cp.exists();
         let (mut checkpoints, aviso_cp) = Checkpoints::carregar(&caminho_cp);
@@ -209,7 +190,7 @@ impl ModuloLogs {
             self.registrar_erro(aviso);
         }
 
-        if importar_plugin && !existir_antes {
+        if !existir_antes {
             let caminho_plugin = self.ctx.pasta_cofre.join(CAMINHO_CHECKPOINTS_PLUGIN);
             if caminho_plugin.is_file() {
                 match checkpoints.importar_do_plugin(&caminho_plugin) {
@@ -249,12 +230,14 @@ impl ModuloLogs {
             ..ConfigMotor::default()
         };
 
-        let motor = Arc::new(Motor::novo(cfg_motor, checkpoints, rastreador));
+        let motor = Arc::new(Motor::novo_com_servicos(
+            cfg_motor,
+            checkpoints,
+            rastreador,
+            Arc::clone(&self.ctx.servicos),
+        ));
         motor.definir_observador(criar_observador_motor(
             Arc::clone(&self.ctx.servicos),
-            self.ctx.pasta_cofre.clone(),
-            saida.clone(),
-            destino == Destino::Sombra,
             Arc::clone(&tem_pendente),
             Arc::clone(&self.ultimo_erro),
         ));
@@ -371,7 +354,7 @@ impl ModuloNativo for ModuloLogs {
     }
 
     fn estado(&self) -> Value {
-        let (rota, modo, handle) = {
+        let (modo, handle) = {
             let guarda = self.estado.lock().unwrap_or_else(PoisonError::into_inner);
             let handle = guarda.ativo.as_ref().map(|h| {
                 (
@@ -380,7 +363,7 @@ impl ModuloNativo for ModuloLogs {
                     h.saida.to_string_lossy().into_owned(),
                 )
             });
-            (guarda.rota, guarda.modo, handle)
+            (guarda.modo, handle)
         };
 
         let (ativo, observando, rastreadas, ignoradas, ultima_ms, pasta_saida) = match handle {
@@ -406,7 +389,6 @@ impl ModuloNativo for ModuloLogs {
             .clone();
 
         json!({
-            "rota": nome_rota(rota),
             "ativo": ativo,
             "modo": nome_modo(modo),
             "observando": observando,
@@ -416,30 +398,6 @@ impl ModuloNativo for ModuloLogs {
             "ultimo_erro": ultimo_erro,
             "pasta_saida": pasta_saida,
         })
-    }
-
-    fn oculta_tools_do_plugin(&self) -> bool {
-        true
-    }
-
-    fn rota_mudou(&self, destino: Destino) {
-        let _transicao = self
-            .transicao
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let precisa_mudar = {
-            let guarda = self.estado.lock().unwrap_or_else(PoisonError::into_inner);
-            match destino {
-                Destino::Plugin => guarda.rota != Destino::Plugin || guarda.ativo.is_some(),
-                Destino::Sombra | Destino::Servico => {
-                    guarda.rota != destino || guarda.ativo.is_none()
-                }
-            }
-        };
-        if !precisa_mudar {
-            return;
-        }
-        self.subir_rota(destino);
     }
 }
 
@@ -584,9 +542,6 @@ fn executar_reconciliacao(ctx: &ContextoTrabalhador, forcar: bool) -> RelatorioR
 
 fn criar_observador_motor(
     servicos: Arc<ai_ecosystem_core::compartilhado::ServicosCompartilhados>,
-    cofre: PathBuf,
-    saida: PathBuf,
-    em_sombra: bool,
     tem_pendente: Arc<AtomicBool>,
     ultimo_erro: Arc<Mutex<Option<String>>>,
 ) -> Box<dyn Fn(&EventoMotor) + Send + Sync> {
@@ -646,28 +601,6 @@ fn criar_observador_motor(
             erro,
             bytes_resposta: 0,
         });
-
-        if em_sombra
-            && matches!(
-                ev.resultado.status,
-                StatusSync::Criada | StatusSync::Atualizada
-            )
-        {
-            if let Some(ref nota_rel) = ev.resultado.nota {
-                if let Some(dif) = sombra::comparar_com_cofre(&cofre, &saida, nota_rel) {
-                    reg.registrar_diferenca(Diferenca {
-                        momento: Utc::now(),
-                        agente: Some(ev.agente.as_str().to_string()),
-                        sessao: Some(ev.resultado.sessao.clone()),
-                        tool: "logs:nota".to_string(),
-                        args: nota_rel.clone(),
-                        resumo: dif.resumo,
-                        plugin: dif.cofre,
-                        servico: dif.sombra,
-                    });
-                }
-            }
-        }
     })
 }
 
@@ -687,14 +620,6 @@ fn carregar_config_logs(pasta_dados: &Path) -> (ConfigLogs, Option<String>) {
         Ok(Some(cfg)) => (cfg.logs, None),
         Ok(None) => (ConfigLogs::default(), None),
         Err(err) => (ConfigLogs::default(), Some(err.to_string())),
-    }
-}
-
-fn nome_rota(destino: Destino) -> &'static str {
-    match destino {
-        Destino::Plugin => "plugin",
-        Destino::Sombra => "sombra",
-        Destino::Servico => "servico",
     }
 }
 

@@ -77,4 +77,12 @@ describe("atalhos compartilhados", () => {
     const buscaCanvas = filtrarAtalhos(todos, "canvas");
     expect(agruparAtalhos(buscaCanvas).map((g) => g.grupo)).toEqual(["Canvas"]);
   });
+
+  it("não lista atalhos de ditado sem tratador (F9 / Shift+F9) e mantém Esc", () => {
+    const ids = new Set(REGISTRO_ATALHOS.map((a) => a.id));
+    expect(ids.has("ditado-handy")).toBe(false);
+    expect(ids.has("ditado-sistema")).toBe(false);
+    expect(filtrarAtalhos(REGISTRO_ATALHOS, "F9")).toEqual([]);
+    expect(ids.has("geral-fechar-modal")).toBe(true);
+  });
 });

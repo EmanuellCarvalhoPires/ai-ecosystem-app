@@ -51,25 +51,90 @@ pub struct EntradaArvore {
     pub mtime_ms: i64,
 }
 
-/// Todas as pastas e depois todos os arquivos visíveis do cofre, cada grupo em ordem de caminho.
-pub fn arvore(indice: &IndiceCofre) -> Vec<EntradaArvore> {
-    let pastas = indice.pastas().iter().map(|p| EntradaArvore {
-        caminho: p.clone(),
-        nome: ultimo_segmento(p).to_string(),
+/// Mudanças incrementais na árvore do cofre para um conjunto de caminhos.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeltaArvore {
+    pub atualizadas: Vec<EntradaArvore>,
+    pub removidas: Vec<String>,
+}
+
+fn entrada_pasta(caminho: &str) -> EntradaArvore {
+    EntradaArvore {
+        caminho: caminho.to_string(),
+        nome: ultimo_segmento(caminho).to_string(),
         extensao: String::new(),
         eh_pasta: true,
         tamanho: 0,
         mtime_ms: 0,
-    });
-    let arquivos = indice.arquivos().values().map(|a| EntradaArvore {
-        caminho: a.caminho.clone(),
-        nome: a.nome.clone(),
-        extensao: a.extensao.clone(),
+    }
+}
+
+fn entrada_arquivo(arquivo: &crate::cofre::ArquivoCofre) -> EntradaArvore {
+    EntradaArvore {
+        caminho: arquivo.caminho.clone(),
+        nome: arquivo.nome.clone(),
+        extensao: arquivo.extensao.clone(),
         eh_pasta: false,
-        tamanho: a.tamanho,
-        mtime_ms: a.mtime_ms,
-    });
+        tamanho: arquivo.tamanho,
+        mtime_ms: arquivo.mtime_ms,
+    }
+}
+
+fn normalizar_caminho_delta(caminho: &str) -> String {
+    caminho.replace('\\', "/").trim_matches('/').to_string()
+}
+
+fn incluir_ancestrais(
+    indice: &IndiceCofre,
+    caminho: &str,
+    atualizadas: &mut BTreeMap<String, EntradaArvore>,
+) {
+    for (i, _) in caminho.match_indices('/') {
+        let ancestral = &caminho[..i];
+        if !ancestral.is_empty()
+            && !atualizadas.contains_key(ancestral)
+            && indice.pastas().contains(ancestral)
+        {
+            atualizadas.insert(ancestral.to_string(), entrada_pasta(ancestral));
+        }
+    }
+}
+
+/// Todas as pastas e depois todos os arquivos visíveis do cofre, cada grupo em ordem de caminho.
+pub fn arvore(indice: &IndiceCofre) -> Vec<EntradaArvore> {
+    let pastas = indice.pastas().iter().map(|p| entrada_pasta(p));
+    let arquivos = indice.arquivos().values().map(entrada_arquivo);
     pastas.chain(arquivos).collect()
+}
+
+/// Calcula o delta incremental da árvore para os caminhos informados: entradas presentes no índice
+/// (incluindo pastas ancestrais) vão em `atualizadas`; caminhos ausentes vão em `removidas`.
+pub fn arvore_delta(indice: &IndiceCofre, caminhos: &[String]) -> DeltaArvore {
+    let mut atualizadas: BTreeMap<String, EntradaArvore> = BTreeMap::new();
+    let mut removidas: BTreeSet<String> = BTreeSet::new();
+
+    for bruto in caminhos {
+        let caminho = normalizar_caminho_delta(bruto);
+        if caminho.is_empty() {
+            continue;
+        }
+        if let Some(arquivo) = indice.arquivos().get(&caminho) {
+            incluir_ancestrais(indice, &caminho, &mut atualizadas);
+            atualizadas.insert(caminho, entrada_arquivo(arquivo));
+        } else if indice.pastas().contains(&caminho) {
+            incluir_ancestrais(indice, &caminho, &mut atualizadas);
+            atualizadas.insert(caminho.clone(), entrada_pasta(&caminho));
+        } else {
+            removidas.insert(caminho);
+        }
+    }
+
+    removidas.retain(|c| !atualizadas.contains_key(c));
+
+    DeltaArvore {
+        atualizadas: atualizadas.into_values().collect(),
+        removidas: removidas.into_iter().collect(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -555,4 +620,115 @@ pub fn buscar(
             secao_titulo: texto_do_achado(achado, "secao_titulo"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::cofre::{atualizar_caminhos, reconciliar};
+    use std::fs;
+    use std::sync::RwLock;
+
+    fn preparar_indice(cofre: &std::path::Path) -> RwLock<IndiceCofre> {
+        let indice = RwLock::new(IndiceCofre::novo(cofre.to_path_buf()));
+        reconciliar(&indice, None);
+        indice
+    }
+
+    #[test]
+    fn arvore_delta_arquivo_criado_inclui_ancestrais() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Projetos/App")).unwrap();
+        fs::write(dir.path().join("Projetos/App/Nota.md"), "# Ola").unwrap();
+
+        let indice = preparar_indice(dir.path());
+        let guarda = indice.read().unwrap();
+        let delta = arvore_delta(&guarda, &["Projetos/App/Nota.md".to_string()]);
+
+        assert!(delta.removidas.is_empty());
+        let caminhos: Vec<&str> = delta
+            .atualizadas
+            .iter()
+            .map(|e| e.caminho.as_str())
+            .collect();
+        assert_eq!(
+            caminhos,
+            vec!["Projetos", "Projetos/App", "Projetos/App/Nota.md"]
+        );
+        assert!(delta.atualizadas[0].eh_pasta);
+        assert!(delta.atualizadas[1].eh_pasta);
+        assert!(!delta.atualizadas[2].eh_pasta);
+        assert_eq!(delta.atualizadas[2].extensao, "md");
+    }
+
+    #[test]
+    fn arvore_delta_arquivo_editado_e_removido() {
+        let dir = tempfile::tempdir().unwrap();
+        let caminho_abs = dir.path().join("A.md");
+        fs::write(&caminho_abs, "abc").unwrap();
+
+        let indice = preparar_indice(dir.path());
+
+        // Edição atualiza tamanho
+        fs::write(&caminho_abs, "conteudo maior atualizado").unwrap();
+        atualizar_caminhos(&indice, None, &["A.md".to_string()]);
+        {
+            let guarda = indice.read().unwrap();
+            let delta = arvore_delta(&guarda, &["A.md".to_string()]);
+            assert!(delta.removidas.is_empty());
+            assert_eq!(delta.atualizadas.len(), 1);
+            assert_eq!(
+                delta.atualizadas[0].tamanho,
+                "conteudo maior atualizado".len() as u64
+            );
+        }
+
+        // Remoção vai para removidas
+        fs::remove_file(&caminho_abs).unwrap();
+        atualizar_caminhos(&indice, None, &["A.md".to_string()]);
+        {
+            let guarda = indice.read().unwrap();
+            let delta = arvore_delta(&guarda, &["A.md".to_string()]);
+            assert!(delta.atualizadas.is_empty());
+            assert_eq!(delta.removidas, vec!["A.md".to_string()]);
+        }
+    }
+
+    #[test]
+    fn arvore_delta_pasta_criada_removida_e_duplicados() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Pasta/Sub")).unwrap();
+        let indice = preparar_indice(dir.path());
+
+        {
+            let guarda = indice.read().unwrap();
+            let delta = arvore_delta(
+                &guarda,
+                &[
+                    "/Pasta\\Sub/".to_string(),
+                    "Pasta/Sub".to_string(),
+                    "".to_string(),
+                    "///".to_string(),
+                    "Inexistente\\x.md".to_string(),
+                    "Inexistente/x.md".to_string(),
+                ],
+            );
+            let caminhos: Vec<&str> = delta
+                .atualizadas
+                .iter()
+                .map(|e| e.caminho.as_str())
+                .collect();
+            assert_eq!(caminhos, vec!["Pasta", "Pasta/Sub"]);
+            assert_eq!(delta.removidas, vec!["Inexistente/x.md".to_string()]);
+        }
+
+        fs::remove_dir_all(dir.path().join("Pasta/Sub")).unwrap();
+        atualizar_caminhos(&indice, None, &["Pasta/Sub".to_string()]);
+        {
+            let guarda = indice.read().unwrap();
+            let delta = arvore_delta(&guarda, &["Pasta/Sub".to_string()]);
+            assert!(delta.atualizadas.is_empty());
+            assert_eq!(delta.removidas, vec!["Pasta/Sub".to_string()]);
+        }
+    }
 }

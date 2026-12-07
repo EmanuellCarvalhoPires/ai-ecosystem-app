@@ -1,20 +1,22 @@
 import { useEffect, useState } from "react";
 import { open as abrirDialogo } from "@tauri-apps/plugin-dialog";
 import { AlertCircle, CheckCircle2, FolderOpen, GitBranch, RefreshCw, X } from "lucide-react";
-import {
-  gitClonarRepositorio,
-  gitIniciarRepositorio,
-  gitInspecionarPasta,
-  gitSalvarRepositorio,
-  gitSecretsDisponiveis,
-  gitValidarUrlRemoto,
-  type InspecaoPasta,
-  type RepositorioCadastrado,
-  type ResultadoConferenciaAcesso,
+import type {
+  InspecaoPasta,
+  RepositorioCadastrado,
+  ResultadoConferenciaAcesso,
 } from "./apiGit";
+import {
+  clonarRepositorioGit,
+  iniciarRepositorioGit,
+  inspecionarPastaGit,
+  listarSecretsGit,
+  salvarRepositorioGit,
+  validarUrlRemotoGit,
+} from "./estadoGit";
 import { validarSintaxeUrlRemota } from "./validarUrlGit";
-import { avisar } from "../telas/comum/avisos";
 import { Modal } from "../componentes/Modal";
+import { mensagemDeErro } from "../transporte/ipc";
 
 type AbaAdicionar = "existente" | "iniciar" | "clonar";
 
@@ -43,7 +45,7 @@ export function ModalAdicionarRepositorio({
   const erroSintaxeUrl = url.trim() ? validarSintaxeUrlRemota(url) : null;
 
   useEffect(() => {
-    void gitSecretsDisponiveis().then(setSecrets).catch(() => setSecrets([]));
+    void listarSecretsGit().then(setSecrets).catch(() => setSecrets([]));
   }, []);
 
   async function validarUrlAgora() {
@@ -62,13 +64,13 @@ export function ModalAdicionarRepositorio({
     }
     setValidandoUrl(true);
     try {
-      const res = await gitValidarUrlRemoto(url.trim(), secret || null);
+      const res = await validarUrlRemotoGit(url.trim(), secret || null);
       setResultadoUrl(res);
     } catch (e) {
       setResultadoUrl({
         ok: false,
         credencial_usada: "",
-        mensagem: typeof e === "string" ? e : "Não foi possível confirmar o repositório remoto.",
+        mensagem: mensagemDeErro(e),
         branches_remotas: [],
         url_remoto: url.trim(),
       });
@@ -96,14 +98,14 @@ export function ModalAdicionarRepositorio({
     setInspecionando(true);
     setErro(null);
     try {
-      const info = await gitInspecionarPasta(caminho.trim());
+      const info = await inspecionarPastaGit(caminho.trim());
       setInspecao(info);
       if (!nome.trim()) setNome(info.nome_sugerido);
       if (info.branch) setBranch(info.branch);
       setLimitarAPasta(info.eh_subpasta);
     } catch (e) {
       setInspecao(null);
-      setErro(typeof e === "string" ? e : "Não foi possível inspecionar a pasta.");
+      setErro(mensagemDeErro(e));
     } finally {
       setInspecionando(false);
     }
@@ -119,7 +121,7 @@ export function ModalAdicionarRepositorio({
           setEnviando(false);
           return;
         }
-        const info = inspecao ?? (await gitInspecionarPasta(pasta.trim()));
+        const info = inspecao ?? (await inspecionarPastaGit(pasta.trim()));
         if (!info.eh_repositorio) {
           setErro("Esta pasta não é um repositório Git. Use a aba Iniciar repositório para criar um.");
           setEnviando(false);
@@ -148,8 +150,7 @@ export function ModalAdicionarRepositorio({
           modelo_mensagem: "Sync {{repositorio}} — {{data}} ({{arquivos}})",
           submodulos: false,
         };
-        const salvo = await gitSalvarRepositorio(novo);
-        avisar(`Repositório "${salvo.nome}" cadastrado.`, { tipo: "sucesso" });
+        const salvo = await salvarRepositorioGit(novo, `Repositório "${novo.nome}" cadastrado.`);
         aoCadastrar(salvo);
         return;
       }
@@ -168,19 +169,13 @@ export function ModalAdicionarRepositorio({
             return;
           }
         }
-        const salvo = await gitIniciarRepositorio({
+        const salvo = await iniciarRepositorioGit({
           pasta: pasta.trim(),
           nome: nome.trim() || null,
           branch_inicial: branch.trim() || "main",
           url_remoto: url.trim() || null,
           secret: secret || null,
         });
-        avisar(
-          url.trim()
-            ? `Repositório "${salvo.nome}" iniciado com remoto confirmado e .gitignore de proteção.`
-            : `Repositório "${salvo.nome}" iniciado com .gitignore de proteção.`,
-          { tipo: "sucesso" },
-        );
         aoCadastrar(salvo);
         return;
       }
@@ -197,17 +192,16 @@ export function ModalAdicionarRepositorio({
         setEnviando(false);
         return;
       }
-      const salvo = await gitClonarRepositorio({
+      const salvo = await clonarRepositorioGit({
         url: url.trim(),
         pasta_destino: pasta.trim(),
         nome: nome.trim() || null,
         secret: secret || null,
         branch: branch.trim() || null,
       });
-      avisar(`Repositório "${salvo.nome}" clonado e cadastrado.`, { tipo: "sucesso" });
       aoCadastrar(salvo);
     } catch (e) {
-      setErro(typeof e === "string" ? e : e instanceof Error ? e.message : "Erro ao cadastrar repositório.");
+      setErro(mensagemDeErro(e));
     } finally {
       setEnviando(false);
     }

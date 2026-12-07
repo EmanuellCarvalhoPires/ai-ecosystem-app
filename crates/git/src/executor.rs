@@ -143,6 +143,16 @@ impl ExecutorGit {
         self
     }
 
+    /// Caminho do executável `git` configurado neste executor.
+    pub fn binario(&self) -> &Path {
+        &self.binario
+    }
+
+    /// Caminho do executável askpass configurado neste executor.
+    pub fn askpass_exe(&self) -> &Path {
+        &self.askpass_exe
+    }
+
     /// Redige um texto com as regras do executor (URLs + cofre de segredos).
     pub fn redigir(&self, texto: &str) -> String {
         redigir_texto(texto, self.cofre.as_ref(), &[])

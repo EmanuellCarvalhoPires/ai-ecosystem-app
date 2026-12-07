@@ -25,7 +25,7 @@ export interface RascunhoSegredo {
   aprovacao: AprovacaoSegredo;
 }
 
-export function parseHosts(texto: string): string[] {
+export function analisarHosts(texto: string): string[] {
   return texto
     .split(/[,\n]/)
     .map((h) => h.trim())
@@ -113,7 +113,7 @@ export function validarFormularioSegredo(
     return erroNome;
   }
 
-  const hosts = parseHosts(rascunho.hosts);
+  const hosts = analisarHosts(rascunho.hosts);
   for (const host of hosts) {
     const erroHost = validarHostPermitido(host);
     if (erroHost) {
@@ -151,7 +151,7 @@ export function montarNovoSegredo(rascunho: RascunhoSegredo): NovoSegredo {
     usuario: rascunho.tipo === "basic" ? rascunho.usuario.trim() || null : null,
     valor: rascunho.valor,
     descricao: rascunho.descricao.trim(),
-    hosts_permitidos: parseHosts(rascunho.hosts),
+    hosts_permitidos: analisarHosts(rascunho.hosts),
     qualquer_host: rascunho.qualquer_host,
     acesso_total: rascunho.acesso_total,
     http_localhost: rascunho.http_localhost,
@@ -205,7 +205,7 @@ export function montarAlteracaoSegredo(
     mudou = true;
   }
 
-  const hosts = parseHosts(rascunho.hosts);
+  const hosts = analisarHosts(rascunho.hosts);
   if (!listasIguais(hosts, original.hosts_permitidos)) {
     alteracao.hosts_permitidos = hosts;
     mudou = true;
@@ -237,4 +237,97 @@ export function montarAlteracaoSegredo(
   }
 
   return mudou ? alteracao : null;
+}
+
+export type FiltroTipoSegredoChip = "" | "token" | "basic" | "bearer" | "header_env";
+
+export interface MetricasSegredos {
+  totalAtivos: number;
+  hostsAutorizados: number;
+  exigemAprovacao: number;
+  valoresOcultosPercentual: number;
+}
+
+/** Calcula os indicadores da faixa de resumo da tela de Segredos. */
+export function calcularMetricasSegredos(segredos: readonly SegredoResumo[]): MetricasSegredos {
+  const hostsUnicos = new Set<string>();
+  let exigemAprovacao = 0;
+
+  for (const segredo of segredos) {
+    if (segredo.aprovacao !== "never") {
+      exigemAprovacao += 1;
+    }
+    for (const host of segredo.hosts_permitidos) {
+      const limpo = host.trim().toLowerCase();
+      if (limpo) hostsUnicos.add(limpo);
+    }
+  }
+
+  return {
+    totalAtivos: segredos.length,
+    hostsAutorizados: hostsUnicos.size,
+    exigemAprovacao,
+    valoresOcultosPercentual: 100,
+  };
+}
+
+/** Verifica se o tipo de um segredo corresponde ao chip de filtro selecionado. */
+export function casaFiltroTipoSegredoChip(
+  tipo: TipoSegredo,
+  filtro: FiltroTipoSegredoChip,
+): boolean {
+  if (filtro === "") return true;
+  if (filtro === "header_env") return tipo === "header" || tipo === "env";
+  return tipo === filtro;
+}
+
+/** Conta quantos segredos pertencem a cada chip de filtro por tipo. */
+export function contarSegredosPorTipoChip(
+  segredos: readonly SegredoResumo[],
+): Record<FiltroTipoSegredoChip, number> {
+  const contagem: Record<FiltroTipoSegredoChip, number> = {
+    "": segredos.length,
+    token: 0,
+    basic: 0,
+    bearer: 0,
+    header_env: 0,
+  };
+
+  for (const s of segredos) {
+    if (s.tipo === "header" || s.tipo === "env") {
+      contagem.header_env += 1;
+    } else {
+      contagem[s.tipo] += 1;
+    }
+  }
+
+  return contagem;
+}
+
+/** Rótulo amigável para o tipo de segredo. */
+export function rotuloTipoSegredo(tipo: TipoSegredo): string {
+  switch (tipo) {
+    case "token":
+      return "Token";
+    case "basic":
+      return "Basic";
+    case "bearer":
+      return "Bearer";
+    case "header":
+      return "Header";
+    case "env":
+      return "Env";
+  }
+}
+
+/** Rótulo amigável para a política de aprovação do segredo. */
+export function rotuloAprovacaoSegredo(aprovacao: AprovacaoSegredo): string {
+  switch (aprovacao) {
+    case "never":
+      return "Automático";
+    case "writes":
+      return "Em gravações";
+    case "always":
+      return "Sempre";
+  }
 }

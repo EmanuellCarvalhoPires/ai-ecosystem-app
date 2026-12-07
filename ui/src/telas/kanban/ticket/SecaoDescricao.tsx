@@ -20,9 +20,10 @@ import { linkResolver } from "../../../editor/apiNotas";
 import { useSugestoesReferencia } from "../../../editor/SugestoesReferencia";
 import { LinkExterno } from "../../../links/ChipLink";
 import { ehUrlExterna } from "../../../links/urls";
+import type { DestinoNota } from "../../../editor/registroEditores";
 import { separarAlvo } from "../../../navegacao/sumario";
 import { avisar } from "../../comum/avisos";
-import { editarTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import { kanbanAnexar, kanbanLerAnexo, kanbanRemoverAnexo, type Anexo, type Ticket } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import {
@@ -61,6 +62,8 @@ export interface PropsSecaoDescricao {
   aoMudarRascunho: (valor: string) => void;
   aoEncerrarEdicao: () => void;
   aoAdotarTicket: (ticket: Ticket) => void;
+  /** Navegação customizada para wikilinks (ex.: descarregar descrição e fechar o modal do ticket). */
+  aoAbrirNota?: (caminhoNota: string, destino?: DestinoNota) => void;
 }
 
 const PLUGINS_REMARK = [remarkGfm];
@@ -316,8 +319,9 @@ export function SecaoDescricao({
   aoMudarRascunho,
   aoEncerrarEdicao,
   aoAdotarTicket,
+  aoAbrirNota: aoAbrirNotaProp,
 }: PropsSecaoDescricao) {
-  const { editavel, recarregar, aoAbrirNota } = useKanban();
+  const { editavel, recarregar, aoAbrirNota: aoAbrirNotaContexto } = useKanban();
 
   const [salvoRecente, setSalvoRecente] = useState(false);
   const [colandoImagem, setColandoImagem] = useState(0);
@@ -671,7 +675,7 @@ export function SecaoDescricao({
     aoEncerrarEdicao();
 
     try {
-      const atualizado = await editarTicketComHistorico(ticket, caminhoQuadro, {
+      const atualizado = await atualizarTicketComHistorico(ticket, caminhoQuadro, {
         descricao: novoTexto,
       });
       aoAdotarTicket(atualizado);
@@ -709,7 +713,11 @@ export function SecaoDescricao({
     linkResolver(notaAlvo, ticket.filePath)
       .then((resolvido) => {
         if (resolvido) {
-          aoAbrirNota(resolvido, separado.destino ?? undefined, true);
+          if (aoAbrirNotaProp) {
+            aoAbrirNotaProp(resolvido, separado.destino ?? undefined);
+          } else {
+            aoAbrirNotaContexto(resolvido, separado.destino ?? undefined, true);
+          }
         } else {
           avisar("Nota não encontrada no cofre.", { tipo: "aviso" });
         }

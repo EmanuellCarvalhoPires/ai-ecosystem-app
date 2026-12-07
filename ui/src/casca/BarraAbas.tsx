@@ -87,6 +87,7 @@ export function BarraAbas({
   esquerdaAberta,
   direitaAberta,
   mostrarBotaoDireita = true,
+  direitaDesabilitada = false,
   aoAtivar,
   aoFechar,
   aoAlternarEsquerda,
@@ -106,6 +107,7 @@ export function BarraAbas({
   esquerdaAberta: boolean;
   direitaAberta: boolean;
   mostrarBotaoDireita?: boolean;
+  direitaDesabilitada?: boolean;
   aoAtivar: (id: IdAba) => void;
   aoFechar: (id: IdAba) => void;
   aoAlternarEsquerda: () => void;
@@ -306,8 +308,13 @@ export function BarraAbas({
           type="button"
           className="botao-painel"
           aria-label="Mostrar ou ocultar o painel direito"
-          title="Mostrar ou ocultar o painel direito"
+          title={
+            direitaDesabilitada
+              ? "Disponível em janelas maiores que 860px"
+              : "Mostrar ou ocultar o painel direito"
+          }
           aria-pressed={direitaAberta}
+          disabled={direitaDesabilitada}
           onClick={aoAlternarDireita}
         >
           <PanelRight aria-hidden />

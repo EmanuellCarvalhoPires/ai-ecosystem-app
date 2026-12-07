@@ -277,3 +277,21 @@ export function caminhoAbsoluto(pastaCofre: string, caminhoRelativo: string): st
     ? `${baseNormalizada}${relNormalizado}`
     : `${baseNormalizada}${sep}${relNormalizado}`;
 }
+
+/** Rótulo exibido no modal "Mover para..." para a raiz do cofre. */
+export const ROTULO_RAIZ_COFRE = "(raiz do cofre)";
+
+/**
+ * Filtra e prioriza as pastas de destino do modal "Mover para...":
+ * - sem filtro, a raiz ("") aparece primeiro;
+ * - com filtro, as pastas cujo caminho contém o termo (sem diferenciar maiúsculas) vêm
+ *   antes da raiz, e a raiz só entra ao final se o termo combinar com "(raiz do cofre)",
+ *   para evitar que Enter caia na raiz por engano.
+ */
+export function filtrarPastasDestino(pastas: readonly string[], filtro: string): string[] {
+  const termo = filtro.trim().toLowerCase();
+  const filtradas = pastas.filter((p) => termo === "" || p.toLowerCase().includes(termo));
+  if (termo === "") return ["", ...filtradas];
+  const comRaiz = ROTULO_RAIZ_COFRE.includes(termo);
+  return comRaiz ? [...filtradas, ""] : filtradas;
+}

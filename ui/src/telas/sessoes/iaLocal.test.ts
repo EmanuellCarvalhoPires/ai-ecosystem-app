@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  deduplicarArquivosTurno,
   duracaoDosEventos,
+  ehCaminhoAbsoluto,
+  ehNotaDoCofre,
   formatarDuracao,
   formatarTamanho,
   formatarTokens,
@@ -8,6 +11,7 @@ import {
   montarTurnos,
   resumoDaIaLocal,
   resumoExterno,
+  rotuloAcaoArquivo,
   seloDaLista,
   textoLimite,
   type LinhaChamadaModelo,
@@ -262,5 +266,35 @@ describe("resumo da execucao: Claude Code e Antigravity", () => {
     expect(duracaoDosEventos(["2026-11-29T10:00:00Z", "2026-11-29T10:42:00Z", "2026-11-29T10:10:00Z"])).toBe(42 * 60_000);
     expect(duracaoDosEventos(["2026-11-29T10:00:00Z"])).toBeNull();
     expect(duracaoDosEventos(["x", "y"])).toBeNull();
+  });
+});
+
+describe("arquivos gerados (AIE-214)", () => {
+  it("distingue caminhos absolutos, notas do cofre e rótulos de arquivos não-.md", () => {
+    expect(ehCaminhoAbsoluto("C:\\Cofre\\Notas\\a.md")).toBe(true);
+    expect(ehCaminhoAbsoluto("/home/user/a.md")).toBe(true);
+    expect(ehCaminhoAbsoluto("Notas/a.md")).toBe(false);
+
+    expect(ehNotaDoCofre("Notas/a.md")).toBe(true);
+    expect(ehNotaDoCofre("C:\\Cofre\\Notas\\a.md")).toBe(false);
+    expect(ehNotaDoCofre("scripts/rodar.py")).toBe(false);
+
+    expect(rotuloAcaoArquivo("proposto", "Notas/a.md")).toBe("Proposto, esperando aprovação");
+    expect(rotuloAcaoArquivo("criado", "Notas/a.md")).toBe("Nota criada");
+    expect(rotuloAcaoArquivo("editado", "Notas/a.md")).toBe("Nota editada");
+    expect(rotuloAcaoArquivo("criado", "scripts/rodar.py")).toBe("Arquivo criado");
+    expect(rotuloAcaoArquivo("editado", "C:\\Temp\\dados.json")).toBe("Arquivo editado");
+    expect(rotuloAcaoArquivo("criado", "C:\\Fora\\readme.md")).toBe("Arquivo criado");
+  });
+
+  it("deduplica proposto relativo com criado absoluto preservando o caminho relativo do cofre", () => {
+    const lista = deduplicarArquivosTurno([
+      { tipo: "arquivo", momento: "2026-12-06T10:00:00Z", turno: 1, caminho: "Notas\\Resumo.md", acao: "proposto", tamanho: null },
+      { tipo: "arquivo", momento: "2026-12-06T10:01:00Z", turno: 1, caminho: "C:\\Cofre\\Notas\\Resumo.md", acao: "criado", tamanho: 320 },
+    ]);
+    expect(lista).toHaveLength(1);
+    expect(lista[0]?.caminho).toBe("Notas/Resumo.md");
+    expect(lista[0]?.acao).toBe("criado");
+    expect(lista[0]?.tamanho).toBe(320);
   });
 });

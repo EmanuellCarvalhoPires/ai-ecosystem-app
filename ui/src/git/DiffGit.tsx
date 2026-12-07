@@ -12,19 +12,24 @@ import {
   RotateCcw,
   Rows2,
 } from "lucide-react";
-import {
-  gitDiffCompletoUi,
-  gitPreparar,
-  gitTrecho,
-  type DiffCompletoUi,
-  type LinhaDiff,
-  type ModoDiffUi,
-  type RepositorioCadastrado,
-  type TrechoDiff,
+import type {
+  DiffCompletoUi,
+  LinhaDiff,
+  ModoDiffUi,
+  RepositorioCadastrado,
+  TrechoDiff,
 } from "./apiGit";
-import { abrirDiffGit, definirSubvisaoGit, recarregarStatusGit, useEstadoGit } from "./estadoGit";
+import {
+  abrirDiffGit,
+  aplicarTrechoGit,
+  carregarDiffCompletoGit,
+  definirSubvisaoGit,
+  prepararGit,
+  useEstadoGit,
+} from "./estadoGit";
 import { Modal } from "../componentes/Modal";
 import { avisar } from "../telas/comum/avisos";
+import { mensagemDeErro } from "../transporte/ipc";
 
 interface ParLadoALado {
   esquerda: LinhaDiff | null;
@@ -76,17 +81,22 @@ export function DiffGit({ repo }: { repo: RepositorioCadastrado }) {
   const [trechoFocado, setTrechoFocado] = useState(0);
   const refsTrechos = useRef<Array<HTMLElement | null>>([]);
 
+  const alvoCaminho = alvo?.caminho ?? null;
+  const alvoModo = alvo?.modo ?? null;
+  const alvoBase = alvo?.base ?? null;
+  const alvoHead = alvo?.head ?? null;
+
   useEffect(() => {
-    if (!alvo) {
+    if (!alvoCaminho || !alvoModo) {
       setDados(null);
       return;
     }
     let cancelado = false;
     setCarregando(true);
     setErro(null);
-    void gitDiffCompletoUi(repo.id, alvo.caminho, alvo.modo, {
-      base: alvo.base,
-      head: alvo.head,
+    void carregarDiffCompletoGit(repo.id, alvoCaminho, alvoModo, {
+      base: alvoBase,
+      head: alvoHead,
       ignorarEspacos,
     })
       .then((res) => {
@@ -97,7 +107,7 @@ export function DiffGit({ repo }: { repo: RepositorioCadastrado }) {
       })
       .catch((e) => {
         if (!cancelado) {
-          setErro(typeof e === "string" ? e : "Não foi possível carregar o diff.");
+          setErro(mensagemDeErro(e));
         }
       })
       .finally(() => {
@@ -106,7 +116,7 @@ export function DiffGit({ repo }: { repo: RepositorioCadastrado }) {
     return () => {
       cancelado = true;
     };
-  }, [repo.id, alvo?.caminho, alvo?.modo, alvo?.base, alvo?.head, ignorarEspacos, git.status]);
+  }, [repo.id, alvoCaminho, alvoModo, alvoBase, alvoHead, ignorarEspacos, git.status]);
 
   // Atalhos Alt+↓ / Alt+↑ para navegar entre trechos.
   useEffect(() => {
@@ -136,18 +146,10 @@ export function DiffGit({ repo }: { repo: RepositorioCadastrado }) {
   async function executarAcaoTrecho(trecho: TrechoDiff, acao: "preparar" | "despreparar" | "desfazer") {
     setOcupado(true);
     try {
-      await gitTrecho(repo.id, trecho.patch, acao);
-      const msg =
-        acao === "preparar"
-          ? "Trecho preparado (stage)."
-          : acao === "despreparar"
-            ? "Trecho removido dos preparados."
-            : "Trecho desfeito na cópia de trabalho.";
-      avisar(msg, { tipo: "sucesso" });
+      await aplicarTrechoGit(repo.id, trecho.patch, acao);
       setDesfazendoTrecho(null);
-      await recarregarStatusGit(repo.id);
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Falha ao aplicar ação no trecho.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setOcupado(false);
     }
@@ -157,11 +159,10 @@ export function DiffGit({ repo }: { repo: RepositorioCadastrado }) {
     if (!alvo) return;
     setOcupado(true);
     try {
-      await gitPreparar(repo.id, [alvo.caminho], false, false);
+      await prepararGit(repo.id, [alvo.caminho], false, false);
       avisar(`Arquivo ${alvo.caminho} preparado.`, { tipo: "sucesso" });
-      await recarregarStatusGit(repo.id);
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Falha ao preparar o arquivo.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setOcupado(false);
     }

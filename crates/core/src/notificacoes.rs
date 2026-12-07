@@ -355,14 +355,6 @@ impl ModuloNativo for ModuloNotificacoes {
             "notificacoes_enviadas": self.alca.total_enviadas(),
         })
     }
-
-    fn tools_assumidas(&self) -> bool {
-        true
-    }
-
-    fn modulos_do_plugin_ocultos(&self) -> Vec<String> {
-        vec!["telegram-ai-gateway".to_string()]
-    }
 }
 
 #[cfg(test)]
@@ -475,16 +467,5 @@ mod testes {
             serde_json::from_str(res_nao["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(payload_nao["status"], "recusado");
         assert_eq!(payload_nao["aprovado"], false);
-    }
-
-    #[test]
-    fn oculta_plugin_legado_do_telegram() {
-        let fabrica = FabricaNotificacoes {
-            alca: AlcaNotificacoes::nova(),
-        };
-        let modulo = fabrica.abrir(&contexto_teste(None)).unwrap();
-        assert!(modulo
-            .modulos_do_plugin_ocultos()
-            .contains(&"telegram-ai-gateway".to_string()));
     }
 }

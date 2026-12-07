@@ -1,11 +1,12 @@
 // Listas do painel direito ligadas à nota ativa: as notas que a mencionam e os
 // links que saem dela. As duas se recarregam quando o cofre muda.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { mensagemDeErro } from "../api";
 import { MenuContexto } from "../casca/MenuContexto";
 import { itensMenuAbrirNota, propsAberturaItem } from "../casca/menuAbrirNota";
 import type { DestinoNota } from "../editor/registroEditores";
-import { aoMudarCofre, notaLinksSaida, notaMencoes, type LinkSaida, type Mencao } from "./apiNavegacao";
+import { useEventoTauri } from "../estado/armazem";
+import { EVENTO_COFRE, notaLinksSaida, notaMencoes, type LinkSaida, type Mencao } from "./apiNavegacao";
 
 /** Atraso da nova consulta depois de uma mudança no cofre. */
 const ATRASO_COFRE_MS = 800;
@@ -21,49 +22,44 @@ type Carga<T> =
  */
 function useListaDaNota<T>(caminho: string, buscar: (caminho: string) => Promise<T[]>): Carga<T> {
   const [carga, setCarga] = useState<Carga<T>>({ tipo: "carregando" });
+  const vivoRef = useRef(true);
+  const pedidoRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+
+  const carregar = useCallback(() => {
+    const meu = ++pedidoRef.current;
+    buscar(caminho)
+      .then((lista) => {
+        if (vivoRef.current && meu === pedidoRef.current) setCarga({ tipo: "pronta", lista });
+      })
+      .catch((erro: unknown) => {
+        if (vivoRef.current && meu === pedidoRef.current) {
+          setCarga({ tipo: "erro", mensagem: mensagemDeErro(erro) });
+        }
+      });
+  }, [caminho, buscar]);
 
   useEffect(() => {
-    let vivo = true;
-    let pedido = 0;
-    let timer: number | null = null;
-    let parar: (() => void) | null = null;
-
-    function carregar() {
-      const meu = ++pedido;
-      buscar(caminho)
-        .then((lista) => {
-          if (vivo && meu === pedido) setCarga({ tipo: "pronta", lista });
-        })
-        .catch((erro: unknown) => {
-          if (vivo && meu === pedido) setCarga({ tipo: "erro", mensagem: mensagemDeErro(erro) });
-        });
-    }
-
+    vivoRef.current = true;
     setCarga({ tipo: "carregando" });
     carregar();
-    aoMudarCofre(() => {
-      if (!vivo) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        carregar();
-      }, ATRASO_COFRE_MS);
-    })
-      .then((p) => {
-        if (vivo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
 
     return () => {
-      vivo = false;
-      if (timer !== null) window.clearTimeout(timer);
-      parar?.();
+      vivoRef.current = false;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
     };
-  }, [caminho, buscar]);
+  }, [carregar]);
+
+  useEventoTauri(EVENTO_COFRE, () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      carregar();
+    }, ATRASO_COFRE_MS);
+  });
 
   return carga;
 }

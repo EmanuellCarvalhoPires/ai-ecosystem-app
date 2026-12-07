@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { criarArmazem, escutarEventoTauri } from "../../estado/armazem";
 import { kanbanChatListarEmAndamento } from "./apiKanban";
 
 /**
@@ -18,87 +18,55 @@ export interface RegistroChatEmAndamento {
   assinar: (ouvinte: () => void) => () => void;
 }
 
-export function criarRegistroChatEmAndamento(): RegistroChatEmAndamento {
-  let atual: ReadonlySet<string> = new Set();
-  const ouvintes = new Set<() => void>();
-
-  function publicar(proximo: ReadonlySet<string>) {
-    atual = proximo;
-    for (const ouvinte of Array.from(ouvintes)) ouvinte();
-  }
+export function criarRegistroChatEmAndamento(
+  iniciar?: (definir: (alterar: (atual: ReadonlySet<string>) => ReadonlySet<string>) => void) => () => void,
+): RegistroChatEmAndamento {
+  const armazem = criarArmazem<ReadonlySet<string>>(new Set(), iniciar);
 
   return {
     marcar(ticketCaminho, ativo) {
-      if (!ticketCaminho || atual.has(ticketCaminho) === ativo) return false;
-      const proximo = new Set(atual);
-      if (ativo) proximo.add(ticketCaminho);
-      else proximo.delete(ticketCaminho);
-      publicar(proximo);
+      if (!ticketCaminho || armazem.ler().has(ticketCaminho) === ativo) return false;
+      armazem.definir((atual) => {
+        const proximo = new Set(atual);
+        if (ativo) proximo.add(ticketCaminho);
+        else proximo.delete(ticketCaminho);
+        return proximo;
+      });
       return true;
     },
     definirTodos(ticketsCaminho) {
-      const proximo = new Set(ticketsCaminho);
-      const igual = proximo.size === atual.size && Array.from(proximo).every((t) => atual.has(t));
-      if (!igual) publicar(proximo);
+      armazem.definir((atual) => {
+        const proximo = new Set(ticketsCaminho);
+        const igual = proximo.size === atual.size && Array.from(proximo).every((t) => atual.has(t));
+        return igual ? atual : proximo;
+      });
     },
-    tem: (ticketCaminho) => atual.has(ticketCaminho),
-    obter: () => atual,
-    assinar(ouvinte) {
-      ouvintes.add(ouvinte);
-      return () => {
-        ouvintes.delete(ouvinte);
-      };
-    },
+    tem: (ticketCaminho) => armazem.ler().has(ticketCaminho),
+    obter: () => armazem.ler(),
+    assinar: (ouvinte) => armazem.assinar(ouvinte),
   };
 }
-
-const registro = criarRegistroChatEmAndamento();
 
 interface MudancaChat {
   ticket_caminho: string;
   em_andamento: boolean;
 }
 
-let escutando = 0;
-let desescutar: UnlistenFn | null = null;
-let cancelouEscuta = false;
-
-/** Liga o evento do backend e lê o que já estava rodando; desliga com o último assinante. */
-function iniciarEscuta() {
-  escutando += 1;
-  if (escutando > 1) return;
-  cancelouEscuta = false;
-  listen<MudancaChat>("kanban-chat-mudou", (e) => {
-    registro.marcar(e.payload.ticket_caminho, e.payload.em_andamento);
-  })
-    .then((fn) => {
-      if (cancelouEscuta || escutando === 0) fn();
-      else desescutar = fn;
-    })
-    .catch(() => undefined);
+const registro = criarRegistroChatEmAndamento(() => {
+  let ativo = true;
+  const pararEvento = escutarEventoTauri<MudancaChat>("kanban-chat-mudou", (e) => {
+    registro.marcar(e.ticket_caminho, e.em_andamento);
+  });
   kanbanChatListarEmAndamento()
     .then((lista) => {
-      if (escutando > 0) registro.definirTodos(lista);
+      if (ativo) registro.definirTodos(lista);
     })
     .catch(() => undefined);
-}
-
-function pararEscuta() {
-  escutando = Math.max(0, escutando - 1);
-  if (escutando > 0) return;
-  cancelouEscuta = true;
-  desescutar?.();
-  desescutar = null;
-}
-
-function assinar(ouvinte: () => void): () => void {
-  const sair = registro.assinar(ouvinte);
-  iniciarEscuta();
   return () => {
-    sair();
-    pararEscuta();
+    ativo = false;
+    pararEvento();
   };
-}
+});
 
 /** Marca ou desmarca o ticket na hora (a IA começou ou terminou de responder). */
 export function marcarChatEmAndamento(ticketCaminho: string, ativo: boolean): void {
@@ -108,8 +76,8 @@ export function marcarChatEmAndamento(ticketCaminho: string, ativo: boolean): vo
 /** `true` enquanto a pergunta do chat lateral deste ticket estiver rodando em segundo plano. */
 export function useChatEmAndamento(ticketCaminho: string): boolean {
   return useSyncExternalStore(
-    assinar,
-    () => registro.obter().has(ticketCaminho),
+    registro.assinar,
+    () => registro.tem(ticketCaminho),
     () => false,
   );
 }

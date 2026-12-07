@@ -48,18 +48,6 @@ CREATE TABLE IF NOT EXISTS chamadas (
     args TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_chamadas_momento ON chamadas (momento);
-CREATE TABLE IF NOT EXISTS diferencas (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    momento TEXT NOT NULL,
-    agente TEXT,
-    sessao TEXT,
-    tool TEXT NOT NULL,
-    args TEXT NOT NULL,
-    resumo TEXT NOT NULL,
-    plugin TEXT NOT NULL,
-    servico TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_diferencas_momento ON diferencas (momento);
 CREATE TABLE IF NOT EXISTS uso_diario (
     dia TEXT NOT NULL,
     agente TEXT NOT NULL,
@@ -155,7 +143,7 @@ impl BancoUso {
         Ok(id)
     }
 
-    /// Apaga todas as chamadas registradas (as diferenças do modo sombra ficam). Devolve quantas.
+    /// Apaga todas as chamadas registradas. Devolve quantas.
     pub fn limpar_chamadas(&self) -> Resultado<usize> {
         self.conexao
             .execute("DELETE FROM chamadas", [])
@@ -169,174 +157,15 @@ impl BancoUso {
             .map_err(erro_banco)
     }
 
-    /// Remove as chamadas e as diferenças mais antigas que `retencao_dias` a partir de `agora`.
-    /// Devolve quantas linhas foram removidas, somando as duas tabelas.
+    /// Remove as chamadas mais antigas que `retencao_dias` a partir de `agora`.
+    /// Devolve quantas linhas foram removidas.
     pub fn limpar_antigas(&self, retencao_dias: u32, agora: DateTime<Utc>) -> Resultado<usize> {
         let limite = formatar_momento(&(agora - Duration::days(i64::from(retencao_dias))));
         let chamadas = self
             .conexao
             .execute("DELETE FROM chamadas WHERE momento < ?1", params![limite])
             .map_err(erro_banco)?;
-        let diferencas = self
-            .conexao
-            .execute("DELETE FROM diferencas WHERE momento < ?1", params![limite])
-            .map_err(erro_banco)?;
-        Ok(chamadas + diferencas)
-    }
-}
-
-/// Uma diferença entre a resposta do plugin e a do módulo nativo (modo sombra).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Diferenca {
-    /// Momento em que a diferença foi vista (UTC).
-    pub momento: DateTime<Utc>,
-    /// Agente que fez a chamada, se for conhecido.
-    pub agente: Option<String>,
-    /// Sessão do agente, se for conhecida.
-    pub sessao: Option<String>,
-    /// Tool chamada.
-    pub tool: String,
-    /// Argumentos da chamada, em JSON (cortados).
-    pub args: String,
-    /// Resumo da diferença.
-    pub resumo: String,
-    /// Texto da resposta do plugin (cortado).
-    pub plugin: String,
-    /// Texto da resposta do serviço (cortado).
-    pub servico: String,
-}
-
-/// Limite de diferenças de uma consulta quando o filtro não pede um número.
-pub const LIMITE_DIFERENCAS_PADRAO: usize = 50;
-/// Limite máximo de diferenças de uma consulta, mesmo que o filtro peça mais.
-pub const LIMITE_DIFERENCAS_MAXIMO: usize = 200;
-
-/// Filtros da consulta de diferenças. Campos ausentes não filtram nada.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct FiltroDiferencas {
-    /// Trecho do nome da tool (busca por contém).
-    #[serde(default)]
-    pub tool: Option<String>,
-    /// Paginação: só traz diferenças com id menor que este.
-    #[serde(default)]
-    pub antes_de: Option<i64>,
-    /// Quantas linhas trazer (padrão 50, máximo 200).
-    #[serde(default)]
-    pub limite: Option<usize>,
-}
-
-/// Uma linha da tabela de diferenças, como a interface mostra.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct DiferencaRegistrada {
-    pub id: i64,
-    pub momento: String,
-    pub agente: Option<String>,
-    pub sessao: Option<String>,
-    pub tool: String,
-    pub args: String,
-    pub resumo: String,
-    pub plugin: String,
-    pub servico: String,
-}
-
-/// Total de diferenças de uma tool e o momento da mais recente.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct ResumoDiferencaTool {
-    pub tool: String,
-    pub total: i64,
-    pub ultima: String,
-}
-
-impl BancoUso {
-    /// Registra uma diferença e devolve o id da linha gravada.
-    pub fn registrar_diferenca(&self, diferenca: &Diferenca) -> Resultado<i64> {
-        self.conexao
-            .execute(
-                "INSERT INTO diferencas (momento, agente, sessao, tool, args, resumo, plugin, servico) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    formatar_momento(&diferenca.momento),
-                    diferenca.agente,
-                    diferenca.sessao,
-                    diferenca.tool,
-                    diferenca.args,
-                    diferenca.resumo,
-                    diferenca.plugin,
-                    diferenca.servico
-                ],
-            )
-            .map_err(erro_banco)?;
-        Ok(self.conexao.last_insert_rowid())
-    }
-
-    /// Mais recentes primeiro; tool por contém; antes_de = id menor que; limite padrão 50, máximo 200.
-    pub fn listar_diferencas(
-        &self,
-        filtro: &FiltroDiferencas,
-    ) -> Resultado<Vec<DiferencaRegistrada>> {
-        let mut sql = String::from(
-            "SELECT id, momento, agente, sessao, tool, args, resumo, plugin, servico \
-             FROM diferencas WHERE 1=1",
-        );
-        let mut valores: Vec<rusqlite::types::Value> = Vec::new();
-
-        if let Some(tool) = filtro.tool.as_deref().filter(|v| !v.is_empty()) {
-            sql.push_str(" AND tool LIKE '%' || ? || '%'");
-            valores.push(rusqlite::types::Value::Text(tool.to_string()));
-        }
-        if let Some(antes) = filtro.antes_de {
-            sql.push_str(" AND id < ?");
-            valores.push(rusqlite::types::Value::Integer(antes));
-        }
-        let limite = match filtro.limite {
-            None | Some(0) => LIMITE_DIFERENCAS_PADRAO,
-            Some(n) => n.min(LIMITE_DIFERENCAS_MAXIMO),
-        };
-        sql.push_str(" ORDER BY id DESC LIMIT ?");
-        valores.push(rusqlite::types::Value::Integer(limite as i64));
-
-        let mut consulta = self.conexao.prepare(&sql).map_err(erro_banco)?;
-        let linhas = consulta
-            .query_map(rusqlite::params_from_iter(valores.iter()), |linha| {
-                Ok(DiferencaRegistrada {
-                    id: linha.get(0)?,
-                    momento: linha.get(1)?,
-                    agente: linha.get(2)?,
-                    sessao: linha.get(3)?,
-                    tool: linha.get(4)?,
-                    args: linha.get(5)?,
-                    resumo: linha.get(6)?,
-                    plugin: linha.get(7)?,
-                    servico: linha.get(8)?,
-                })
-            })
-            .map_err(erro_banco)?;
-        linhas
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(erro_banco)
-    }
-
-    /// Uma linha por tool, com o total e o momento da mais recente, por total decrescente.
-    pub fn resumir_diferencas(&self) -> Resultado<Vec<ResumoDiferencaTool>> {
-        let mut consulta = self
-            .conexao
-            .prepare(
-                "SELECT tool, COUNT(*) AS total, MAX(momento) FROM diferencas \
-                 GROUP BY tool ORDER BY total DESC, tool ASC",
-            )
-            .map_err(erro_banco)?;
-        let linhas = consulta
-            .query_map([], |linha| {
-                Ok(ResumoDiferencaTool {
-                    tool: linha.get(0)?,
-                    total: linha.get(1)?,
-                    ultima: linha.get(2)?,
-                })
-            })
-            .map_err(erro_banco)?;
-        linhas
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(erro_banco)
+        Ok(chamadas)
     }
 }
 
@@ -616,25 +445,6 @@ pub fn uso_por_tool_em(caminho: &Path, dias: u32) -> Resultado<Vec<UsoTool>> {
         return Ok(Vec::new());
     }
     BancoUso::abrir(caminho)?.uso_por_tool(dias, Utc::now())
-}
-
-/// Lista diferenças de um banco no caminho dado. Se o arquivo não existe, devolve lista vazia sem criá-lo.
-pub fn consultar_diferencas(
-    caminho: &Path,
-    filtro: &FiltroDiferencas,
-) -> Resultado<Vec<DiferencaRegistrada>> {
-    if !caminho.exists() {
-        return Ok(Vec::new());
-    }
-    BancoUso::abrir(caminho)?.listar_diferencas(filtro)
-}
-
-/// Resume as diferenças de um banco no caminho dado. Se o arquivo não existe, devolve lista vazia sem criá-lo.
-pub fn resumir_diferencas_em(caminho: &Path) -> Resultado<Vec<ResumoDiferencaTool>> {
-    if !caminho.exists() {
-        return Ok(Vec::new());
-    }
-    BancoUso::abrir(caminho)?.resumir_diferencas()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1131,115 +941,7 @@ mod testes {
         let linhas = consultar(&caminho, &FiltroChamadas::default()).unwrap();
         assert!(linhas.is_empty());
         assert_eq!(resumir(&caminho).unwrap(), ResumoUso::default());
-        assert!(consultar_diferencas(&caminho, &FiltroDiferencas::default())
-            .unwrap()
-            .is_empty());
-        assert!(resumir_diferencas_em(&caminho).unwrap().is_empty());
         assert!(!caminho.exists());
-    }
-
-    fn diferenca_em(tool: &str, momento: DateTime<Utc>) -> Diferenca {
-        Diferenca {
-            momento,
-            agente: Some("Claude Code".to_string()),
-            sessao: Some("s1".to_string()),
-            tool: tool.to_string(),
-            args: r#"{"q":"x"}"#.to_string(),
-            resumo: "linha 1: plugin «a» / serviço «b»".to_string(),
-            plugin: "a".to_string(),
-            servico: "b".to_string(),
-        }
-    }
-
-    #[test]
-    fn registra_e_lista_diferencas() {
-        let (_pasta, banco) = banco_temporario();
-        let agora = Utc::now();
-        let id = banco
-            .registrar_diferenca(&diferenca_em("search", agora))
-            .unwrap();
-        assert!(id > 0);
-        let linhas = banco
-            .listar_diferencas(&FiltroDiferencas::default())
-            .unwrap();
-        assert_eq!(linhas.len(), 1);
-        assert_eq!(linhas[0].id, id);
-        assert_eq!(linhas[0].tool, "search");
-        assert_eq!(linhas[0].agente.as_deref(), Some("Claude Code"));
-        assert_eq!(linhas[0].plugin, "a");
-        assert_eq!(linhas[0].servico, "b");
-        assert_eq!(linhas[0].momento, formatar_momento(&agora));
-    }
-
-    #[test]
-    fn lista_diferencas_com_filtro() {
-        let (_pasta, banco) = banco_temporario();
-        let agora = Utc::now();
-        let mut ids = Vec::new();
-        for tool in ["search", "find", "get_section", "search", "search"] {
-            ids.push(
-                banco
-                    .registrar_diferenca(&diferenca_em(tool, agora))
-                    .unwrap(),
-            );
-        }
-        let filtro = FiltroDiferencas {
-            tool: Some("sea".to_string()),
-            ..Default::default()
-        };
-        let linhas = banco.listar_diferencas(&filtro).unwrap();
-        let obtidos: Vec<i64> = linhas.iter().map(|l| l.id).collect();
-        assert_eq!(obtidos, vec![ids[4], ids[3], ids[0]]);
-
-        let pagina = FiltroDiferencas {
-            antes_de: Some(ids[3]),
-            limite: Some(2),
-            ..Default::default()
-        };
-        let obtidos: Vec<i64> = banco
-            .listar_diferencas(&pagina)
-            .unwrap()
-            .iter()
-            .map(|l| l.id)
-            .collect();
-        assert_eq!(obtidos, vec![ids[2], ids[1]]);
-
-        let alto = FiltroDiferencas {
-            limite: Some(10_000),
-            ..Default::default()
-        };
-        assert_eq!(banco.listar_diferencas(&alto).unwrap().len(), 5);
-    }
-
-    #[test]
-    fn resume_diferencas_por_tool() {
-        let (_pasta, banco) = banco_temporario();
-        let agora = Utc::now();
-        banco
-            .registrar_diferenca(&diferenca_em("find", agora - Duration::hours(1)))
-            .unwrap();
-        banco
-            .registrar_diferenca(&diferenca_em("search", agora - Duration::hours(2)))
-            .unwrap();
-        banco
-            .registrar_diferenca(&diferenca_em("search", agora))
-            .unwrap();
-        let resumo = banco.resumir_diferencas().unwrap();
-        assert_eq!(
-            resumo,
-            vec![
-                ResumoDiferencaTool {
-                    tool: "search".to_string(),
-                    total: 2,
-                    ultima: formatar_momento(&agora),
-                },
-                ResumoDiferencaTool {
-                    tool: "find".to_string(),
-                    total: 1,
-                    ultima: formatar_momento(&(agora - Duration::hours(1))),
-                },
-            ]
-        );
     }
 
     #[test]
@@ -1331,27 +1033,62 @@ mod testes {
     }
 
     #[test]
-    fn limpar_antigas_apaga_diferencas_tambem() {
+    fn limpar_antigas_remove_apenas_chamadas_e_banco_novo_nao_cria_diferencas() {
         let (_pasta, banco) = banco_temporario();
         let agora = Utc::now();
         banco
             .registrar(&chamada_em(agora - Duration::days(100)))
             .unwrap();
-        banco
-            .registrar_diferenca(&diferenca_em("search", agora - Duration::days(100)))
+        banco.registrar(&chamada_em(agora)).unwrap();
+        assert_eq!(banco.limpar_antigas(90, agora).unwrap(), 1);
+        assert_eq!(banco.contar().unwrap(), 1);
+
+        let tem_diferencas: bool = banco
+            .conexao
+            .query_row(
+                "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'diferencas'",
+                [],
+                |linha| linha.get(0),
+            )
             .unwrap();
-        banco
-            .registrar_diferenca(&diferenca_em("search", agora - Duration::days(1)))
+        assert!(!tem_diferencas);
+    }
+
+    #[test]
+    fn abrir_banco_antigo_com_tabela_diferencas_preserva_e_nao_falha() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("uso.sqlite");
+        {
+            let conexao = Connection::open(&caminho).unwrap();
+            conexao
+                .execute_batch(
+                    "CREATE TABLE diferencas (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        momento TEXT NOT NULL,
+                        agente TEXT,
+                        sessao TEXT,
+                        tool TEXT NOT NULL,
+                        args TEXT NOT NULL,
+                        resumo TEXT NOT NULL,
+                        plugin TEXT NOT NULL,
+                        servico TEXT NOT NULL
+                    );
+                    INSERT INTO diferencas (momento, tool, args, resumo, plugin, servico)
+                    VALUES ('2026-01-01T00:00:00.000Z', 'search', '{}', 'diff', 'p', 's');",
+                )
+                .unwrap();
+        }
+        let banco = BancoUso::abrir(&caminho).unwrap();
+        let agora = Utc::now();
+        banco.registrar(&chamada_em(agora)).unwrap();
+        assert_eq!(banco.contar().unwrap(), 1);
+        assert_eq!(banco.limpar_antigas(90, agora).unwrap(), 0);
+        // Tabela legada continua intocada no disco.
+        let qtd_dif: i64 = banco
+            .conexao
+            .query_row("SELECT COUNT(*) FROM diferencas", [], |l| l.get(0))
             .unwrap();
-        assert_eq!(banco.limpar_antigas(90, agora).unwrap(), 2);
-        assert_eq!(banco.contar().unwrap(), 0);
-        assert_eq!(
-            banco
-                .listar_diferencas(&FiltroDiferencas::default())
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(qtd_dif, 1);
     }
 
     #[test]
@@ -1460,27 +1197,8 @@ mod testes {
         let (pasta, banco) = banco_temporario();
         banco.registrar(&chamada_em(Utc::now())).unwrap();
         banco.registrar(&chamada_em(Utc::now())).unwrap();
-        banco
-            .registrar_diferenca(&Diferenca {
-                momento: Utc::now(),
-                agente: None,
-                sessao: None,
-                tool: "search".to_string(),
-                args: "{}".to_string(),
-                resumo: "linha 1".to_string(),
-                plugin: "a".to_string(),
-                servico: "b".to_string(),
-            })
-            .unwrap();
         assert_eq!(banco.limpar_chamadas().unwrap(), 2);
         assert_eq!(banco.contar().unwrap(), 0);
-        assert_eq!(
-            banco
-                .listar_diferencas(&FiltroDiferencas::default())
-                .unwrap()
-                .len(),
-            1
-        );
         // Sem arquivo, não cria nada.
         assert_eq!(
             limpar_historico_em(&pasta.path().join("outro.sqlite")).unwrap(),

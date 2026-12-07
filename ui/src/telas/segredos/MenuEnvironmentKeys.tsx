@@ -1,10 +1,12 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import {
   Blocks,
   FileOutput,
   Import,
   KeyRound,
   Layers,
+  Lock,
+  LockOpen,
   Search,
   Send,
   Server,
@@ -12,6 +14,8 @@ import {
   SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
+import { estadoSegredos, EVENTO_ESTADO, type EstadoSegredos } from "../../api";
+import { useEventoTauri } from "../../estado/armazem";
 import "../../estilos/segredos.css";
 
 export interface ItemMenuEnvironmentKeys {
@@ -20,6 +24,7 @@ export interface ItemMenuEnvironmentKeys {
   tituloCabecalho: string;
   icone: LucideIcon;
   palavras: string;
+  chaveContagem?: "segredos" | "valores" | "agrupamentos" | "instancias" | "tools_api";
 }
 
 export interface GrupoMenuEnvironmentKeys {
@@ -48,10 +53,11 @@ export const GRUPOS_ENVIRONMENT_KEYS: readonly GrupoMenuEnvironmentKeys[] = [
     itens: [
       {
         id: "seg-segredos",
-        rotulo: "Credenciais",
-        tituloCabecalho: "Environment Keys — Credenciais",
+        rotulo: "Segredos",
+        tituloCabecalho: "Environment Keys — Segredos",
         icone: KeyRound,
-        palavras: "segredos tokens chaves basic bearer header env senhas",
+        palavras: "segredos credenciais tokens chaves basic bearer header env senhas",
+        chaveContagem: "segredos",
       },
       {
         id: "seg-valores",
@@ -59,6 +65,7 @@ export const GRUPOS_ENVIRONMENT_KEYS: readonly GrupoMenuEnvironmentKeys[] = [
         tituloCabecalho: "Environment Keys — Values",
         icone: SlidersHorizontal,
         palavras: "valores variaveis texto url email json",
+        chaveContagem: "valores",
       },
       {
         id: "seg-agrupamentos",
@@ -66,6 +73,7 @@ export const GRUPOS_ENVIRONMENT_KEYS: readonly GrupoMenuEnvironmentKeys[] = [
         tituloCabecalho: "Environment Keys — Agrupamentos",
         icone: Layers,
         palavras: "grupos tipos empresa pessoa dados pessoais credenciais",
+        chaveContagem: "agrupamentos",
       },
       {
         id: "seg-gerar-documento",
@@ -74,39 +82,41 @@ export const GRUPOS_ENVIRONMENT_KEYS: readonly GrupoMenuEnvironmentKeys[] = [
         icone: FileOutput,
         palavras: "gerar documento modelo template preencher html md txt json docx xlsx pdf 7z senha",
       },
-      {
-        id: "seg-importar",
-        rotulo: "Importar",
-        tituloCabecalho: "Environment Keys — Importar",
-        icone: Import,
-        palavras: "importar plugin vault.enc credenciais environment keys",
-      },
     ],
   },
   {
-    id: "catalogo-apis",
-    rotulo: "Catálogo de APIs",
+    id: "catalogo-migracao",
+    rotulo: "Catálogo e migração",
     itens: [
+      {
+        id: "seg-tools",
+        rotulo: "Catálogo de API",
+        tituloCabecalho: "Environment Keys — Catálogo de API",
+        icone: Blocks,
+        palavras: "catalogo tools pacotes mcp api atlassian trello",
+        chaveContagem: "tools_api",
+      },
       {
         id: "seg-instancias",
         rotulo: "Instâncias",
         tituloCabecalho: "Environment Keys — Instâncias",
         icone: Server,
         palavras: "servicos contas notas atlassian jira bitbucket trello",
-      },
-      {
-        id: "seg-tools",
-        rotulo: "Tools e pacotes",
-        tituloCabecalho: "Environment Keys — Tools de API",
-        icone: Blocks,
-        palavras: "tools pacotes mcp api atlassian trello",
+        chaveContagem: "instancias",
       },
       {
         id: "seg-requests",
-        rotulo: "Requests",
-        tituloCabecalho: "Environment Keys — Requests",
+        rotulo: "Requests HTTP",
+        tituloCabecalho: "Environment Keys — Requests HTTP",
         icone: Send,
         palavras: "requisicoes http endpoints metodos modelos",
+      },
+      {
+        id: "seg-importar",
+        rotulo: "Importar do plugin",
+        tituloCabecalho: "Environment Keys — Importar do plugin",
+        icone: Import,
+        palavras: "importar plugin vault.enc credenciais environment keys",
       },
     ],
   },
@@ -171,7 +181,7 @@ function moverFocoNoMenu(menu: HTMLElement | null, e: KeyboardEvent<HTMLElement>
   alvo?.scrollIntoView({ block: "nearest" });
 }
 
-/** Menu lateral agrupado do módulo Environment Keys, com busca rápida e navegação por teclado. */
+/** Menu lateral agrupado do módulo Environment Keys, com busca rápida, status do cofre e navegação por teclado. */
 export function MenuEnvironmentKeys({
   secaoAtual,
   aoEscolher,
@@ -183,6 +193,24 @@ export function MenuEnvironmentKeys({
   const menu = useRef<HTMLElement>(null);
   const [filtro, setFiltro] = useState("");
   const [focoId, setFocoId] = useState<string | null>(null);
+  const [estado, setEstado] = useState<EstadoSegredos | null>(null);
+
+  const atualizarEstado = useCallback(async () => {
+    try {
+      const est = await estadoSegredos();
+      setEstado(est);
+    } catch {
+      // Sem backend disponível (ex.: ambiente isolado); mantém o menu funcional.
+    }
+  }, []);
+
+  useEffect(() => {
+    void atualizarEstado();
+  }, [atualizarEstado]);
+
+  useEventoTauri(EVENTO_ESTADO, () => {
+    void atualizarEstado();
+  });
 
   const grupos = filtrarSecoesEnvironmentKeys(filtro);
   const idsVisiveis = grupos.flatMap((g) => g.itens.map((i) => i.id));
@@ -209,8 +237,25 @@ export function MenuEnvironmentKeys({
       aria-label="Seções do Environment Keys"
       onKeyDown={(e) => moverFocoNoMenu(menu.current, e)}
     >
-      <div className="painel-modulo-cabecalho">
+      <div className="painel-modulo-cabecalho menu-env-keys-cabecalho">
         <span className="rotulo-painel">Environment Keys</span>
+        {estado !== null && (
+          <span
+            className={
+              estado.aberto
+                ? "menu-env-keys-status menu-env-keys-status-aberto"
+                : "menu-env-keys-status menu-env-keys-status-travado"
+            }
+            role="status"
+          >
+            {estado.aberto ? (
+              <LockOpen className="icone-sm" strokeWidth={1.75} aria-hidden />
+            ) : (
+              <Lock className="icone-sm" strokeWidth={1.75} aria-hidden />
+            )}
+            <span>{estado.aberto ? "Aberto" : "Travado"}</span>
+          </span>
+        )}
       </div>
 
       <div className="painel-modulo-ferramentas" role="search">
@@ -235,13 +280,15 @@ export function MenuEnvironmentKeys({
               <span>{grupo.rotulo}</span>
               <span className="menu-env-keys-contagem">{grupo.itens.length}</span>
             </div>
-            {grupo.itens.map(({ id, rotulo, icone: Icone }) => {
+            {grupo.itens.map(({ id, rotulo, icone: Icone, chaveContagem }) => {
               const ativo = id === secaoAtual;
+              const contagem =
+                estado?.aberto && chaveContagem ? estado[chaveContagem] : null;
               return (
                 <button
                   key={id}
                   type="button"
-                  className="item-painel"
+                  className="item-painel menu-env-keys-item"
                   data-item-menu
                   aria-current={ativo ? "true" : undefined}
                   tabIndex={id === idNoTab ? 0 : -1}
@@ -249,7 +296,12 @@ export function MenuEnvironmentKeys({
                   onClick={() => aoEscolher(id)}
                 >
                   <Icone className="icone-md" strokeWidth={1.75} aria-hidden />
-                  <span>{rotulo}</span>
+                  <span className="menu-env-keys-item-rotulo">{rotulo}</span>
+                  {contagem !== null && (
+                    <span className="menu-env-keys-badge" aria-label={`${contagem} itens`}>
+                      {contagem}
+                    </span>
+                  )}
                 </button>
               );
             })}

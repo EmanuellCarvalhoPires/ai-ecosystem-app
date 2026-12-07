@@ -11,11 +11,12 @@ import {
   type MouseEvent,
 } from "react";
 import { Check, Paperclip } from "lucide-react";
+import type { DestinoNota } from "../../../editor/registroEditores";
 import { mensagemDeErro } from "../../../api";
 import { SELETOR_FOCAVEL, atalhoGlobalBloqueado, destinoDoTab } from "../../../componentes/modalFoco";
 import { avisar } from "../../comum/avisos";
 import { historicoApp } from "../../../historico/historicoAcoes";
-import { camposTicketComHistorico, contextoDoQuadro, editarTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico, contextoDoQuadro } from "../acoesKanban";
 import {
   kanbanBuscarTickets,
   kanbanConverterCard,
@@ -50,6 +51,7 @@ import {
 } from "./SecaoAnexos";
 import { SecaoChecklist } from "./SecaoChecklist";
 import { SecaoContextoRegras } from "./SecaoContextoRegras";
+import { extrairImagensColadas } from "./descricaoImagens";
 import { SecaoDescricao } from "./SecaoDescricao";
 import { SecaoSkills } from "./SecaoSkills";
 import { SecoesVinculos } from "./SecoesVinculos";
@@ -171,8 +173,10 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
   const [lightbox, setLightbox] = useState<EstadoLightbox | null>(null);
   const [arrastandoArquivos, setArrastandoArquivos] = useState(false);
 
-  // Estado do título na coluna esquerda.
+  // Estado do título na coluna esquerda e feedback discreto de salvamento.
   const [tituloInput, setTituloInput] = useState("");
+  const [salvoRecente, setSalvoRecente] = useState(false);
+  const timerSalvoRef = useRef<number | undefined>(undefined);
   const cancelandoTituloRef = useRef(false);
   const tituloTextareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -236,6 +240,8 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
     setArrastandoArquivos(false);
     dragDepthRef.current = 0;
     setErroCarga(null);
+    window.clearTimeout(timerSalvoRef.current);
+    setSalvoRecente(false);
 
     if (inicial.cardLegado) {
       setCarregando(false);
@@ -309,12 +315,17 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
     return () => observador.disconnect();
   }, [autoAjustarTitulo, ticketAberto]);
 
+  useEffect(() => () => window.clearTimeout(timerSalvoRef.current), []);
+
   const adotarTicket = useCallback((atualizado: Ticket) => {
     setPilha((atual) =>
       atual.map((v, idx) =>
         idx === atual.length - 1 ? { ...v, ticket: atualizado } : v,
       ),
     );
+    window.clearTimeout(timerSalvoRef.current);
+    setSalvoRecente(true);
+    timerSalvoRef.current = window.setTimeout(() => setSalvoRecente(false), 1800);
   }, []);
 
   // Depois de desfazer ou refazer (Ctrl+Z), relê o ticket que está aberto no modal.
@@ -383,7 +394,7 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
     if (editavel && atual?.ticket && descEditando && descRascunho !== null) {
       const limpo = descRascunho.trim();
       if (limpo !== (atual.ticket.description || "").trim()) {
-        const salvo = await editarTicketComHistorico(
+        const salvo = await atualizarTicketComHistorico(
           atual.ticket,
           atual.caminhoQuadro,
           { descricao: limpo },
@@ -458,14 +469,14 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
   );
 
   const abrirVinculoNoApp = useCallback(
-    async (caminhoDestino: string) => {
+    async (caminhoDestino: string, destino?: DestinoNota) => {
       try {
         await descarregarDescricao();
       } catch (err) {
         avisar(`Não foi possível concluir: ${mensagemDeErro(err)}`, { tipo: "erro" });
       }
       fecharTicket();
-      aoAbrirNotaNoApp(caminhoDestino, undefined, true);
+      aoAbrirNotaNoApp(caminhoDestino, destino, true);
     },
     [descarregarDescricao, fecharTicket, aoAbrirNotaNoApp],
   );
@@ -623,7 +634,11 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
       if (!alvo || !(backdropRef.current?.contains(alvo) || alvo === document.body)) {
         return;
       }
-      const arquivos = Array.from(e.clipboardData?.files ?? []);
+      const arquivosDiretos = Array.from(e.clipboardData?.files ?? []);
+      const arquivos =
+        arquivosDiretos.length > 0
+          ? arquivosDiretos
+          : extrairImagensColadas(e.clipboardData);
       if (arquivos.length === 0) return;
       e.preventDefault();
       e.stopPropagation();
@@ -638,7 +653,7 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
     if (!editavel || !ticket || !vistaAtual) return;
     const concluido = Boolean(ticket.dates?.completed);
     try {
-      const atualizado = await editarTicketComHistorico(
+      const atualizado = await atualizarTicketComHistorico(
         ticket,
         vistaAtual.caminhoQuadro,
         { concluido: !concluido },
@@ -662,7 +677,7 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
       return;
     }
     try {
-      const atualizado = await camposTicketComHistorico(
+      const atualizado = await atualizarTicketComHistorico(
         ticket,
         vistaAtual.caminhoQuadro,
         { titulo: limpo },
@@ -852,6 +867,7 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
           vista={vistaAtual}
           colunas={colunas}
           podeVoltar={pilha.length > 1}
+          salvoRecente={salvoRecente}
           aoVoltar={() => void voltarNaPilha()}
           aoFechar={() => void aoFecharModal()}
           aoAdotarTicket={adotarTicket}
@@ -980,6 +996,7 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
                     setDescRascunho(null);
                   }}
                   aoAdotarTicket={adotarTicket}
+                  aoAbrirNota={(c, destino) => void abrirVinculoNoApp(c, destino)}
                 />
 
                 <SecaoContextoRegras
@@ -1024,6 +1041,7 @@ export function ModalTicket({ aoRegistrarAbrirCampo }: PropsModalTicket) {
                   abaAtiva={abaDireita}
                   aoMudarAba={setAbaDireita}
                   aoAdotarTicket={adotarTicket}
+                  aoAbrirNota={(c, destino) => void abrirVinculoNoApp(c, destino)}
                 />
               </div>
             </div>

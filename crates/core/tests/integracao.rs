@@ -1,21 +1,19 @@
 //! Testes de integração com os agentes: hook do Claude Code e registro do MCP.
 //! Tudo roda em pastas temporárias; nunca toca nos arquivos reais do usuário.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use ai_ecosystem_core::integracao::{
-    apontar_para_app, apontar_para_obsidian, caminho_config, caminho_hooks_antigravity,
-    instalar_hook_antigravity, instalar_hook_claude, listar_entradas, nome_servidor_claude,
-    remover_hook_antigravity, remover_hook_claude, situacao_hook_antigravity, situacao_hook_claude,
-    AlvoMcp, TipoAgente, NOME_EXE_HOOK,
+    apontar_para_app, caminho_config, caminho_hooks_antigravity, instalar_hook_antigravity,
+    instalar_hook_claude, listar_entradas, nome_servidor_claude, registrar_json,
+    remover_hook_antigravity, remover_hook_claude, remover_registro_json,
+    situacao_hook_antigravity, situacao_hook_claude, AlvoMcp, TipoAgente, NOME_EXE_HOOK,
 };
 use ai_ecosystem_core::servico::Servico;
 use ai_ecosystem_core::{pastas, ErroNucleo};
 use serde_json::{json, Value};
 
-const PORTA_PLUGIN: u16 = 27150;
 const PORTA_APP: u16 = 28457;
 
 /// Os testes do Claude Code leem CLAUDE_CONFIG_DIR; este trinco impede que corram juntos.
@@ -202,7 +200,7 @@ fn backup_mantem_cinco() {
 }
 
 /// Escreve o .claude.json do teste e devolve o caminho.
-fn escrever_claude_json(pessoal: &Path) -> PathBuf {
+fn escrever_claude_json(pessoal: &Path, porta: u16) -> PathBuf {
     let arquivo = pessoal.join(".claude.json");
     escrever(
         &arquivo,
@@ -212,7 +210,7 @@ fn escrever_claude_json(pessoal: &Path) -> PathBuf {
             "mcpServers": {
                 "AI-Ecosystem": {
                     "type": "http",
-                    "url": "http://127.0.0.1:27150/mcp",
+                    "url": format!("http://127.0.0.1:{porta}/mcp"),
                     "headers": { "Authorization": format!("Bearer {}", token_antigo()) },
                     "alwaysLoad": true
                 },
@@ -225,7 +223,7 @@ fn escrever_claude_json(pessoal: &Path) -> PathBuf {
 }
 
 #[tokio::test]
-async fn aponta_claude_para_o_app_e_volta() {
+async fn aponta_claude_para_o_app_e_desconecta() {
     let _trava = TRAVA.lock().await;
     std::env::remove_var("CLAUDE_CONFIG_DIR");
     let dados = tempfile::tempdir().unwrap();
@@ -241,7 +239,7 @@ async fn aponta_claude_para_o_app_e_volta() {
         )
         .await
         .unwrap();
-    let arquivo = escrever_claude_json(pessoal.path());
+    let arquivo = escrever_claude_json(pessoal.path(), porta);
     assert_eq!(
         arquivo,
         caminho_config(TipoAgente::ClaudeCode, pessoal.path())
@@ -266,10 +264,9 @@ async fn aponta_claude_para_o_app_e_volta() {
     let chaves_depois: Vec<String> = depois.as_object().unwrap().keys().cloned().collect();
     assert_eq!(chaves_antes, chaves_depois);
     let resumo = servico.clientes_resumo().unwrap();
-    let cliente = resumo.iter().find(|c| c.agente == "claude-code").unwrap();
-    assert!(cliente.tem_token_plugin);
+    assert!(resumo.iter().any(|c| c.agente == "claude-code"));
     assert_eq!(
-        nome_servidor_claude(pessoal.path(), porta, PORTA_PLUGIN).as_deref(),
+        nome_servidor_claude(pessoal.path(), porta).as_deref(),
         Some("AI-Ecosystem")
     );
     let saude = servico
@@ -286,11 +283,11 @@ async fn aponta_claude_para_o_app_e_volta() {
     assert!(saude[1].hook.is_some());
     assert!(!saude[1].config_existe);
 
-    let voltou = servico
-        .voltar_agente(TipoAgente::ClaudeCode, pessoal.path())
+    let removidas = servico
+        .desconectar_agente(TipoAgente::ClaudeCode, pessoal.path())
         .unwrap();
 
-    assert_eq!(voltou, vec!["AI-Ecosystem".to_string()]);
+    assert_eq!(removidas, vec!["AI-Ecosystem".to_string()]);
     let final_ = ler(&arquivo);
     assert!(final_["mcpServers"].get("AI-Ecosystem").is_none());
     assert_eq!(final_["mcpServers"]["atlassian"]["command"], "npx");
@@ -372,7 +369,7 @@ async fn registra_o_grok_build_no_app_e_remove() {
     assert!(hooks["hooks"].as_object().unwrap().is_empty());
 
     let tiradas = servico
-        .voltar_agente(TipoAgente::GrokBuild, pessoal.path())
+        .desconectar_agente(TipoAgente::GrokBuild, pessoal.path())
         .unwrap();
     assert_eq!(tiradas, vec!["ai-ecosystem".to_string()]);
     assert!(ler(&arquivo)["mcpServers"].get("ai-ecosystem").is_none());
@@ -394,36 +391,39 @@ fn antigravity_troca_as_duas_e_mantem_a_terceira() {
         &json!({
             "mcpServers": {
                 "environment-variables": {
-                    "serverUrl": "http://127.0.0.1:27150/mcp",
+                    "serverUrl": "http://127.0.0.1:28457/mcp",
                     "headers": { "Authorization": "Bearer evc_um" }
                 },
                 "environment-variables-ai-vault": {
-                    "serverUrl": "http://127.0.0.1:27150/mcp",
+                    "serverUrl": "http://127.0.0.1:28457/mcp",
                     "headers": { "Authorization": "Bearer evc_dois" }
+                },
+                "outro-remoto": {
+                    "serverUrl": "https://exemplo.invalid/mcp",
+                    "headers": { "Authorization": "Bearer externo" }
                 },
                 "atlassian-mcp-server": { "command": "npx", "args": ["-y", "mcp-remote"] }
             }
         }),
     );
 
-    let entradas =
-        listar_entradas(TipoAgente::Antigravity, &arquivo, PORTA_APP, PORTA_PLUGIN).unwrap();
-    assert_eq!(entradas.len(), 2);
-    assert!(entradas.iter().all(|e| e.aponta_para == AlvoMcp::Obsidian));
-    let tokens = ai_ecosystem_core::integracao::ler_tokens_plugin(
-        TipoAgente::Antigravity,
-        &arquivo,
-        PORTA_PLUGIN,
-    )
-    .unwrap();
-    assert_eq!(tokens["environment-variables"], "evc_um");
-    assert_eq!(tokens["environment-variables-ai-vault"], "evc_dois");
+    let entradas = listar_entradas(TipoAgente::Antigravity, &arquivo, PORTA_APP).unwrap();
+    assert_eq!(entradas.len(), 3);
+    assert_eq!(
+        entradas
+            .iter()
+            .filter(|e| e.aponta_para == AlvoMcp::App)
+            .count(),
+        2
+    );
+    assert!(entradas
+        .iter()
+        .any(|e| e.nome == "outro-remoto" && e.aponta_para == AlvoMcp::Outro));
 
     let trocadas = apontar_para_app(
         TipoAgente::Antigravity,
         &arquivo,
         PORTA_APP,
-        PORTA_PLUGIN,
         "tok_app",
         &backups,
     )
@@ -441,24 +441,22 @@ fn antigravity_troca_as_duas_e_mantem_a_terceira() {
             "Bearer tok_app"
         );
     }
+    assert_eq!(
+        json["mcpServers"]["outro-remoto"]["headers"]["Authorization"],
+        "Bearer externo"
+    );
     assert_eq!(json["mcpServers"]["atlassian-mcp-server"]["command"], "npx");
 
-    let voltou = apontar_para_obsidian(
-        TipoAgente::Antigravity,
-        &arquivo,
-        PORTA_APP,
-        PORTA_PLUGIN,
-        &tokens,
-        &backups,
-    )
-    .unwrap();
+    let removidas =
+        remover_registro_json(TipoAgente::Antigravity, &arquivo, PORTA_APP, &backups).unwrap();
 
-    assert_eq!(voltou.len(), 2);
+    assert_eq!(removidas.len(), 2);
     let json = ler(&arquivo);
     assert!(json["mcpServers"].get("environment-variables").is_none());
     assert!(json["mcpServers"]
         .get("environment-variables-ai-vault")
         .is_none());
+    assert!(json["mcpServers"].get("outro-remoto").is_some());
     assert_eq!(json["mcpServers"]["atlassian-mcp-server"]["command"], "npx");
 }
 
@@ -474,7 +472,6 @@ fn json_invalido_nao_grava() {
         TipoAgente::Antigravity,
         &arquivo,
         PORTA_APP,
-        PORTA_PLUGIN,
         "tok",
         &backups,
     );
@@ -502,11 +499,10 @@ fn conectar_do_zero_cria_o_arquivo_do_claude_code_com_tipo_http() {
     let backups = pessoal.path().join(pastas::PASTA_BACKUPS);
     let arquivo = pessoal.path().join("subpasta").join(".claude.json");
 
-    let nomes = ai_ecosystem_core::integracao::registrar_json(
+    let nomes = registrar_json(
         TipoAgente::ClaudeCode,
         &arquivo,
         PORTA_APP,
-        PORTA_PLUGIN,
         "tok_novo",
         &backups,
     )
@@ -538,7 +534,6 @@ fn conectar_do_zero_antigravity_preserva_o_resto_e_guarda_backup() {
         TipoAgente::Antigravity,
         &arquivo,
         PORTA_APP,
-        PORTA_PLUGIN,
         "tok1",
         &backups,
     )
@@ -574,7 +569,6 @@ fn conectar_de_novo_atualiza_so_o_token_e_desconectar_remove_so_a_entrada_do_app
             TipoAgente::Antigravity,
             &arquivo,
             PORTA_APP,
-            PORTA_PLUGIN,
             token,
             &backups,
         )
@@ -587,15 +581,8 @@ fn conectar_de_novo_atualiza_so_o_token_e_desconectar_remove_so_a_entrada_do_app
         "Bearer tok2"
     );
 
-    let tiradas = apontar_para_obsidian(
-        TipoAgente::Antigravity,
-        &arquivo,
-        PORTA_APP,
-        PORTA_PLUGIN,
-        &BTreeMap::new(),
-        &backups,
-    )
-    .unwrap();
+    let tiradas =
+        remover_registro_json(TipoAgente::Antigravity, &arquivo, PORTA_APP, &backups).unwrap();
 
     assert_eq!(tiradas, vec!["ai-ecosystem".to_string()]);
     let json = ler(&arquivo);
@@ -603,20 +590,13 @@ fn conectar_de_novo_atualiza_so_o_token_e_desconectar_remove_so_a_entrada_do_app
     assert_eq!(json["mcpServers"]["atlassian-mcp-server"]["command"], "npx");
     // Sem nenhuma entrada do app, desconectar de novo não tem o que remover.
     assert!(matches!(
-        apontar_para_obsidian(
-            TipoAgente::Antigravity,
-            &arquivo,
-            PORTA_APP,
-            PORTA_PLUGIN,
-            &BTreeMap::new(),
-            &backups,
-        ),
+        remover_registro_json(TipoAgente::Antigravity, &arquivo, PORTA_APP, &backups),
         Err(ErroNucleo::NadaParaTrocar(_))
     ));
 }
 
 #[test]
-fn voltar_remove_entrada_do_app_mesmo_sem_token_do_plugin() {
+fn desconectar_remove_entrada_do_app() {
     let pessoal = tempfile::tempdir().unwrap();
     let backups = pessoal.path().join(pastas::PASTA_BACKUPS);
     let arquivo = caminho_config(TipoAgente::Antigravity, pessoal.path());
@@ -628,15 +608,8 @@ fn voltar_remove_entrada_do_app_mesmo_sem_token_do_plugin() {
         } } }),
     );
 
-    let removidas = apontar_para_obsidian(
-        TipoAgente::Antigravity,
-        &arquivo,
-        PORTA_APP,
-        PORTA_PLUGIN,
-        &BTreeMap::new(),
-        &backups,
-    )
-    .unwrap();
+    let removidas =
+        remover_registro_json(TipoAgente::Antigravity, &arquivo, PORTA_APP, &backups).unwrap();
 
     assert_eq!(removidas, vec!["a".to_string()]);
     assert!(ler(&arquivo)["mcpServers"].get("a").is_none());
@@ -647,33 +620,27 @@ fn nome_servidor_claude_acha_a_entrada() {
     let _trava = TRAVA.blocking_lock();
     std::env::remove_var("CLAUDE_CONFIG_DIR");
     let pessoal = tempfile::tempdir().unwrap();
-    assert_eq!(
-        nome_servidor_claude(pessoal.path(), PORTA_APP, PORTA_PLUGIN),
-        None
-    );
+    assert_eq!(nome_servidor_claude(pessoal.path(), PORTA_APP), None);
 
     let arquivo = pessoal.path().join(".claude.json");
     escrever(
         &arquivo,
         &json!({ "mcpServers": {
-            "so-plugin": { "type": "http", "url": "http://localhost:27150/mcp/" },
+            "legado": { "type": "http", "url": "http://localhost:27150/mcp/" },
             "outro": { "type": "http", "url": "https://exemplo.com/mcp" }
         } }),
     );
-    assert_eq!(
-        nome_servidor_claude(pessoal.path(), PORTA_APP, PORTA_PLUGIN).as_deref(),
-        Some("so-plugin")
-    );
+    assert_eq!(nome_servidor_claude(pessoal.path(), PORTA_APP), None);
 
     escrever(
         &arquivo,
         &json!({ "mcpServers": {
-            "so-plugin": { "type": "http", "url": "http://127.0.0.1:27150/mcp" },
+            "outro": { "type": "http", "url": "http://127.0.0.1:27150/mcp" },
             "no-app": { "type": "http", "url": "http://127.0.0.1:28457/mcp" }
         } }),
     );
     assert_eq!(
-        nome_servidor_claude(pessoal.path(), PORTA_APP, PORTA_PLUGIN).as_deref(),
+        nome_servidor_claude(pessoal.path(), PORTA_APP).as_deref(),
         Some("no-app")
     );
 }

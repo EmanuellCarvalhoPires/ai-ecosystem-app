@@ -14,6 +14,12 @@ export interface EntradaArvore {
   mtime_ms: number;
 }
 
+/** Mudanças incrementais na árvore do cofre. */
+export interface DeltaArvore {
+  atualizadas: EntradaArvore[];
+  removidas: string[];
+}
+
 /** Resultado da busca de notas; `linha` conta a partir de 1. */
 export interface ResultadoBusca {
   caminho: string;
@@ -128,6 +134,11 @@ export interface MudancaCofre {
 /** Pastas e arquivos do cofre. */
 export function cofreArvore(): Promise<EntradaArvore[]> {
   return invoke<EntradaArvore[]>("cofre_arvore");
+}
+
+/** Mudanças incrementais na árvore do cofre para os caminhos informados. */
+export function cofreArvoreDelta(caminhos: string[]): Promise<DeltaArvore> {
+  return invoke<DeltaArvore>("cofre_arvore_delta", { caminhos });
 }
 
 /** Caminho absoluto da pasta do cofre no sistema de arquivos. */

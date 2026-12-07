@@ -47,6 +47,7 @@ a:hover {
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+  scroll-margin-top: 80px;
 }
 
 .tela {
@@ -121,7 +122,8 @@ a:hover {
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-variant-ligatures: none;
-  word-break: break-all;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .campo {
@@ -129,16 +131,23 @@ a:hover {
   font-size: 14px;
   height: 40px;
   width: 100%;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text);
   padding: 0 var(--space-3);
 }
 
+.campo:disabled {
+  background: var(--disabled-bg);
+  border-color: var(--border);
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+
 /* Placeholder com contraste AA (o cinza padrão do navegador dá 3,3:1 no escuro). */
 ::placeholder {
-  color: var(--text-muted);
+  color: var(--placeholder);
   opacity: 1;
 }
 
@@ -153,7 +162,7 @@ a:hover {
   height: 40px;
   padding: 0 var(--space-4);
   border-radius: var(--radius-md);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
   display: inline-flex;
@@ -180,9 +189,19 @@ a:hover {
   border-color: var(--accent-hover);
 }
 
-.botao:disabled {
-  opacity: 0.6;
+.botao:disabled,
+.botao-primario:disabled {
+  background: var(--disabled-bg);
+  border-color: var(--border);
+  color: var(--disabled-text);
+  box-shadow: none;
   cursor: default;
+}
+
+.botao:disabled:hover,
+.botao-primario:disabled:hover {
+  background: var(--disabled-bg);
+  border-color: var(--border);
 }
 
 .linha-botoes {
@@ -604,16 +623,8 @@ h3 {
   font-weight: 600;
 }
 
-.tag-plugin {
-  color: var(--info);
-}
-
 .tag-servico {
   color: var(--success);
-}
-
-.tag-sombra {
-  color: var(--text-muted);
 }
 
 .tag-indisponivel {
@@ -706,7 +717,9 @@ h3 {
   max-height: 200px;
   overflow: auto;
   white-space: pre-wrap;
-  word-break: break-all;
+  font-variant-ligatures: none;
+  word-break: normal;
+  overflow-wrap: anywhere;
   background: var(--sidebar);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -837,6 +850,11 @@ h3 {
   color: var(--danger);
   font-size: 13px;
   line-height: 18px;
+  min-height: 18px;
+}
+
+.erro-campo:empty {
+  visibility: hidden;
 }
 
 .botao-icone {
@@ -1140,6 +1158,27 @@ h3 {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.lista-resultados li.resultado-arquivo-problema {
+  border-color: var(--warning);
+  background: var(--sidebar);
+}
+
+.resultado-arquivo-detalhe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.modal-previa {
+  max-width: 640px;
 }
 
 /* Índice: números em destaque. */
@@ -1297,6 +1336,19 @@ h3 {
   box-shadow: var(--shadow-sm);
 }
 
+.screen-header-segmento:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* Alvo clicável mínimo (28x28) para o botão de fechar dos avisos flutuantes. */
+.container-avisos .aviso-fechar {
+  width: var(--tree-row-height);
+  height: var(--tree-row-height);
+  min-width: var(--tree-row-height);
+  min-height: var(--tree-row-height);
+}
+
 .screen-header-acoes {
   display: flex;
   align-items: center;
@@ -1422,17 +1474,17 @@ h3 {
   color: var(--text);
 }
 
-/* Barras de rolagem globais com as cores do tema. */
+/* Barras de rolagem globais discretas com as cores do tema. */
 @supports not selector(::-webkit-scrollbar) {
   * {
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--text-muted) 65%, var(--border)) var(--surface);
+    scrollbar-color: var(--border-strong) transparent;
   }
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -1440,20 +1492,44 @@ h3 {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--text-muted) 65%, var(--border));
-  border: 2px solid transparent;
-  background-clip: padding-box;
+  background: var(--border);
   border-radius: var(--radius-pill);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--accent) 75%, var(--text-muted));
-  border: 2px solid transparent;
-  background-clip: padding-box;
+  background: var(--border-strong);
 }
 
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* Pílula discreta da Nota diária na faixa 3a do painel esquerdo (Onda 1). */
+.visoes-painel .visao-botao.visao-nota-diaria {
+  width: auto;
+  height: 26px;
+  padding: 0 var(--space-2);
+  gap: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.visoes-painel .visao-botao.visao-nota-diaria:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.visoes-painel .visao-botao.visao-nota-diaria svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  flex: none;
 }
 
 /* Texto só para leitor de tela (legendas de tabela, avisos de carregamento). Até a AIE-52 a classe

@@ -369,3 +369,142 @@ export function separarFrontmatterPrevia(markdown: string): {
     corpo: (match[2] ?? "").replace(/^\r?\n+/, ""),
   };
 }
+
+const PREPOSICOES_TITULO = new Set(["a", "as", "com", "da", "das", "de", "do", "dos", "e", "em", "na", "nas", "no", "nos", "o", "os", "ou", "para", "por", "sem"]);
+
+/**
+ * Converte o identificador técnico de um molde em título legível (ex.: `nota_reuniao` → `Nota de Reunião`).
+ */
+export function tituloMolde(id: string): string {
+  const base = rotuloCampoMolde(id);
+  if (!base) return "";
+  return base
+    .split(/\s+/)
+    .map((palavra, indice) => {
+      if (SIGLAS_MAIUSCULAS.has(palavra.toLowerCase())) return palavra.toUpperCase();
+      if (indice > 0 && PREPOSICOES_TITULO.has(palavra.toLowerCase())) {
+        return palavra.toLowerCase();
+      }
+      return palavra.charAt(0).toUpperCase() + palavra.slice(1);
+    })
+    .join(" ");
+}
+
+/** Progresso dos campos obrigatórios do formulário. */
+export function resumoObrigatorios(
+  schema: SchemaDeMolde,
+  valores: Record<string, ValorCampo>,
+): { preenchidos: number; total: number; faltando: string[] } {
+  const total = schema.fields.filter((f) => f.required).length;
+  const faltando = camposFaltando(schema, valores);
+  const preenchidos = Math.max(0, total - faltando.length);
+  return { preenchidos, total, faltando };
+}
+
+/**
+ * Valida erros de formato por campo (número inválido ou JSON inválido em objeto),
+ * retornando um mapa `{ nomeDoCampo: mensagemEmPtBr }`.
+ */
+export function validarCamposFormulario(
+  schema: SchemaDeMolde,
+  valores: Record<string, ValorCampo>,
+): Record<string, string> {
+  const erros: Record<string, string> = {};
+  for (const campo of schema.fields) {
+    const valor = valores[campo.name];
+    if (campo.type === "number") {
+      const texto = comoTexto(valor);
+      if (texto.length > 0 && Number.isNaN(Number(texto.replace(",", ".")))) {
+        erros[campo.name] = `O campo ${rotuloCampoMolde(campo.name)} precisa ser um número.`;
+      }
+    } else if (campo.type === "object") {
+      const texto = comoTexto(valor);
+      if (texto.length > 0) {
+        try {
+          JSON.parse(texto);
+        } catch {
+          erros[campo.name] = `O campo ${rotuloCampoMolde(campo.name)} precisa ser um JSON válido.`;
+        }
+      }
+    }
+  }
+  return erros;
+}
+
+function slugBasico(texto: string): string {
+  return texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Formata o caminho de destino do molde sem expor sintaxe Liquid crua (`{{ ... }}` ou `{% ... %}`).
+ * Usa o destino já resolvido pela prévia quando disponível; caso contrário, substitui variáveis
+ * pelos valores digitados ou por marcadores legíveis.
+ */
+export function formatarDestinoCalculado(
+  targetPathTemplate: string | null | undefined,
+  previaTargetPath: string | null | undefined,
+  valores: Record<string, ValorCampo>,
+): string {
+  const resolvido = previaTargetPath?.trim();
+  if (resolvido) return resolvido;
+
+  const modelo = targetPathTemplate?.trim();
+  if (!modelo) return "";
+
+  const semBlocos = modelo.replace(/\{%[\s\S]*?%\}/g, "");
+  const substituido = semBlocos.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, expressao: string) => {
+    const partes = expressao.split("|").map((p) => p.trim());
+    const chaveBruta = (partes[0] ?? "").replace(/^data\./, "").trim();
+    const usaSlug = partes.slice(1).some((f) => /slug/i.test(f));
+    const valorBruto = valores[chaveBruta];
+
+    if (typeof valorBruto === "string" && valorBruto.trim().length > 0) {
+      const limpo = valorBruto.trim();
+      return usaSlug ? slugBasico(limpo) || limpo : limpo;
+    }
+
+    const rotulo = rotuloCampoMolde(chaveBruta || "valor").toLowerCase();
+    return `<${rotulo}>`;
+  });
+
+  return substituido.replace(/\s{2,}/g, " ").trim();
+}
+
+/** Rótulo amigável e tom semântico para a regra de colisão do molde. */
+export function rotuloRegraColisao(regra: string | null | undefined): {
+  texto: string;
+  tom: "info" | "aviso" | "neutro";
+} {
+  const normalizada = (regra ?? "").trim().toLowerCase();
+  if (normalizada === "rename" || normalizada === "auto_rename" || normalizada === "number") {
+    return { texto: "Se existir, cria (2)", tom: "info" };
+  }
+  if (normalizada === "overwrite" || normalizada === "replace") {
+    return { texto: "Sobrescreve se existir", tom: "aviso" };
+  }
+  if (normalizada === "error" || normalizada === "fail" || normalizada === "skip") {
+    return { texto: "Não sobrescreve", tom: "neutro" };
+  }
+  return { texto: "Se existir, cria (2)", tom: "info" };
+}
+
+const NOMES_TIPOS_CAMPO_PT: Readonly<Record<EspecDeCampo["type"], string>> = {
+  string: "Texto",
+  number: "Número",
+  boolean: "Sim/Não",
+  date: "Data",
+  table: "Tabela",
+  image: "Imagem",
+  list: "Lista",
+  object: "Objeto JSON",
+};
+
+/** Nome legível em português de um tipo de campo do molde. */
+export function nomeTipoCampoPtBr(tipo: EspecDeCampo["type"]): string {
+  return NOMES_TIPOS_CAMPO_PT[tipo] ?? tipo;
+}

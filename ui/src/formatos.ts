@@ -40,9 +40,7 @@ export function resumirSessao(sessao: string | null, tamanho = 8): string {
 }
 
 const ROTULOS_DESTINO: Record<string, string> = {
-  plugin: "Legado",
   servico: "Serviço",
-  sombra: "Sombra",
   indisponivel: "Indisponível",
   politica: "Política",
   porteiro: "Porteiro",
@@ -60,6 +58,5 @@ export function rotuloAcao(acao: AcaoPolitica): string {
 
 export function descricaoAlvo(alvo: AlvoMcp): string {
   if (alvo === "app") return "Conectado ao app";
-  if (alvo === "obsidian") return "Registro legado";
   return "Outro servidor";
 }

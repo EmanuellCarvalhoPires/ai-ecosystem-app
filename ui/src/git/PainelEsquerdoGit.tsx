@@ -23,20 +23,20 @@ import {
   SlidersHorizontal,
   Tag,
 } from "lucide-react";
-import {
-  gitDescartar,
-  gitDespreparar,
-  gitLogUi,
-  gitPreparar,
-  type CommitHistoricoUi,
-  type ItemMudancaUi,
+import type {
+  CommitHistoricoUi,
+  ItemMudancaUi,
 } from "./apiGit";
 import {
+  carregarLogGit,
   definirCommitSelecionadoGit,
   definirModalAdicionarGit,
   definirSecaoGerenciarGit,
   definirSubvisaoGit,
+  descartarGit,
+  desprepararGit,
   lerModoArvore,
+  prepararGit,
   recarregarStatusGit,
   salvarModoArvore,
   selecionarArquivoGit,
@@ -45,8 +45,14 @@ import {
   type SecaoGerenciarGit,
   type SubvisaoGit,
 } from "./estadoGit";
+import {
+  classeLetraStatus,
+  dividirCaminho,
+  formatarDataCurta,
+} from "./formatosGit";
 import { Modal } from "../componentes/Modal";
 import { avisar } from "../telas/comum/avisos";
+import { mensagemDeErro } from "../transporte/ipc";
 
 const CHAVE_OPCOES_LISTA = "aie.git.historico.opcoesLista";
 
@@ -80,26 +86,7 @@ function lerOpcoesLista(): OpcoesListaHistorico {
   };
 }
 
-function formatarDataCurta(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
-}
-
-function dividirCaminho(caminho: string): { nome: string; pasta: string } {
-  const idx = caminho.lastIndexOf("/");
-  if (idx < 0) return { nome: caminho, pasta: "" };
-  return { nome: caminho.slice(idx + 1), pasta: caminho.slice(0, idx) };
-}
-
-function classeLetra(codigo: string): string {
-  if (codigo === "!") return "git-letra-estado git-letra-conflito";
-  if (codigo === "M") return "git-letra-estado git-letra-M";
-  if (codigo === "A" || codigo === "U") return "git-letra-estado git-letra-A";
-  if (codigo === "D") return "git-letra-estado git-letra-D";
-  if (codigo === "R") return "git-letra-estado git-letra-R";
-  return "git-letra-estado";
-}
+  // Uses shared helpers from formatosGit.ts
 
 function agruparPorPasta(itens: ItemMudancaUi[]): Array<{ pasta: string; itens: ItemMudancaUi[] }> {
   const mapa = new Map<string, ItemMudancaUi[]>();
@@ -156,6 +143,7 @@ export function PainelEsquerdoGit() {
   const [mostrarMenuOpcoes, setMostrarMenuOpcoes] = useState(false);
 
   const repoAtivo = git.repositorios.find((r) => r.id === git.ativoId) ?? null;
+  const repoAtivoId = repoAtivo?.id ?? null;
   const st = git.status;
   const visaoAtiva: SubvisaoGit = git.subvisao === "diff" ? "controle" : git.subvisao;
 
@@ -170,13 +158,13 @@ export function PainelEsquerdoGit() {
 
   // Carga do histórico de commits quando na visão Histórico
   useEffect(() => {
-    if (git.subvisao !== "historico" || !repoAtivo) {
+    if (git.subvisao !== "historico" || !repoAtivoId) {
       return;
     }
     let cancelado = false;
     setCarregandoCommits(true);
     setErroCommits(null);
-    void gitLogUi(repoAtivo.id, {
+    void carregarLogGit(repoAtivoId, {
       skip: 0,
       limite: 20,
       busca: buscaCommitsDebounced || undefined,
@@ -192,7 +180,7 @@ export function PainelEsquerdoGit() {
       })
       .catch((e) => {
         if (!cancelado) {
-          setErroCommits(typeof e === "string" ? e : "Não foi possível carregar o histórico de commits.");
+          setErroCommits(mensagemDeErro(e));
         }
       })
       .finally(() => {
@@ -201,7 +189,7 @@ export function PainelEsquerdoGit() {
     return () => {
       cancelado = true;
     };
-  }, [git.subvisao, repoAtivo?.id, buscaCommitsDebounced, git.commitDestacado, git.versaoHistorico]);
+  }, [git.subvisao, repoAtivoId, buscaCommitsDebounced, git.commitDestacado, git.versaoHistorico]);
 
   function alternarModoArvore(valor: boolean) {
     setModoArvore(valor);
@@ -224,7 +212,7 @@ export function PainelEsquerdoGit() {
     if (!repoAtivo) return;
     setCarregandoMaisCommits(true);
     try {
-      const pag = await gitLogUi(repoAtivo.id, {
+      const pag = await carregarLogGit(repoAtivo.id, {
         skip: commits.length,
         limite: 20,
         busca: buscaCommitsDebounced || undefined,
@@ -232,7 +220,7 @@ export function PainelEsquerdoGit() {
       setCommits((atuais) => [...atuais, ...pag.commits]);
       setTemMaisCommits(pag.tem_mais);
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Não foi possível carregar mais commits.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setCarregandoMaisCommits(false);
     }
@@ -242,16 +230,9 @@ export function PainelEsquerdoGit() {
     if (!git.ativoId) return;
     setOcupado(true);
     try {
-      const res = await gitPreparar(git.ativoId, caminhos, todos, incluirProtegidos);
-      if (res.protegidos_ignorados.length > 0) {
-        avisar(
-          `${res.protegidos_ignorados.length} arquivo(s) de credencial ficaram fora do Preparar tudo: ${res.protegidos_ignorados.join(", ")}`,
-          { tipo: "aviso", duracaoMs: 6000 },
-        );
-      }
-      await recarregarStatusGit(git.ativoId);
+      await prepararGit(git.ativoId, caminhos, todos, incluirProtegidos);
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Falha ao preparar arquivo.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setOcupado(false);
     }
@@ -261,10 +242,9 @@ export function PainelEsquerdoGit() {
     if (!git.ativoId) return;
     setOcupado(true);
     try {
-      await gitDespreparar(git.ativoId, caminhos, todos);
-      await recarregarStatusGit(git.ativoId);
+      await desprepararGit(git.ativoId, caminhos, todos);
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Falha ao despreparar arquivo.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setOcupado(false);
     }
@@ -274,12 +254,10 @@ export function PainelEsquerdoGit() {
     if (!git.ativoId || !descartando) return;
     setOcupado(true);
     try {
-      await gitDescartar(git.ativoId, [descartando.caminho]);
-      avisar(`Alterações descartadas em ${descartando.caminho}.`, { tipo: "info" });
+      await descartarGit(git.ativoId, [descartando.caminho]);
       setDescartando(null);
-      await recarregarStatusGit(git.ativoId);
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Falha ao descartar alterações.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setOcupado(false);
     }
@@ -301,7 +279,7 @@ export function PainelEsquerdoGit() {
             : item.caminho
         }
       >
-        <span className={classeLetra(item.codigo)}>{item.codigo}</span>
+        <span className={classeLetraStatus(item.codigo)}>{item.codigo}</span>
         {item.protegido && (
           <Lock
             size={12}

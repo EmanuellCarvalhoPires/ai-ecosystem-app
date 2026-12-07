@@ -15,10 +15,11 @@ import {
   avisoRegraAmpla,
   classificarSituacaoDocumentacao,
   descreverSituacaoPastaProjeto,
+  ehSemMarcadores,
+  formatarDuracaoIndice,
   nomeDoCaminho,
   previaPastaDosCards,
   resumoDaGeracao,
-  trocaPedeConfirmacao,
   configDeKanban,
   configDeAnimacoes,
   contarCaracteres,
@@ -294,28 +295,26 @@ describe("documentação", () => {
   it("resume o resultado em linguagem comum", () => {
     expect(resumoDaGeracao([])).toMatch(/Nenhum arquivo de instruções/);
     expect(resumoDaGeracao([{ situacao: "arquivo não existe" }, { situacao: "sem marcadores" }])).toBe(
-      "Nenhum arquivo foi alterado: todos tiveram problema.",
+      "0 de 2 arquivos atualizados: todos tiveram problema.",
     );
     expect(resumoDaGeracao([{ situacao: "atualizado" }, { situacao: "sem mudança" }, { situacao: "arquivo não existe" }])).toBe(
-      "1 de 3 atualizado, 1 já estava em dia, 1 com problema.",
+      "1 de 3 arquivos atualizados, 1 já estava em dia, 1 com problema.",
     );
-    expect(resumoDaGeracao([{ situacao: "atualizado" }, { situacao: "atualizado" }])).toBe("2 de 2 atualizados.");
+    expect(resumoDaGeracao([{ situacao: "atualizado" }, { situacao: "atualizado" }])).toBe("2 de 2 arquivos atualizados.");
+    expect(resumoDaGeracao([{ situacao: "atualizado" }])).toBe("1 de 1 arquivo atualizado.");
+  });
+
+  it("identifica arquivos sem marcadores e formata duração do índice", () => {
+    expect(ehSemMarcadores("sem marcadores: acrescente ...")).toBe(true);
+    expect(ehSemMarcadores("atualizado")).toBe(false);
+    expect(formatarDuracaoIndice(420)).toBe("420 ms");
+    expect(formatarDuracaoIndice(1460)).toBe("1,5 s");
+    expect(formatarDuracaoIndice(65_000)).toBe("1 min 5 s");
   });
 
   it("nome do arquivo vem do fim do caminho", () => {
     expect(nomeDoCaminho("C:\\Cofre\\CLAUDE.md")).toBe("CLAUDE.md");
     expect(nomeDoCaminho("/a/b/GEMINI.md")).toBe("GEMINI.md");
-  });
-});
-
-describe("rotas", () => {
-  it("pede confirmação ao sair do plugin ou ao ir para serviço", () => {
-    expect(trocaPedeConfirmacao("plugin", "sombra")).toBe(true);
-    expect(trocaPedeConfirmacao("plugin", "servico")).toBe(true);
-    expect(trocaPedeConfirmacao("sombra", "servico")).toBe(true);
-    expect(trocaPedeConfirmacao("servico", "plugin")).toBe(false);
-    expect(trocaPedeConfirmacao("sombra", "plugin")).toBe(false);
-    expect(trocaPedeConfirmacao("plugin", "plugin")).toBe(false);
   });
 });
 

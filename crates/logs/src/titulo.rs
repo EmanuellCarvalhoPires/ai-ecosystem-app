@@ -1,6 +1,6 @@
 //! Geração e higienização de títulos de entradas de log e sessões.
 
-use crate::redator::redigir;
+use crate::redator::{redigir_com_redator, Redator};
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
 
@@ -153,6 +153,15 @@ impl From<&crate::transcript::Turno> for DadosTurnoTitulo {
 
 /// Gera o título de uma entrada seguindo as regras 1 a 8 do plugin em ordem estrita.
 pub fn gerar_titulo_entrada(turno: &DadosTurnoTitulo, nome_sessao: &str) -> String {
+    gerar_titulo_entrada_com_redator(turno, nome_sessao, None)
+}
+
+/// Como [`gerar_titulo_entrada`], aceitando um redator opcional de valores do cofre.
+pub fn gerar_titulo_entrada_com_redator(
+    turno: &DadosTurnoTitulo,
+    nome_sessao: &str,
+    redator: Option<&Redator>,
+) -> String {
     let source = if !turno.texto_bruto.is_empty() {
         &turno.texto_bruto
     } else {
@@ -170,7 +179,7 @@ pub fn gerar_titulo_entrada(turno: &DadosTurnoTitulo, nome_sessao: &str) -> Stri
     }
 
     // Regra 2: Primeira frase do texto do usuário (sem URLs, @"...", obsidian://, #*`_)
-    let mut limpo = redigir(&turno.texto_usuario);
+    let mut limpo = redigir_com_redator(&turno.texto_usuario, redator);
     limpo = RE_HTTP_URL.replace_all(&limpo, "").into_owned();
     limpo = RE_ANEXO_ARQUIVO.replace_all(&limpo, "").into_owned();
     limpo = Regex::new(r"obsidian://\S+")
@@ -212,7 +221,7 @@ pub fn gerar_titulo_entrada(turno: &DadosTurnoTitulo, nome_sessao: &str) -> Stri
     if !nome_sessao_trimmed.is_empty() {
         let lower = nome_sessao_trimmed.to_lowercase();
         if lower != "sessão claude code" && lower != "untitled session" {
-            let redigido = redigir(nome_sessao_trimmed);
+            let redigido = redigir_com_redator(nome_sessao_trimmed, redator);
             let titulo_sessao: String = redigido.chars().take(50).collect();
             return titulo_sessao;
         }
@@ -220,7 +229,7 @@ pub fn gerar_titulo_entrada(turno: &DadosTurnoTitulo, nome_sessao: &str) -> Stri
 
     // Regra 5: Primeira linha do texto do assistente
     for texto in &turno.textos_assistente {
-        let texto_redigido = redigir(texto);
+        let texto_redigido = redigir_com_redator(texto, redator);
         for raw_line in texto_redigido.lines() {
             let l1 = RE_PREFIXO_HEADING.replace(raw_line, "");
             let l2 = RE_PREFIXO_CAMINHO.replace(l1.trim(), "");

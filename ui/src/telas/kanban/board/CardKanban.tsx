@@ -19,8 +19,8 @@ import {
   Link as LinkIcon,
   Maximize2,
   MessageSquare,
+  MoreHorizontal,
   Paperclip,
-  Pencil,
   Puzzle,
   ScrollText,
   Sparkles,
@@ -32,8 +32,8 @@ import { AgentBadge } from "../../../componentes/AgentBadge";
 import { avisar } from "../../comum/avisos";
 import { Menu, type ItemMenu } from "../../comum/Menu";
 import { confirmar } from "../../comum/Modal";
-import { arquivarTicketComHistorico, editarTicketComHistorico } from "../acoesKanban";
-import { kanbanConverterCard, kanbanEditarTicket, kanbanExcluirCard, type Card } from "../apiKanban";
+import { arquivarTicketComHistorico, atualizarTicketComHistorico } from "../acoesKanban";
+import { kanbanAtualizarTicket, kanbanConverterCard, kanbanExcluirCard, type Card } from "../apiKanban";
 import {
   DURACAO_EFEITO_CARD_MS,
   EFEITOS_NENHUM,
@@ -59,7 +59,7 @@ export interface PropsCardKanban {
   ocultoPorFiltro: boolean;
   aoIniciarArrasto: (colunaOrigem: string, indiceCard: number, idCard: string) => void;
   aoEncerrarArrasto: () => void;
-  aoMoverParaColuna: (colunaDestino: string) => Promise<void>;
+  aoMoverParaColuna: (colunaDestino: string, opcoes?: { viaTeclado?: boolean }) => Promise<void>;
 }
 
 function pluralizar(n: number, singular: string, plural: string): string {
@@ -123,9 +123,9 @@ export function CardKanban({
     if (!editavel || !card.isTicket || !caminhoTicket) return;
     try {
       if (ticket) {
-        await editarTicketComHistorico(ticket, caminho, { concluido: !concluido });
+        await atualizarTicketComHistorico(ticket, caminho, { concluido: !concluido });
       } else {
-        await kanbanEditarTicket(caminhoTicket, caminho, { concluido: !concluido });
+        await kanbanAtualizarTicket(caminhoTicket, caminho, { concluido: !concluido });
       }
       await recarregar();
     } catch (err) {
@@ -390,6 +390,7 @@ export function CardKanban({
         draggable={editavel}
         tabIndex={0}
         role="button"
+        aria-keyshortcuts={editavel && todasColunas.length > 1 ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
         data-card-id={card.id}
         data-card-index={indiceCard}
         data-column-name={nomeColuna}
@@ -404,40 +405,25 @@ export function CardKanban({
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             abrirCardSeTicket();
+            return;
+          }
+          if (editavel && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+            e.preventDefault();
+            e.stopPropagation();
+            const idxAtual = todasColunas.indexOf(nomeColuna);
+            const idxDestino = e.key === "ArrowLeft" ? idxAtual - 1 : idxAtual + 1;
+            if (idxAtual >= 0 && idxDestino >= 0 && idxDestino < todasColunas.length) {
+              void aoMoverParaColuna(todasColunas[idxDestino], { viaTeclado: true });
+            }
           }
         }}
         onContextMenu={abrirMenuContexto}
       >
-        {editavel && (
-          <button
-            ref={menuBtnRef}
-            type="button"
-            className="ai-kanban-card-menu-btn"
-            aria-label="Ações do card"
-            title="Ações do card"
-            draggable={false}
-            onClick={abrirMenuPorBotao}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <Pencil size={14} strokeWidth={1.75} aria-hidden />
-          </button>
-        )}
-
-        {editavel && card.isTicket && colunaConcluida && (
-          <button
-            type="button"
-            className="ai-kanban-card-archive-btn"
-            aria-label="Arquivar ticket"
-            title="Arquivar ticket"
-            draggable={false}
-            onClick={(e) => {
-              e.stopPropagation();
-              void arquivarCard();
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <Archive size={14} strokeWidth={1.75} aria-hidden />
-          </button>
+        {ticket?.coverColor && (
+          <div
+            className="ai-kanban-card-cover"
+            style={{ "--kanban-cover-color": ticket.coverColor } as CSSProperties}
+          />
         )}
 
         {estadoAgente?.rotulo && (
@@ -451,7 +437,7 @@ export function CardKanban({
               <Check
                 className="ai-kanban-card-agent-chip-check"
                 size={12}
-                strokeWidth={2.5}
+                strokeWidth={1.75}
                 aria-hidden
               />
             ) : (
@@ -482,52 +468,81 @@ export function CardKanban({
           </div>
         )}
 
-        {ticket?.coverColor && (
-          <div
-            className="ai-kanban-card-cover"
-            style={{ "--kanban-cover-color": ticket.coverColor } as CSSProperties}
-          />
+        {(chaveCard || editavel) && (
+          <div className="ai-kanban-card-top">
+            {chaveCard && <span className="ai-kanban-card-key">{chaveCard}</span>}
+            {editavel && (
+              <div className="ai-kanban-card-top-actions">
+                {card.isTicket && (
+                  <button
+                    type="button"
+                    className={`ai-kanban-card-check ${concluido ? "is-checked" : ""}`}
+                    aria-label={concluido ? "Marcar como não concluído" : "Marcar como concluído"}
+                    aria-pressed={concluido}
+                    title={concluido ? "Marcar como não concluído" : "Marcar como concluído"}
+                    draggable={false}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void alternarConclusao();
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    {concluido && <Check size={11} strokeWidth={1.75} aria-hidden />}
+                  </button>
+                )}
+
+                {card.isTicket && colunaConcluida && (
+                  <button
+                    type="button"
+                    className="ai-kanban-card-archive-btn"
+                    aria-label="Arquivar ticket"
+                    title="Arquivar ticket"
+                    draggable={false}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void arquivarCard();
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    <Archive size={14} strokeWidth={1.75} aria-hidden />
+                  </button>
+                )}
+
+                <button
+                  ref={menuBtnRef}
+                  type="button"
+                  className="ai-kanban-card-menu-btn"
+                  aria-label="Ações do card"
+                  title="Ações do card"
+                  draggable={false}
+                  onClick={abrirMenuPorBotao}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <MoreHorizontal size={14} strokeWidth={1.75} aria-hidden />
+                </button>
+              </div>
+            )}
+          </div>
         )}
+
+        <div className="ai-kanban-card-title">{tituloExibido}</div>
 
         {ticket && ticket.labels.length > 0 && (
           <div className="ai-kanban-card-labels">
             {ticket.labels.map((etiqueta) => {
-              const cor = config.coresEtiquetas[etiqueta] || "var(--interactive-accent)";
+              const cor = config.coresEtiquetas[etiqueta] || "var(--accent)";
               return (
-                <div
+                <span
                   key={etiqueta}
                   className="ai-kanban-card-label"
-                  style={{ "--kanban-label-color": cor } as CSSProperties}
+                  style={{ "--cor-etiqueta": cor } as CSSProperties}
                 >
                   {etiqueta}
-                </div>
+                </span>
               );
             })}
           </div>
         )}
-
-        {chaveCard && <div className="ai-kanban-card-key">{chaveCard}</div>}
-
-        <div className="ai-kanban-card-title-row">
-          {card.isTicket && editavel && (
-            <button
-              type="button"
-              className={`ai-kanban-card-check ${concluido ? "is-checked" : ""}`}
-              aria-label={concluido ? "Marcar como não concluído" : "Marcar como concluído"}
-              aria-pressed={concluido}
-              title={concluido ? "Marcar como não concluído" : "Marcar como concluído"}
-              draggable={false}
-              onClick={(e) => {
-                e.stopPropagation();
-                void alternarConclusao();
-              }}
-              onKeyDown={(e) => e.stopPropagation()}
-            >
-              {concluido && <Check size={11} strokeWidth={3} aria-hidden />}
-            </button>
-          )}
-          <div className="ai-kanban-card-title">{tituloExibido}</div>
-        </div>
 
         <div className={`ai-kanban-card-badges ${temBadges ? "" : "is-empty"}`}>
           {ticket ? (

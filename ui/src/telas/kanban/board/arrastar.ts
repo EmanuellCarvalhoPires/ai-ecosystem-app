@@ -59,3 +59,32 @@ export function colunaMaisProximaPorX(
   }
   return maisProxima;
 }
+
+/**
+ * Calcula o deslocamento de auto-scroll (em pixels) quando o ponteiro se aproxima
+ * das bordas durante drag-and-drop. Retorna negativo perto do início, positivo perto do fim
+ * e `0` fora das margens.
+ */
+export function calcularPassoAutoScroll(
+  posicaoCursor: number,
+  inicioBorda: number,
+  fimBorda: number,
+  margemPx = 64,
+  velocidadeMaxPx = 18,
+): number {
+  if (fimBorda <= inicioBorda || margemPx <= 0 || velocidadeMaxPx <= 0) return 0;
+
+  const limiteInicio = inicioBorda + margemPx;
+  if (posicaoCursor < limiteInicio) {
+    const proporcao = Math.min(1, Math.max(0, (limiteInicio - posicaoCursor) / margemPx));
+    return proporcao > 0 ? -Math.max(1, Math.ceil(proporcao * velocidadeMaxPx)) : 0;
+  }
+
+  const limiteFim = fimBorda - margemPx;
+  if (posicaoCursor > limiteFim) {
+    const proporcao = Math.min(1, Math.max(0, (posicaoCursor - limiteFim) / margemPx));
+    return proporcao > 0 ? Math.max(1, Math.ceil(proporcao * velocidadeMaxPx)) : 0;
+  }
+
+  return 0;
+}

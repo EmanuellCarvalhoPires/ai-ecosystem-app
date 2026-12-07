@@ -35,7 +35,7 @@ const ROTULOS_PROMPT = {
   },
 } as const;
 
-export function SecaoKanban({ revisaoRota = 0 }: { revisaoRota?: number }) {
+export function SecaoKanban() {
   const [estado, setEstado] = useState<EstadoKanban | null>(null);
   const [atualizando, setAtualizando] = useState(false);
   const retornoEstado = useRetorno();
@@ -79,10 +79,6 @@ export function SecaoKanban({ revisaoRota = 0 }: { revisaoRota?: number }) {
   }, [aplicarValores, mostrarErro]);
 
   useAoMudarEstado(() => void carregarEstado());
-
-  useEffect(() => {
-    if (revisaoRota > 0) void carregarEstado();
-  }, [revisaoRota, carregarEstado]);
 
   async function atualizar() {
     setAtualizando(true);

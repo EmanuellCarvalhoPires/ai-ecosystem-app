@@ -104,6 +104,38 @@ export interface AnexoCriado {
   eh_midia: boolean;
 }
 
+/** TTL curto para a semente de nota recém-criada (evita um segundo IPC `nota_ler` imediato). */
+const TTL_NOTA_INICIAL_MS = 10_000;
+
+interface SementeNota {
+  nota: NotaLida;
+  expiraEm: number;
+}
+
+const sementesNotaInicial = new Map<string, SementeNota>();
+
+/**
+ * Guarda em memória uma `NotaLida` recém-criada para que o `EditorNota` renderize no mesmo frame
+ * sem esperar um segundo `nota_ler`. Uso único, com expiração curta.
+ */
+export function semearNotaInicial(nota: NotaLida): void {
+  sementesNotaInicial.set(nota.caminho, {
+    nota,
+    expiraEm: Date.now() + TTL_NOTA_INICIAL_MS,
+  });
+}
+
+/**
+ * Consome (uma única vez) a `NotaLida` recém-criada para `caminho`, se ainda válida.
+ */
+export function consumirNotaInicial(caminho: string): NotaLida | null {
+  const semente = sementesNotaInicial.get(caminho);
+  if (!semente) return null;
+  sementesNotaInicial.delete(caminho);
+  if (Date.now() > semente.expiraEm) return null;
+  return semente.nota;
+}
+
 /** Lê uma nota do cofre. */
 export function notaLer(caminho: string): Promise<NotaLida> {
   return invoke<NotaLida>("nota_ler", { caminho });

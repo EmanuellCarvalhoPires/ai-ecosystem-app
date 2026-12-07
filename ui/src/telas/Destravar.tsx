@@ -1,19 +1,27 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { KeyRound, Lock, TriangleAlert } from "lucide-react";
-import { destravar, mensagemDeErro, recuperarSenha, type EstadoServico } from "../api";
+import { Folder, Info, KeyRound, Lock, TriangleAlert } from "lucide-react";
+import { destravar, lerEstado, mensagemDeErro, recuperarSenha, type EstadoServico } from "../api";
 import { BarraTituloJanela } from "../componentes/BarraTituloJanela";
 import { BotaoMostrarSenha } from "../componentes/BotaoMostrarSenha";
+import { IndicadorForcaSenha } from "../componentes/IndicadorForcaSenha";
 import {
   AVISO_TOKENS_PLUGIN_ANTES,
   aplicarErroRecuperacao,
   avisoTokensDescartadosDepois,
-  dicaSenha,
+  nomeDaPasta,
   validarFormularioRecuperacao,
   type CampoRecuperacao,
 } from "./entrada";
 
-export function Destravar({ aoDestravar }: { aoDestravar: (estado: EstadoServico) => void }) {
+export function Destravar({
+  aoDestravar,
+  pastaCofre,
+}: {
+  aoDestravar: (estado: EstadoServico) => void;
+  pastaCofre?: string | null;
+}) {
   const [modo, setModo] = useState<"destravar" | "recuperar">("destravar");
+  const [caminhoCofre, setCaminhoCofre] = useState<string | null>(pastaCofre ?? null);
   const [senha, setSenha] = useState("");
   const [mostrarSenhaDestravar, setMostrarSenhaDestravar] = useState(false);
   const [codigo, setCodigo] = useState("");
@@ -31,6 +39,22 @@ export function Destravar({ aoDestravar }: { aoDestravar: (estado: EstadoServico
   const campoNovaSenha = useRef<HTMLInputElement>(null);
   const campoConfirmacao = useRef<HTMLInputElement>(null);
   const botaoContinuarAviso = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (pastaCofre !== undefined) {
+      setCaminhoCofre(pastaCofre);
+      return;
+    }
+    let ativo = true;
+    void lerEstado()
+      .then((estado) => {
+        if (ativo && estado.pasta_cofre) setCaminhoCofre(estado.pasta_cofre);
+      })
+      .catch(() => undefined);
+    return () => {
+      ativo = false;
+    };
+  }, [pastaCofre]);
 
   useEffect(() => {
     if (aviso) {
@@ -144,8 +168,8 @@ export function Destravar({ aoDestravar }: { aoDestravar: (estado: EstadoServico
     setMostrarNovaSenha(false);
   }
 
-  const dica = dicaSenha(novaSenha);
   const tipoNovaSenha = mostrarNovaSenha ? "text" : "password";
+  const nomeCofre = caminhoCofre ? nomeDaPasta(caminhoCofre) || "Cofre" : "Cofre";
 
   return (
     <div className="tela">
@@ -154,61 +178,70 @@ export function Destravar({ aoDestravar }: { aoDestravar: (estado: EstadoServico
           {aviso ? "Senha redefinida" : modo === "recuperar" ? "Recuperar senha" : "Travado"}
         </span>
       </BarraTituloJanela>
-      <div className="centro">
-        <div className="coluna">
+      <main className="centro">
+        <section className="cartao-destravar" aria-label={modo === "recuperar" ? "Recuperar senha" : "Destravar cofre"}>
+          <div className="destravar-topo">
+            <span className="destravar-selo" aria-hidden="true">
+              {modo === "recuperar" && !aviso ? (
+                <KeyRound size={20} strokeWidth={1.75} aria-hidden />
+              ) : (
+                <Lock size={20} strokeWidth={1.75} aria-hidden />
+              )}
+            </span>
+            <span className="pilula-cofre" title={caminhoCofre ?? undefined}>
+              <Folder size={13} strokeWidth={1.75} aria-hidden />
+              <span>{nomeCofre}</span>
+            </span>
+          </div>
           {aviso ? (
-            <div className="grupo-titulo">
-              <span className="selo-icone">
-                <Lock size={22} strokeWidth={1.75} aria-hidden />
-              </span>
-              <h1>Senha redefinida</h1>
-              <p className="aviso" role="alert">
-                {aviso}
-              </p>
-              <div className="linha-botoes">
-                <button
-                  ref={botaoContinuarAviso}
-                  className="botao botao-primario"
-                  type="button"
-                  autoFocus
-                  disabled={enviando}
-                  onClick={() => void aoContinuar()}
-                >
-                  {enviando ? "Destravando..." : "Continuar"}
-                </button>
+            <>
+              <div className="destravar-cabecalho">
+                <h1>Senha redefinida</h1>
+                <p className="aviso" role="alert">
+                  {aviso}
+                </p>
               </div>
-            </div>
+              <button
+                ref={botaoContinuarAviso}
+                className="botao botao-primario botao-destravar"
+                type="button"
+                autoFocus
+                disabled={enviando}
+                onClick={() => void aoContinuar()}
+              >
+                {enviando ? "Destravando..." : "Continuar"}
+              </button>
+            </>
           ) : modo === "destravar" ? (
             <>
-              <div className="grupo-titulo">
-                <span className="selo-icone">
-                  <Lock size={22} strokeWidth={1.75} aria-hidden />
-                </span>
-                <h1>Destravar o AI Ecosystem</h1>
+              <div className="destravar-cabecalho">
+                <h1>Destravar cofre</h1>
                 <p className="descricao">
                   Digite a senha cadastrada para abrir o cofre e as tools dos agentes.
                 </p>
               </div>
-              <form className="grupo-campo" onSubmit={aoEnviarDestravar}>
-                <label className="rotulo" htmlFor="senha">
-                  Senha
-                </label>
-                <div className="campo-com-botao">
-                  <input
-                    id="senha"
-                    ref={campoSenhaDestravar}
-                    className="campo"
-                    type={mostrarSenhaDestravar ? "text" : "password"}
-                    autoComplete="current-password"
-                    autoFocus
-                    aria-invalid={erro ? true : undefined}
-                    value={senha}
-                    onChange={(e) => setSenha(e.target.value)}
-                  />
-                  <BotaoMostrarSenha
-                    visivel={mostrarSenhaDestravar}
-                    aoAlternar={() => setMostrarSenhaDestravar((v) => !v)}
-                  />
+              <form className="destravar-formulario" onSubmit={aoEnviarDestravar}>
+                <div className="grupo-campo">
+                  <label className="rotulo" htmlFor="senha">
+                    Senha
+                  </label>
+                  <div className="campo-senha">
+                    <input
+                      id="senha"
+                      ref={campoSenhaDestravar}
+                      className="campo"
+                      type={mostrarSenhaDestravar ? "text" : "password"}
+                      autoComplete="current-password"
+                      autoFocus
+                      aria-invalid={erro ? true : undefined}
+                      value={senha}
+                      onChange={(e) => setSenha(e.target.value)}
+                    />
+                    <BotaoMostrarSenha
+                      visivel={mostrarSenhaDestravar}
+                      aoAlternar={() => setMostrarSenhaDestravar((v) => !v)}
+                    />
+                  </div>
                 </div>
                 <div className="linha-erro" aria-live="polite">
                   {erro && (
@@ -218,94 +251,96 @@ export function Destravar({ aoDestravar }: { aoDestravar: (estado: EstadoServico
                   )}
                 </div>
                 <button
-                  className="botao botao-primario"
+                  className="botao botao-primario botao-destravar"
                   type="submit"
                   disabled={enviando || senha === ""}
                 >
-                  {enviando ? "Destravando..." : "Destravar"}
+                  {enviando ? "Destravando..." : "Destravar cofre"}
                 </button>
               </form>
-              <div className="linha-botoes">
-                <button
-                  className="botao-link botao-link-alvo legenda"
-                  type="button"
-                  onClick={() => alternarModo("recuperar")}
-                >
-                  Esqueci a senha
-                </button>
-              </div>
-              <p className="legenda">Ao fechar a janela, o app continua na bandeja.</p>
+              <button
+                className="botao-link destravar-link"
+                type="button"
+                onClick={() => alternarModo("recuperar")}
+              >
+                Esqueci a senha
+              </button>
+              <footer className="destravar-rodape">
+                <Info size={13} strokeWidth={1.75} aria-hidden />
+                <span>Ao fechar a janela, o app continua na bandeja.</span>
+              </footer>
             </>
           ) : (
             <>
-              <div className="grupo-titulo">
-                <span className="selo-icone">
-                  <KeyRound size={22} strokeWidth={1.75} aria-hidden />
-                </span>
+              <div className="destravar-cabecalho">
                 <h1>Recuperar senha</h1>
                 <p className="descricao">
                   Use o código de recuperação salvo na configuração inicial para criar uma senha nova.
                 </p>
               </div>
-              <div className="aviso-entrada" role="note">
+              <div className="aviso-entrada destravar-aviso" role="note">
                 <TriangleAlert className="aviso-entrada-icone" size={16} strokeWidth={1.75} aria-hidden />
                 <p className="legenda">{AVISO_TOKENS_PLUGIN_ANTES}</p>
               </div>
-              <form className="grupo-campo" onSubmit={aoEnviarRecuperar} noValidate>
-                <label className="rotulo" htmlFor="codigo">
-                  Código de recuperação
-                </label>
-                <input
-                  id="codigo"
-                  ref={campoCodigo}
-                  className="campo mono"
-                  type="text"
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  autoFocus
-                  aria-invalid={campoInvalido === "codigo" ? true : undefined}
-                  value={codigo}
-                  onChange={(e) => setCodigo(e.target.value)}
-                />
-                <label className="rotulo" htmlFor="nova-senha">
-                  Nova senha
-                </label>
-                <div className="campo-com-botao">
+              <form className="destravar-formulario" onSubmit={aoEnviarRecuperar} noValidate>
+                <div className="grupo-campo">
+                  <label className="rotulo" htmlFor="codigo">
+                    Código de recuperação
+                  </label>
                   <input
-                    id="nova-senha"
-                    ref={campoNovaSenha}
+                    id="codigo"
+                    ref={campoCodigo}
+                    className="campo mono"
+                    type="text"
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    autoFocus
+                    aria-invalid={campoInvalido === "codigo" ? true : undefined}
+                    value={codigo}
+                    onChange={(e) => setCodigo(e.target.value)}
+                  />
+                </div>
+                <div className="grupo-campo">
+                  <label className="rotulo" htmlFor="nova-senha">
+                    Nova senha
+                  </label>
+                  <div className="campo-senha">
+                    <input
+                      id="nova-senha"
+                      ref={campoNovaSenha}
+                      className="campo"
+                      type={tipoNovaSenha}
+                      autoComplete="new-password"
+                      aria-describedby="dica-nova-senha"
+                      aria-invalid={campoInvalido === "novaSenha" ? true : undefined}
+                      value={novaSenha}
+                      onChange={(e) => setNovaSenha(e.target.value)}
+                    />
+                    <BotaoMostrarSenha
+                      visivel={mostrarNovaSenha}
+                      aoAlternar={() => setMostrarNovaSenha((v) => !v)}
+                      rotuloMostrar="Mostrar as novas senhas"
+                      rotuloOcultar="Ocultar as novas senhas"
+                    />
+                  </div>
+                </div>
+                <div className="grupo-campo">
+                  <label className="rotulo" htmlFor="confirmacao">
+                    Confirmação da nova senha
+                  </label>
+                  <input
+                    id="confirmacao"
+                    ref={campoConfirmacao}
                     className="campo"
                     type={tipoNovaSenha}
                     autoComplete="new-password"
-                    aria-describedby="dica-nova-senha"
-                    aria-invalid={campoInvalido === "novaSenha" ? true : undefined}
-                    value={novaSenha}
-                    onChange={(e) => setNovaSenha(e.target.value)}
-                  />
-                  <BotaoMostrarSenha
-                    visivel={mostrarNovaSenha}
-                    aoAlternar={() => setMostrarNovaSenha((v) => !v)}
-                    rotuloMostrar="Mostrar as novas senhas"
-                    rotuloOcultar="Ocultar as novas senhas"
+                    aria-invalid={campoInvalido === "confirmacao" ? true : undefined}
+                    value={confirmacao}
+                    onChange={(e) => setConfirmacao(e.target.value)}
                   />
                 </div>
-                <label className="rotulo" htmlFor="confirmacao">
-                  Confirmação da nova senha
-                </label>
-                <input
-                  id="confirmacao"
-                  ref={campoConfirmacao}
-                  className="campo"
-                  type={tipoNovaSenha}
-                  autoComplete="new-password"
-                  aria-invalid={campoInvalido === "confirmacao" ? true : undefined}
-                  value={confirmacao}
-                  onChange={(e) => setConfirmacao(e.target.value)}
-                />
-                <p id="dica-nova-senha" className="legenda">
-                  {dica ? `Pelo menos 8 caracteres. ${dica}` : "Pelo menos 8 caracteres. Tamanho bom."}
-                </p>
+                <IndicadorForcaSenha senha={novaSenha} idTexto="dica-nova-senha" />
                 <div className="linha-erro" aria-live="polite">
                   {erro && (
                     <p className="erro" role="alert">
@@ -314,26 +349,24 @@ export function Destravar({ aoDestravar }: { aoDestravar: (estado: EstadoServico
                   )}
                 </div>
                 <button
-                  className="botao botao-primario"
+                  className="botao botao-primario botao-destravar"
                   type="submit"
                   disabled={enviando || codigo.trim() === "" || novaSenha === ""}
                 >
                   {enviando ? "Recuperando..." : "Redefinir e destravar"}
                 </button>
               </form>
-              <div className="linha-botoes">
-                <button
-                  className="botao-link botao-link-alvo legenda"
-                  type="button"
-                  onClick={() => alternarModo("destravar")}
-                >
-                  Voltar para destravar
-                </button>
-              </div>
+              <button
+                className="botao-link destravar-link"
+                type="button"
+                onClick={() => alternarModo("destravar")}
+              >
+                Voltar para destravar
+              </button>
             </>
           )}
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }

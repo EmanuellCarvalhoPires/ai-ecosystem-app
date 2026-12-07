@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -7,30 +7,28 @@ import {
   Play,
   RefreshCw,
 } from "lucide-react";
-import {
-  gitSalvarRepositorio,
-  gitSyncAgora,
-  gitSyncDesligar,
-  gitSyncLigar,
-  gitSyncRetomar,
-  gitSyncRodadasListar,
-  gitSyncTextoConfirmacao,
-  gitSyncValidarRemoto,
-  type ModoFiltro,
-  type ModoSync,
-  type RepositorioCadastrado,
-  type ResultadoConferenciaAcesso,
-  type ResultadoSync,
-  type RodadaSync,
+import type {
+  ModoFiltro,
+  ModoSync,
+  RepositorioCadastrado,
+  ResultadoConferenciaAcesso,
+  ResultadoSync,
+  RodadaSync,
 } from "./apiGit";
 import {
-  definirSincronizandoGit,
   definirSubvisaoGit,
-  recarregarRepositoriosGit,
+  desligarSyncGit,
+  ligarSyncGit,
+  listarRodadasSyncGit,
+  prepararConfirmacaoSyncGit,
+  retomarSyncGit,
+  salvarRepositorioGit,
+  sincronizarAgoraGit,
   useEstadoGit,
+  validarRemotoSyncGit,
 } from "./estadoGit";
 import { Modal } from "../componentes/Modal";
-import { avisar } from "../telas/comum/avisos";
+import { mensagemDeErro } from "../transporte/ipc";
 
 function rotuloGatilho(g: RodadaSync["gatilho"]): string {
   if (g === "intervalo") return "Intervalo";
@@ -60,16 +58,19 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
   const [erroRemoto, setErroRemoto] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  const repoRef = useRef(repo);
+  repoRef.current = repo;
+
   useEffect(() => {
-    setForm(repo);
-    setGlobsTexto(repo.filtros.globs.join("\n"));
+    setForm(repoRef.current);
+    setGlobsTexto(repoRef.current.filtros.globs.join("\n"));
     setErro(null);
     setErroRemoto(false);
     setRemotoConfirmado(null);
   }, [repo.id, repo.sync.ativo, repo.sync.pausado_por, repo.sync.ultima_rodada_em]);
 
   useEffect(() => {
-    void gitSyncRodadasListar(repo.id, 100)
+    void listarRodadasSyncGit(repo.id, 100)
       .then(setRodadas)
       .catch(() => setRodadas([]));
   }, [repo.id, git.versaoRodadas]);
@@ -79,7 +80,7 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
     setErro(null);
     setErroRemoto(false);
     try {
-      const res = await gitSyncValidarRemoto(repositorioId);
+      const res = await validarRemotoSyncGit(repositorioId);
       if (!res.ok) {
         setRemotoConfirmado(null);
         setErroRemoto(true);
@@ -91,7 +92,7 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
     } catch (e) {
       setRemotoConfirmado(null);
       setErroRemoto(true);
-      setErro(typeof e === "string" ? e : "Não foi possível confirmar o repositório remoto.");
+      setErro(mensagemDeErro(e));
       return null;
     } finally {
       setValidandoRemoto(false);
@@ -115,13 +116,11 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
         ...form,
         filtros: { ...form.filtros, globs },
       };
-      const salvo = await gitSalvarRepositorio(atualizado);
+      const salvo = await salvarRepositorioGit(atualizado, "Configurações de sync salvas.");
       setForm(salvo);
-      avisar("Configurações de sync salvas.", { tipo: "sucesso" });
-      await recarregarRepositoriosGit(salvo.id);
       return salvo;
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Falha ao salvar configurações de sync.");
+      setErro(mensagemDeErro(e));
       return null;
     } finally {
       setSalvando(false);
@@ -137,10 +136,10 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
     const salvo = await salvarConfigSync(false);
     if (!salvo) return;
     try {
-      const texto = await gitSyncTextoConfirmacao(salvo.id);
+      const texto = await prepararConfirmacaoSyncGit(salvo.id);
       setModalConfirmacao(texto);
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Não foi possível preparar a confirmação do sync.");
+      setErro(mensagemDeErro(e));
     }
   }
 
@@ -148,13 +147,11 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
     if (!modalConfirmacao) return;
     setSalvando(true);
     try {
-      const atualizado = await gitSyncLigar(form.id, modalConfirmacao);
+      const atualizado = await ligarSyncGit(form.id, modalConfirmacao);
       setForm(atualizado);
       setModalConfirmacao(null);
-      avisar(`Sync automático ligado para "${atualizado.nome}".`, { tipo: "sucesso" });
-      await recarregarRepositoriosGit(atualizado.id);
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Falha ao ligar o sync automático.");
+      setErro(mensagemDeErro(e));
     } finally {
       setSalvando(false);
     }
@@ -163,12 +160,10 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
   async function desligar() {
     setSalvando(true);
     try {
-      const atualizado = await gitSyncDesligar(form.id);
+      const atualizado = await desligarSyncGit(form.id);
       setForm(atualizado);
-      avisar(`Sync automático desligado para "${atualizado.nome}".`, { tipo: "info" });
-      await recarregarRepositoriosGit(atualizado.id);
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Falha ao desligar o sync automático.");
+      setErro(mensagemDeErro(e));
     } finally {
       setSalvando(false);
     }
@@ -178,12 +173,10 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
     setErro(null);
     setSalvando(true);
     try {
-      const atualizado = await gitSyncRetomar(form.id);
+      const atualizado = await retomarSyncGit(form.id);
       setForm(atualizado);
-      avisar(`Sync retomado para "${atualizado.nome}".`, { tipo: "sucesso" });
-      await recarregarRepositoriosGit(atualizado.id);
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Ainda há conflitos pendentes.");
+      setErro(mensagemDeErro(e));
     } finally {
       setSalvando(false);
     }
@@ -192,20 +185,14 @@ export function PainelSync({ repo }: { repo: RepositorioCadastrado }) {
   async function sincronizarAgora() {
     setErro(null);
     setRodandoAgora(true);
-    definirSincronizandoGit(form.id);
     try {
-      const resp = await gitSyncAgora(form.id);
-      const lista = await gitSyncRodadasListar(form.id, 100);
+      await sincronizarAgoraGit(form.id);
+      const lista = await listarRodadasSyncGit(form.id, 100);
       setRodadas(lista);
-      await recarregarRepositoriosGit(form.id);
-      if (resp.rodada.resultado === "sem_mudancas") {
-        avisar("Tudo já está sincronizado (sem mudanças).", { tipo: "info" });
-      }
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Erro ao executar sync manual.");
+      setErro(mensagemDeErro(e));
     } finally {
       setRodandoAgora(false);
-      definirSincronizandoGit(null);
     }
   }
 

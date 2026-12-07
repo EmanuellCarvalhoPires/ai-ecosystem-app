@@ -31,6 +31,7 @@ use crate::formato::{
     enxugar, error_result, json_result, ripgrep_result, section_result, Achado, Payload,
 };
 use crate::motor::{MotorNotas, ParamsBusca, ParamsLerNota};
+use crate::protecao::Redator;
 use crate::tabela::{read_table, ParamsTabela};
 use crate::texto::{aparar_js, normalizar, normalizar_limite, texto_seguro};
 use crate::universal::{
@@ -61,11 +62,13 @@ pub struct ContextoTools<'a> {
     pub limite_resposta: usize,
     /// Pastas indexadas do app (AIE-9).
     pub indexadas: Option<&'a PastasIndexadas>,
+    /// Redator opcional de valores do cofre de segredos.
+    pub redator: Option<&'a Redator>,
 }
 
 impl ContextoTools<'_> {
     fn motor(&self) -> MotorNotas<'_> {
-        MotorNotas::novo(self.indice, self.excluidas)
+        MotorNotas::com_redator(self.indice, self.excluidas, self.redator)
     }
 
     fn universal(&self) -> ContextoUniversal<'_> {
@@ -75,6 +78,7 @@ impl ContextoTools<'_> {
             extrator: self.extrator,
             config_dir: PASTA_CONFIG,
             indexadas: self.indexadas,
+            redator: self.redator,
         }
     }
 }
@@ -763,9 +767,12 @@ fn buscar_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, String> {
     // Compacto por padrão; detalhe e ler precisam dos campos do JSON, e compacto: false força JSON.
     let compacto = usar_compacto(args, !detalhe && !eh_true(args, "ler"));
     if compacto {
-        return Ok(ripgrep_result(&payload));
+        return Ok(ripgrep_result(&payload, ctx.redator));
     }
-    Ok(json_result(&enxugar(&payload, detalhe, agrupar)))
+    Ok(json_result(
+        &enxugar(&payload, detalhe, agrupar, ctx.redator),
+        ctx.redator,
+    ))
 }
 
 /// Busca por nome nas pastas indexadas (cada raiz pelo índice dela), ordenada por pontos.
@@ -876,9 +883,12 @@ fn achar_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, String> {
 
     // Compacto por padrão; detalhe precisa dos campos do JSON, e compacto: false força JSON.
     if usar_compacto(args, !detalhe) {
-        return Ok(ripgrep_result(&payload));
+        return Ok(ripgrep_result(&payload, ctx.redator));
     }
-    Ok(json_result(&enxugar(&payload, detalhe, false)))
+    Ok(json_result(
+        &enxugar(&payload, detalhe, false, ctx.redator),
+        ctx.redator,
+    ))
 }
 
 fn listar_pastas_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, String> {
@@ -889,7 +899,7 @@ fn listar_pastas_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, Str
         recursivo: eh_true(args, "recursivo"),
         ..ParamsBusca::default()
     });
-    Ok(json_result(&payload.para_valor()))
+    Ok(json_result(&payload.para_valor(), ctx.redator))
 }
 
 fn listar_arquivos_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, String> {
@@ -918,7 +928,7 @@ fn listar_arquivos_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, S
 
     if tipo == TipoListagem::Arquivos {
         let payload = listar_arquivos(&pasta)?;
-        return Ok(json_result(&payload.para_valor()));
+        return Ok(json_result(&payload.para_valor(), ctx.redator));
     }
 
     // 'pastas' e 'ambos': as pastas vêm da ação listar_pastas, com o filtro por nome e o limite
@@ -953,7 +963,7 @@ fn listar_arquivos_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, S
 
     if tipo == TipoListagem::Pastas {
         let Value::Object(mut saida) = pastas_brutas.para_valor() else {
-            return Ok(json_result(&Value::Null));
+            return Ok(json_result(&Value::Null, ctx.redator));
         };
         let mut consulta = pastas_brutas.consulta.clone();
         consulta.insert("tipo".into(), json!(tipo.como_texto()));
@@ -961,7 +971,7 @@ fn listar_arquivos_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, S
         saida.insert("total".into(), json!(pastas.len()));
         let fatia: Vec<Achado> = pastas.iter().take(limite).cloned().collect();
         saida.insert("resultados".into(), Value::Array(como_valores(&fatia)));
-        return Ok(json_result(&Value::Object(saida)));
+        return Ok(json_result(&Value::Object(saida), ctx.redator));
     }
 
     let arquivos_brutos = listar_arquivos(&pasta)?;
@@ -994,7 +1004,7 @@ fn listar_arquivos_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, S
     if !dicas.is_empty() {
         saida.insert("dicas".into(), json!(dicas));
     }
-    Ok(json_result(&Value::Object(saida)))
+    Ok(json_result(&Value::Object(saida), ctx.redator))
 }
 
 fn listar_tags_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, String> {
@@ -1034,7 +1044,7 @@ fn listar_tags_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, Strin
             mapa.insert("dicas".into(), json!(dicas));
         }
     }
-    Ok(json_result(&saida))
+    Ok(json_result(&saida, ctx.redator))
 }
 
 fn notas_recentes_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, String> {
@@ -1063,7 +1073,7 @@ fn notas_recentes_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, St
             json!(["Nenhuma nota encontrada com esses filtros. Confira o nome da pasta com list_folders ou o da tag com list_tags."]),
         );
     }
-    Ok(json_result(&Value::Object(saida)))
+    Ok(json_result(&Value::Object(saida), ctx.redator))
 }
 
 /// Onde um `get_section` relativo deve ser lido.
@@ -1232,11 +1242,11 @@ fn obter_secao_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, Strin
             dicas,
             ..Payload::default()
         };
-        return Ok(section_result(&payload, compacto));
+        return Ok(section_result(&payload, compacto, ctx.redator));
     }
 
     match ler_um(args, ctx, alcance)? {
-        Some(unico) => Ok(section_result(&unico, compacto)),
+        Some(unico) => Ok(section_result(&unico, compacto, ctx.redator)),
         None => Ok(error_result(
             "Erro na execução do get_section",
             "informe 'arquivo'",
@@ -1259,7 +1269,10 @@ fn ler_nota_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, String> 
         outlinks: args.get("outlinks").and_then(Value::as_bool),
         corpo: so_numero(args.get("corpo")),
     });
-    Ok(json_result(&enxugar(&payload, false, false)))
+    Ok(json_result(
+        &enxugar(&payload, false, false, ctx.redator),
+        ctx.redator,
+    ))
 }
 
 fn ler_tabela_interno(args: &Value, ctx: &ContextoTools) -> Result<Value, String> {
@@ -2402,6 +2415,7 @@ termoexterno no cofre",
                 pastas_projeto: &self.pastas,
                 limite_resposta,
                 indexadas: self.indexadas.as_ref(),
+                redator: None,
             };
             let r = executar(tool, &args, &ctx);
             r["content"][0]["text"].as_str().unwrap_or("").to_string()
@@ -2428,6 +2442,7 @@ termoexterno no cofre",
             pastas_projeto: &c.pastas,
             limite_resposta: 20000,
             indexadas: None,
+            redator: None,
         };
         let r = executar("inexistente", &json!({}), &ctx);
         assert_eq!(r["isError"], json!(true));
@@ -2744,6 +2759,7 @@ termoexterno no cofre",
             pastas_projeto: &c.pastas,
             limite_resposta: 20000,
             indexadas: c.indexadas.as_ref(),
+            redator: None,
         };
         let params = |pasta: String| ParamsFindUniversal {
             query: "motor".into(),

@@ -1,5 +1,552 @@
-/* Estilos dedicados da tela Logs de Sessão (imagens na conversa/markdown e lightbox).
+/* Estilos dedicados da tela Logs de Sessão (layout confinado, turnos, imagens e lightbox).
    Apenas variáveis CSS do tema Areia (tokens.css). */
+
+/* Estrutura confinada e rolagem independente por coluna (UI-sessoes-01 / UI-sessoes-02) */
+.tela-sessoes {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tela-sessoes-corpo {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.painel-sessoes {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.painel-sessoes-lista {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Cabeçalho fixo, barra de visões e truncamento seguro de títulos longos (Break-UI) */
+.sessoes-topo {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.sessoes-cabecalho {
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sessoes-topo .sessoes-cabecalho {
+  border-bottom: 0;
+}
+
+.sessoes-barra-visoes {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0 var(--space-6) var(--space-3);
+}
+
+.sessao-selo-agente {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: calc(var(--space-1) / 2) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.sessoes-cabecalho .screen-header-esquerda,
+.sessoes-cabecalho .screen-header-titulo-linha {
+  min-width: 0;
+}
+
+.sessoes-cabecalho .screen-header-titulo,
+.sessoes-cabecalho .screen-header-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sessoes-cabecalho .screen-header-meta,
+.sessao-id-texto {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Aviso temporário de cópia acessível (UX-sessoes-09) */
+.sessoes-status-copia {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  min-height: var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sessoes-status-copia:empty {
+  display: none;
+}
+
+/* Lista de sessões: chips em pílula com wrap, grupos em sentence case e selo Ao vivo (sessoes-ia · v1) */
+.painel-sessoes .sessoes-origem-grade {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-1) + var(--space-1) / 2);
+}
+
+.painel-sessoes .sessoes-filtro-botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 calc(var(--space-2) + var(--space-1) / 2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.painel-sessoes .sessoes-filtro-botao:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.painel-sessoes .sessoes-filtro-botao[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.painel-sessoes .sessoes-filtro-botao[aria-pressed="true"]:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-accent);
+}
+
+.painel-sessoes .sessoes-filtro-contagem {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.painel-sessoes .sessoes-filtro-botao[aria-pressed="true"] .sessoes-filtro-contagem {
+  color: var(--on-accent);
+  opacity: 0.9;
+}
+
+.painel-sessoes .sessoes-periodo-grade {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--space-1) / 2);
+  padding: calc(var(--space-1) / 2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.painel-sessoes .sessoes-periodo-botao {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.painel-sessoes .sessoes-periodo-botao + .sessoes-periodo-botao {
+  border-left: 0;
+}
+
+.painel-sessoes .sessoes-periodo-botao:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.painel-sessoes .sessoes-periodo-botao[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.painel-sessoes .titulo-grupo-sessoes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-1);
+  padding: 0 var(--space-1);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.painel-sessoes .painel-sessoes-lista > section:first-child .titulo-grupo-sessoes {
+  margin-top: var(--space-1);
+}
+
+.painel-sessoes .titulo-grupo-sessoes .contagem {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sessao-arvore-selo {
+  width: var(--space-6);
+  height: var(--space-6);
+  align-items: center;
+  justify-content: center;
+}
+
+.painel-sessoes .item-sessao-topo {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.painel-sessoes .item-sessao-topo .item-sessao-titulo {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.painel-sessoes .sessao-rotulo-vivo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: calc(var(--space-1) / 2) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sessao-momento,
+.sessoes-filtro-contagem,
+.titulo-grupo-sessoes .contagem,
+.sessao-contador-filhas {
+  font-variant-numeric: tabular-nums;
+}
+
+.item-sessao-titulo {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.painel-sessoes .item-sessao:focus-visible,
+.painel-sessoes .sessao-contador-filhas:focus-visible,
+.painel-sessoes .sessoes-filtro-botao:focus-visible,
+.painel-sessoes .sessoes-periodo-botao:focus-visible,
+.log-atividade-resumo:focus-visible,
+.log-imagem-cartao:focus-visible,
+.log-markdown-imagem-botao:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.sessoes-vazio-filtrado {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-2);
+  text-align: center;
+}
+
+.sessoes-vazio-filtrado .legenda {
+  margin: 0;
+}
+
+/* Cartões de turno em largura total: Você (accent-soft) e Assistente (surface + borda lateral) */
+.log-chat .log-chat-lista {
+  gap: var(--space-4);
+}
+
+.log-chat-lista .log-chat-usuario {
+  width: 100%;
+  max-width: none;
+  align-self: stretch;
+  align-items: stretch;
+  gap: var(--space-2);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  border-radius: var(--radius-lg);
+  padding: calc(var(--space-3) + var(--space-1) / 2) calc(var(--space-4) + var(--space-1) / 2);
+  box-shadow: var(--shadow-sm);
+}
+
+.log-chat-usuario .log-meta-usuario {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  padding-right: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-usuario-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.log-usuario-nome {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.log-usuario-hora,
+.log-ia-hora,
+.log-atividade-hora {
+  font-variant-numeric: tabular-nums;
+}
+
+.log-usuario-hora {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.log-chat-usuario .log-bolha-usuario {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.log-chat-lista .log-chat-ia {
+  width: 100%;
+  align-self: stretch;
+  align-items: stretch;
+  gap: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-lg);
+  padding: calc(var(--space-3) + var(--space-1) / 2) calc(var(--space-4) + var(--space-1) / 2);
+  box-shadow: var(--shadow-sm);
+}
+
+.log-ia-cabecalho {
+  width: 100%;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.log-ia-hora {
+  margin-left: auto;
+}
+
+.log-ia-atividades {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.log-chat-ia .log-markdown,
+.log-chat-ia .log-rodape-controle,
+.log-chat-ia .log-imagens-grade-ia {
+  padding-left: 0;
+}
+
+/* Painel direito: Resumo da execução em cartões elevados $surface */
+.resumo-exec .painel-direito-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.resumo-exec .resumo-exec-cabecalho .rotulo-painel {
+  padding: 0;
+}
+
+.resumo-exec .resumo-exec-vivo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: calc(var(--space-1) / 2) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+}
+
+.resumo-exec .resumo-exec-cartao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: calc(var(--space-3) + var(--space-1) / 2) var(--space-4);
+  box-shadow: var(--shadow-sm);
+}
+
+.resumo-exec .resumo-exec-cartao-titulo {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.resumo-exec .resumo-exec-campos {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+}
+
+.resumo-exec .resumo-exec-linha {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: calc(var(--space-1) + var(--space-1) / 2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.resumo-exec .resumo-exec-linha:first-child {
+  padding-top: 0;
+}
+
+.resumo-exec .resumo-exec-linha:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.resumo-exec .resumo-exec-linha dt {
+  flex: 0 0 auto;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--text-muted);
+}
+
+.resumo-exec .resumo-exec-linha dd {
+  margin: 0;
+  min-width: 0;
+  text-align: right;
+  font-size: 12.5px;
+  line-height: 17px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.resumo-exec .resumo-exec-aviso {
+  margin: 0;
+  background: var(--surface);
+}
+
+.resumo-exec .resumo-exec-secao {
+  margin-top: 0;
+}
+
+.resumo-exec .resumo-exec-derivadas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.resumo-exec .resumo-exec-item {
+  padding: var(--space-1) var(--space-2);
+  margin: 0 calc(var(--space-2) * -1);
+  border-radius: var(--radius-sm);
+}
+
+.resumo-exec .resumo-exec-item-botao {
+  width: calc(100% + var(--space-4));
+}
+
+.resumo-exec .resumo-exec-derivada-botao {
+  align-items: center;
+}
+
+.resumo-exec .resumo-exec-derivada-titulo {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resumo-exec .resumo-exec-acoes {
+  margin-top: 0;
+}
+
+/* Motion GPU-only para seta de atividade */
+.log-atividade-seta {
+  transition: transform var(--duracao-micro-rapida) var(--curva-micro-entrada);
+}
 
 .log-imagens-grade {
   display: flex;
@@ -13,8 +560,8 @@
 }
 
 .log-chat-usuario .log-imagens-grade {
-  justify-content: flex-end;
-  max-width: 72%;
+  justify-content: flex-start;
+  max-width: 100%;
 }
 
 .log-imagem-cartao {
@@ -151,6 +698,7 @@
   font-size: 12px;
   color: var(--text-muted);
   padding: 0 var(--space-1);
+  font-variant-numeric: tabular-nums;
 }
 
 .sessoes-lightbox-palco {
@@ -179,4 +727,67 @@
 .sessoes-lightbox-imagem-real {
   max-width: none;
   max-height: none;
+}
+
+/* Responsividade em janelas estreitas sem rolagem horizontal (UI-sessoes-03) */
+@media (max-width: 860px) {
+  .sessoes-cabecalho {
+    height: auto;
+    min-height: var(--screen-header-height);
+    flex-wrap: wrap;
+    padding: var(--space-2) var(--space-4);
+    gap: var(--space-2);
+  }
+
+  .sessoes-barra-visoes {
+    padding: 0 var(--space-4) var(--space-3);
+  }
+
+  .sessoes-cabecalho .screen-header-direita {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .tela-sessoes-corpo {
+    padding: var(--space-3) var(--space-4);
+  }
+}
+
+@media (max-width: 720px) {
+  .sessoes-cabecalho {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .sessoes-barra-visoes {
+    padding: 0 var(--space-3) var(--space-2);
+  }
+
+  .tela-sessoes-corpo {
+    padding: var(--space-3);
+  }
+
+  .log-chat-lista .log-chat-usuario,
+  .log-chat-lista .log-chat-ia {
+    padding: var(--space-3);
+  }
+
+  .log-chat-atividade-wrap {
+    padding-left: 0;
+  }
+
+  .log-visao-barra,
+  .log-bruto-meta {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sessoes-girando {
+    animation: none;
+  }
+
+  .log-atividade-seta {
+    transition: none;
+  }
 }

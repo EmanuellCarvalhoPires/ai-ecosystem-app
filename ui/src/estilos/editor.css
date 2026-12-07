@@ -29,6 +29,12 @@
   caret-color: var(--accent);
 }
 
+.cm-editor.cm-editor .cm-gutters {
+  background: transparent;
+  border-right: none;
+  color: var(--text-muted);
+}
+
 .cm-editor .cm-line {
   padding: 0;
 }
@@ -169,60 +175,77 @@
   color: var(--text-muted);
 }
 
-.cm-editor .cm-aie-callout {
-  --aie-cor-callout: var(--accent);
-  background: var(--accent-soft);
-  border-left: 3px solid var(--aie-cor-callout);
-  padding-left: var(--space-3);
+.cm-editor .cm-line.cm-aie-callout {
+  --callout-cor: var(--info);
+  --aie-cor-callout: var(--callout-cor);
+  --callout-borda: color-mix(in srgb, var(--callout-cor, var(--info)) 35%, var(--border));
+  --callout-fundo: color-mix(in srgb, var(--callout-cor, var(--info)) 10%, var(--bg));
+  background: var(--callout-fundo);
+  border: 0;
+  border-inline: 1px solid var(--callout-borda);
+  border-radius: 0;
+  padding: 0 var(--space-4);
   color: var(--text);
 }
 
-.cm-editor .cm-aie-callout-warning,
-.cm-editor .cm-aie-callout-caution,
-.cm-editor .cm-aie-callout-attention {
-  --aie-cor-callout: var(--warning);
-  background: color-mix(in srgb, var(--warning) 12%, transparent);
+.cm-editor .cm-line.cm-aie-callout-warning,
+.cm-editor .cm-line.cm-aie-callout-caution,
+.cm-editor .cm-line.cm-aie-callout-attention {
+  --callout-cor: var(--warning);
 }
 
-.cm-editor .cm-aie-callout-danger,
-.cm-editor .cm-aie-callout-error,
-.cm-editor .cm-aie-callout-bug,
-.cm-editor .cm-aie-callout-failure,
-.cm-editor .cm-aie-callout-fail,
-.cm-editor .cm-aie-callout-missing {
-  --aie-cor-callout: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
+.cm-editor .cm-line.cm-aie-callout-danger,
+.cm-editor .cm-line.cm-aie-callout-error,
+.cm-editor .cm-line.cm-aie-callout-bug,
+.cm-editor .cm-line.cm-aie-callout-failure,
+.cm-editor .cm-line.cm-aie-callout-fail,
+.cm-editor .cm-line.cm-aie-callout-missing {
+  --callout-cor: var(--danger);
 }
 
-.cm-editor .cm-aie-callout-success,
-.cm-editor .cm-aie-callout-check,
-.cm-editor .cm-aie-callout-done {
-  --aie-cor-callout: var(--success);
-  background: color-mix(in srgb, var(--success) 12%, transparent);
+.cm-editor .cm-line.cm-aie-callout-success,
+.cm-editor .cm-line.cm-aie-callout-check,
+.cm-editor .cm-line.cm-aie-callout-done {
+  --callout-cor: var(--success);
 }
 
-.cm-editor .cm-aie-callout-info,
-.cm-editor .cm-aie-callout-note,
-.cm-editor .cm-aie-callout-tip,
-.cm-editor .cm-aie-callout-hint,
-.cm-editor .cm-aie-callout-important,
-.cm-editor .cm-aie-callout-abstract,
-.cm-editor .cm-aie-callout-summary,
-.cm-editor .cm-aie-callout-tldr,
-.cm-editor .cm-aie-callout-todo,
-.cm-editor .cm-aie-callout-question,
-.cm-editor .cm-aie-callout-help,
-.cm-editor .cm-aie-callout-faq,
-.cm-editor .cm-aie-callout-example,
-.cm-editor .cm-aie-callout-quote,
-.cm-editor .cm-aie-callout-cite {
-  --aie-cor-callout: var(--info);
-  background: color-mix(in srgb, var(--info) 12%, transparent);
+.cm-editor .cm-line.cm-aie-callout-info,
+.cm-editor .cm-line.cm-aie-callout-note,
+.cm-editor .cm-line.cm-aie-callout-tip,
+.cm-editor .cm-line.cm-aie-callout-hint,
+.cm-editor .cm-line.cm-aie-callout-important,
+.cm-editor .cm-line.cm-aie-callout-abstract,
+.cm-editor .cm-line.cm-aie-callout-summary,
+.cm-editor .cm-line.cm-aie-callout-tldr,
+.cm-editor .cm-line.cm-aie-callout-todo,
+.cm-editor .cm-line.cm-aie-callout-question,
+.cm-editor .cm-line.cm-aie-callout-help,
+.cm-editor .cm-line.cm-aie-callout-faq,
+.cm-editor .cm-line.cm-aie-callout-example,
+.cm-editor .cm-line.cm-aie-callout-quote,
+.cm-editor .cm-line.cm-aie-callout-cite {
+  --callout-cor: var(--info);
 }
 
-.cm-editor .cm-aie-callout-titulo {
+/* Primeira linha do callout: topo do cartão Areia arredondado. */
+.cm-editor .cm-line.cm-aie-callout.cm-aie-callout-titulo {
+  border-top: 1px solid var(--callout-borda);
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-md);
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-1);
   font-weight: 600;
-  color: var(--aie-cor-callout, var(--accent));
+  color: var(--callout-cor, var(--info));
+}
+
+/* Última linha visível do callout: fecha a borda inferior e os cantos de baixo. */
+.cm-editor .cm-line.cm-aie-callout:not(.cm-aie-callout-corpo-fechado):not(
+  :has(+ .cm-line.cm-aie-callout:not(.cm-aie-callout-titulo):not(.cm-aie-callout-corpo-fechado))
+) {
+  border-bottom: 1px solid var(--callout-borda);
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+  padding-bottom: var(--space-3);
 }
 
 .cm-editor .cm-aie-callout-cabecalho {
@@ -237,12 +260,13 @@
   flex: none;
   width: var(--icon-md);
   height: var(--icon-md);
-  color: var(--aie-cor-callout, var(--accent));
+  stroke-width: var(--icon-stroke);
+  color: var(--callout-cor, var(--info));
 }
 
 .cm-editor .cm-aie-callout-rotulo {
   font-weight: 600;
-  color: var(--aie-cor-callout, var(--accent));
+  color: var(--callout-cor, var(--info));
 }
 
 .cm-editor .cm-aie-callout-dobrar {
@@ -255,7 +279,7 @@
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--aie-cor-callout, var(--accent));
+  color: var(--callout-cor, var(--info));
   cursor: pointer;
 }
 
@@ -266,15 +290,17 @@
 .cm-editor .cm-aie-callout-dobrar svg {
   width: var(--icon-sm);
   height: var(--icon-sm);
+  stroke-width: var(--icon-stroke);
 }
 
 /* Linha de corpo de callout recolhido (`[-]`): altura zero sem display:none. */
-.cm-editor .cm-aie-callout-corpo-fechado {
+.cm-editor .cm-line.cm-aie-callout.cm-aie-callout-corpo-fechado {
   height: 0;
   min-height: 0;
   overflow: hidden;
-  padding-top: 0;
-  padding-bottom: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   line-height: 0;
   font-size: 0;
 }
@@ -325,7 +351,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  transition: border-color 120ms ease;
 }
 
 .cm-editor .cm-aie-imagem-botao:hover .cm-aie-imagem-render {
@@ -1010,7 +1035,7 @@
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0.7;
-  transition: opacity 120ms;
+  transition: opacity var(--dur-rapida) var(--curva);
 }
 
 .cm-editor .cm-line.cm-aie-codigo:hover .cm-aie-copiar-botao,
@@ -1075,7 +1100,7 @@
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-rapida) var(--curva);
 }
 
 .cm-editor .cm-aie-tabela-canto svg {
@@ -1112,7 +1137,7 @@
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-rapida) var(--curva);
 }
 
 .cm-editor .cm-aie-tabela-widget:hover .cm-aie-tabela-add,
@@ -1307,7 +1332,7 @@
 /* Barra de edição e autocompletar. */
 .barra-edicao {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
@@ -1327,23 +1352,23 @@
 .barra-edicao-fixos {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   flex: none;
-  padding-left: var(--space-2);
-  border-left: 1px solid var(--border);
 }
 
 .botao-edicao {
-  width: var(--space-6);
-  height: var(--space-6);
+  width: var(--tree-row-height);
+  height: var(--tree-row-height);
   flex: none;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: none;
+  padding: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-muted);
+  font-family: var(--font-sans);
   cursor: pointer;
 }
 
@@ -1352,19 +1377,91 @@
   color: var(--text);
 }
 
+.botao-edicao:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .botao-edicao[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent);
 }
 
 .botao-edicao:disabled {
-  opacity: 0.4;
+  color: var(--disabled-text);
+  opacity: 0.45;
   cursor: default;
 }
 
 .botao-edicao svg {
+  flex: none;
   width: var(--icon-md);
   height: var(--icon-md);
+  stroke-width: var(--icon-stroke);
+}
+
+/* Botão "Mais ▾" que abre o popover com ações secundárias. */
+.botao-edicao.botao-edicao-mais {
+  width: auto;
+  height: var(--tree-row-height);
+  padding: 0 calc(var(--space-2) + var(--space-1) / 2);
+  gap: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.botao-edicao.botao-edicao-mais:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.botao-edicao.botao-edicao-mais[aria-expanded="true"],
+.botao-edicao.botao-edicao-mais[data-ativo="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Botão rotulado "Ver código-fonte" / "Ver prévia" no grupo fixo da direita. */
+.botao-edicao.botao-edicao-modo {
+  width: auto;
+  height: var(--tree-row-height);
+  padding: 0 calc(var(--space-2) + var(--space-1) / 2);
+  gap: calc(var(--space-1) + var(--space-1) / 2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.botao-edicao.botao-edicao-modo:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.botao-edicao.botao-edicao-modo[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.botao-edicao.botao-edicao-modo svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.botao-edicao.botao-edicao-tela-cheia {
+  width: var(--tree-row-height);
+  height: var(--tree-row-height);
 }
 
 .barra-edicao-separador {
@@ -1399,7 +1496,7 @@
 .cm-editor.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li,
 .cm-tooltip-autocomplete ul li {
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   color: var(--text);
 }
 
@@ -1408,6 +1505,7 @@
 .cm-tooltip-autocomplete ul li[aria-selected] {
   background: var(--accent-soft);
   color: var(--text);
+  border-radius: var(--radius-md);
 }
 
 .cm-editor.cm-editor .cm-completionDetail,
@@ -1419,16 +1517,16 @@
 
 /* ---- Painel de propriedades ---- */
 
-/* Painel no topo do texto da nota (dentro do CodeMirror, rola junto), sem caixa,
-   como as propriedades do Obsidian: linhas de ícone, nome e valor. */
+/* Painel no topo do texto da nota (dentro do CodeMirror, rola junto), envolvido
+   num cartão Areia `var(--surface)` com borda e espaçamento limpos. */
 .propriedades-slot {
   /* BFC impede que qualquer margem interna colapse para fora do slot medido pelo CodeMirror. */
   display: flow-root;
 }
 
 .propriedades {
-  margin: 0;
-  padding: var(--space-2) 0 var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
   font-size: 13px;
   line-height: 1.4;
   /* O texto da nota usa fonte e cor próprias; o painel volta às da interface. */
@@ -1441,55 +1539,109 @@
   overflow-wrap: break-word;
 }
 
+.propriedades svg {
+  stroke-width: var(--icon-stroke);
+}
+
 .propriedades-caixa {
-  background: transparent;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
+  box-shadow: var(--shadow-sm);
+}
+
+.propriedades-caixa-erro {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
 .propriedades-cabecalho {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) 0;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0;
   border: none;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
+  text-align: left;
   cursor: pointer;
 }
 
-.propriedades-cabecalho {
-  position: relative;
+.propriedades-cabecalho:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
-.propriedades-cabecalho svg {
-  /* Na margem, à esquerda do título: não desloca o texto. */
-  position: absolute;
-  left: calc(-1 * var(--space-4) - var(--space-1));
+.propriedades-cabecalho-seta {
+  flex: none;
   width: var(--icon-sm);
   height: var(--icon-sm);
   color: var(--text-muted);
-  /* A seta aparece com o mouse sobre o painel, como no Obsidian. */
-  opacity: 0;
-  transition: opacity 0.1s;
 }
 
-.propriedades:hover .propriedades-cabecalho svg,
-.propriedades-cabecalho:focus-visible svg,
-.propriedades-cabecalho[aria-expanded="false"] svg {
-  opacity: 1;
+.propriedades-cabecalho:hover .propriedades-cabecalho-seta {
+  color: var(--text);
+}
+
+.propriedades-contagem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(var(--space-4) + var(--space-1));
+  height: calc(var(--space-4) + var(--space-1));
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--sidebar);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.propriedades-estado-erro {
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.propriedades-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.propriedades-grade {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .propriedades-linha {
   position: relative;
   display: grid;
   grid-template-columns: minmax(9ch, 10rem) 1fr;
-  gap: var(--space-2);
+  gap: var(--space-3);
   align-items: center;
-  min-height: 30px;
-  padding: 1px 0;
+  min-height: var(--space-8);
+  padding: var(--space-1);
   border-radius: var(--radius-sm);
+}
+
+.propriedades-linha:hover {
+  background: color-mix(in srgb, var(--hover) 50%, transparent);
 }
 
 .propriedades-nome {
@@ -1688,8 +1840,17 @@
 
 .propriedades-aviso {
   margin: 0;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
   color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.propriedades-aviso-externo {
+  margin-top: var(--space-2);
 }
 
 .propriedades-vazio {
@@ -1803,9 +1964,6 @@
   background: var(--proposta-fundo-novo);
   border-inline: 1px solid var(--proposta-borda);
   pointer-events: none;
-  transition:
-    border-color var(--dur-media) var(--curva),
-    background-color var(--dur-media) var(--curva);
 }
 
 .cm-editor .cm-line.cm-aie-bloco::after {
@@ -1866,7 +2024,6 @@
   font-weight: 600;
   line-height: 1.4;
   user-select: none;
-  transition: border-color var(--dur-media) var(--curva);
 }
 
 .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons::before {
@@ -1894,9 +2051,6 @@
   font-family: var(--font-mono);
   font-size: 14px;
   line-height: 1.7;
-  transition:
-    border-color var(--dur-media) var(--curva),
-    background-color var(--dur-media) var(--curva);
 }
 
 .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-deletedLine::before {
@@ -1936,10 +2090,7 @@
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
-  transition:
-    background-color var(--dur-rapida) var(--curva),
-    border-color var(--dur-rapida) var(--curva),
-    transform var(--dur-rapida) var(--curva);
+  transition: transform var(--dur-rapida) var(--curva);
 }
 
 .cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-recusar {
@@ -2059,22 +2210,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .editor-nota-palco[data-entrando] .cm-line.cm-aie-bloco::before,
-  .editor-nota-palco[data-entrando] .cm-deletedChunk,
-  .cm-editor .cm-line.cm-aie-bloco-pulso::before,
-  .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-pulso] .cm-deletedLine,
-  .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk[data-pulso] .cm-chunkButtons,
-  .painel-proposta *,
-  .painel-proposta {
-    animation: none;
-    transition: none;
-  }
-
-  .cm-editor .cm-line.cm-aie-bloco::before,
-  .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-deletedLine,
-  .cm-editor.cm-editor.cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons,
-  .cm-editor.cm-editor .cm-deletedChunk .cm-chunkButtons .cm-aie-merge-botao {
-    transition: none;
+  .editor-nota,
+  .editor-nota *,
+  .editor-nota *::before,
+  .editor-nota *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
@@ -2211,10 +2352,7 @@
   padding: 0 var(--space-2);
   font-size: 13px;
   white-space: nowrap;
-  transition:
-    background-color var(--dur-rapida) var(--curva),
-    border-color var(--dur-rapida) var(--curva),
-    transform var(--dur-rapida) var(--curva);
+  transition: transform var(--dur-rapida) var(--curva);
 }
 
 .painel-proposta-acoes .botao:active {
@@ -2268,10 +2406,7 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  transition:
-    background-color var(--dur-rapida) var(--curva),
-    color var(--dur-rapida) var(--curva),
-    transform var(--dur-rapida) var(--curva);
+  transition: transform var(--dur-rapida) var(--curva);
 }
 
 .painel-proposta-icone-botao svg {
@@ -2328,9 +2463,6 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    background-color var(--dur-rapida) var(--curva),
-    border-color var(--dur-rapida) var(--curva);
 }
 
 .painel-proposta-item:hover {
@@ -2359,9 +2491,6 @@
   background: var(--border);
   font-size: 11px;
   font-weight: 600;
-  transition:
-    background-color var(--dur-rapida) var(--curva),
-    color var(--dur-rapida) var(--curva);
 }
 
 .painel-proposta-linha[data-ativo] .painel-proposta-numero {
@@ -2494,10 +2623,28 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
   stroke-width: var(--icon-stroke);
+  color: var(--accent);
+}
+
+.banner-editor-mensagem {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.banner-editor-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 .banner-editor-alerta {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  background: var(--danger-soft);
+}
+
+.banner-editor-alerta svg {
+  color: var(--danger);
 }
 
 .rodape-editor {
@@ -2604,7 +2751,7 @@
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 20;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   min-width: 200px;
@@ -2615,6 +2762,154 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-pop);
+}
+
+/* Popover "Mais ▾" com ações secundárias da barra de edição (portal em document.body). */
+.barra-mais-popover {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: var(--popover-width);
+  max-width: calc(100vw - var(--space-4));
+  max-height: min(72vh, calc(100vh - var(--space-6)));
+  overflow-y: auto;
+  padding: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-sans);
+  color: var(--text);
+}
+
+.barra-mais-popover:focus {
+  outline: none;
+}
+
+.barra-mais-secao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.barra-mais-titulo {
+  padding: var(--space-1) var(--space-2) 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.barra-mais-lista,
+.barra-mais-sublista {
+  display: flex;
+  flex-direction: column;
+}
+
+.barra-mais-sublista {
+  padding-left: var(--space-2);
+}
+
+.barra-mais-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--tree-row-height);
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.barra-mais-item:hover:not(:disabled),
+.barra-mais-item:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.barra-mais-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.barra-mais-item-ativo {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.barra-mais-item-ativo svg {
+  color: var(--accent);
+}
+
+.barra-mais-item:disabled {
+  color: var(--disabled-text);
+  opacity: 1;
+  cursor: default;
+}
+
+.barra-mais-item:disabled svg,
+.barra-mais-item:disabled .barra-mais-item-atalho {
+  color: var(--disabled-text);
+}
+
+.barra-mais-item svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  stroke-width: var(--icon-stroke);
+  color: var(--text-muted);
+}
+
+.barra-mais-item-rotulo {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.barra-mais-item-atalho {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--space-3);
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.barra-mais-subsecao-seta {
+  margin-left: auto;
+}
+
+.barra-mais-subitem {
+  font-size: 12.5px;
+}
+
+.barra-mais-separador {
+  height: 1px;
+  margin: var(--space-1) 0;
+  background: var(--border);
+}
+
+.barra-mais-linha-controles {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+}
+
+.barra-mais-grupo-controle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .menu-suspenso:focus {
@@ -2721,7 +3016,7 @@
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 20;
+  z-index: calc(var(--z-popover) + 2);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -2957,7 +3252,7 @@
   height: var(--icon-md);
   color: var(--text-muted);
   opacity: 0;
-  transition: opacity 120ms ease, color 120ms ease;
+  transition: opacity var(--dur-rapida) var(--curva);
 }
 
 .titulo-nota-botao:hover:not(:disabled) .titulo-nota-icone,

@@ -16,6 +16,7 @@ pub mod ferramentas;
 pub mod interface;
 pub mod jira;
 pub mod modulo;
+pub mod notas_vinculo;
 pub mod operacoes;
 pub mod quadro;
 pub mod servico;

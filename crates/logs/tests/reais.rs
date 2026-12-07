@@ -765,11 +765,10 @@ fn real_situacao_hooks_logs() {
 
     let situacao = situacao_hooks_logs_claude(&settings, &exe);
     println!(
-        "[real_hooks] settings_existe={} instalado={} exe_existe={} plugin_antigo={}",
+        "[real_hooks] settings_existe={} instalado={} exe_existe={}",
         settings.is_file(),
         situacao.instalado,
-        situacao.exe_existe,
-        situacao.plugin_antigo
+        situacao.exe_existe
     );
 }
 

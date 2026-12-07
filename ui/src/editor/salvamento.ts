@@ -1,7 +1,15 @@
-// Máquina de estados do salvamento automático de uma nota aberta no editor.
-// Tudo aqui é puro e imutável: o componente chama estas funções e executa as
-// ações que elas pedem (salvar, recarregar, mostrar conflito).
+// Máquina de estados e sessão reativa de salvamento automático para documentos
+// baseados em arquivo (notas, arquivos de texto e canvas). Independente de
+// React/CodeMirror: recebe um adaptador de armazenamento e notifica assinantes.
+import { mensagemDeErro } from "../transporte/ipc";
 import { extrairFrontmatter } from "./frontmatter";
+
+/** Atraso padrão do salvamento automático depois da última edição. */
+export const ATRASO_SALVAR_MS = 1500;
+/** Intervalo padrão da conferência da versão em disco. */
+export const INTERVALO_DISCO_MS = 2000;
+/** Rodadas máximas de salvamento seguidas (o usuário digitou durante o envio). */
+export const MAXIMO_RODADAS = 3;
 
 /** Situação do salvamento de uma nota. */
 export type Situacao =
@@ -34,6 +42,87 @@ export type ResultadoDoSalvamento =
 
 /** O que o componente deve fazer depois de ver a versão do disco. */
 export type AcaoDisco = "nada" | "recarregar" | "conflito" | "apagada";
+
+/** Conteúdo e metadados mínimos lidos do disco para uma sessão de documento. */
+export interface DocumentoLido {
+  texto: string;
+  versao: string;
+  somenteLeitura: boolean;
+}
+
+/** Porta de armazenamento para a sessão de documento. */
+export interface AdaptadorArmazenamentoDocumento {
+  ler(caminho: string): Promise<DocumentoLido>;
+  salvar(caminho: string, texto: string, versaoBase: string): Promise<ResultadoDoSalvamento>;
+  versaoDisco(caminho: string): Promise<string | null>;
+  criarCopia(caminhoCopia: string, texto: string): Promise<void>;
+  localizarMovida?(
+    caminho: string,
+    versaoBase: string,
+    textoAtual: string,
+  ): Promise<string | null>;
+}
+
+/** Temporizadores injetáveis (padrão: `globalThis`, compatível com fake timers). */
+export interface TemporizadoresSessao {
+  agendarTimeout: (fn: () => void, ms: number) => unknown;
+  cancelarTimeout: (id: unknown) => void;
+  agendarIntervalo: (fn: () => void, ms: number) => unknown;
+  cancelarIntervalo: (id: unknown) => void;
+}
+
+/** Opções para criar uma sessão reativa de persistência de documento. */
+export interface OpcoesSessaoDocumento {
+  caminho: string;
+  inicial?: DocumentoLido;
+  adaptador: AdaptadorArmazenamentoDocumento;
+  obterTextoAtual: () => string;
+  aoAplicarTextoDoDisco: (texto: string, somenteLeitura: boolean) => void;
+  aoLocalizarMovida?: (novoCaminho: string, caminhoAntigo: string) => void;
+  aoGravar?: (textoEnviado: string, novaVersao: string) => void;
+  aoAvisar?: (mensagem: string) => void;
+  podeSalvarAgora?: () => boolean;
+  podeRecarregarAutomaticamente?: () => boolean;
+  estaVisivel?: () => boolean;
+  atrasoSalvarMs?: number;
+  intervaloDiscoMs?: number;
+  maximoRodadas?: number;
+  agora?: () => Date;
+  temporizadores?: TemporizadoresSessao;
+}
+
+/** Sessão reativa de salvamento, compatível com `Armazem<EstadoSalvamento>`. */
+export interface SessaoDocumento {
+  ler: () => EstadoSalvamento;
+  definir: (alterar: (atual: EstadoSalvamento) => EstadoSalvamento) => void;
+  assinar: (aviso: () => void) => () => void;
+  notificarEdicao: () => void;
+  salvarAgora: (fechando?: boolean) => Promise<boolean>;
+  conferirDisco: () => Promise<void>;
+  recarregarDoDisco: (soSemEdicao?: boolean) => Promise<boolean>;
+  manterMinhaVersao: () => Promise<boolean>;
+  salvarComoCopia: () => Promise<string | null>;
+  atualizarCaminho: (novoCaminho: string) => void;
+  iniciar: () => void;
+  encerrar: (textoFinal?: string) => Promise<void>;
+}
+
+function doisDigitos(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** Caminho da cópia de conflito: "<nome> (cópia AAAA-MM-DD HHmm)<.ext>" na mesma pasta. */
+export function caminhoDaCopia(caminho: string, agora: Date = new Date()): string {
+  const corte = Math.max(caminho.lastIndexOf("/"), caminho.lastIndexOf("\\"));
+  const pasta = caminho.slice(0, corte + 1);
+  const nomeCompleto = caminho.slice(corte + 1);
+  const ponto = nomeCompleto.lastIndexOf(".");
+  const nome = ponto > 0 ? nomeCompleto.slice(0, ponto) : nomeCompleto;
+  const extensao = ponto > 0 ? nomeCompleto.slice(ponto) : "";
+  const data = `${agora.getFullYear()}-${doisDigitos(agora.getMonth() + 1)}-${doisDigitos(agora.getDate())}`;
+  const hora = `${doisDigitos(agora.getHours())}${doisDigitos(agora.getMinutes())}`;
+  return `${pasta}${nome} (cópia ${data} ${hora})${extensao}`;
+}
 
 /** Estado logo depois de ler a nota do disco. */
 export function estadoInicial(
@@ -222,4 +311,324 @@ export function contarPalavras(texto: string): number {
     if (/[\p{L}\p{N}]/u.test(parte)) total++;
   }
   return total;
+}
+
+const temporizadoresPadrao: TemporizadoresSessao = {
+  agendarTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
+  cancelarTimeout: (id) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>),
+  agendarIntervalo: (fn, ms) => globalThis.setInterval(fn, ms),
+  cancelarIntervalo: (id) => globalThis.clearInterval(id as ReturnType<typeof setInterval>),
+};
+
+function situacaoSegura(situacao: Situacao, fechando: boolean): boolean {
+  return situacao === "limpo" || situacao === "somente-leitura" || (fechando && situacao === "apagada");
+}
+
+/**
+ * Cria uma sessão reativa de persistência de documento: debounce de salvamento
+ * automático, serialização com rodadas extras para edições em voo, flush no
+ * encerramento, polling do disco com guarda de reentrância e resolução de conflito.
+ */
+export function criarSessaoDocumento(opcoes: OpcoesSessaoDocumento): SessaoDocumento {
+  const {
+    adaptador,
+    obterTextoAtual,
+    aoAplicarTextoDoDisco,
+    aoLocalizarMovida: aoLocalizarMovidaCb,
+    aoGravar,
+    aoAvisar,
+    podeSalvarAgora,
+    podeRecarregarAutomaticamente,
+    estaVisivel = () => (typeof document === "undefined" ? true : document.visibilityState === "visible"),
+    atrasoSalvarMs = ATRASO_SALVAR_MS,
+    intervaloDiscoMs = INTERVALO_DISCO_MS,
+    maximoRodadas = MAXIMO_RODADAS,
+    agora = () => new Date(),
+    temporizadores = temporizadoresPadrao,
+  } = opcoes;
+
+  let caminhoAtual = opcoes.caminho;
+  let estado: EstadoSalvamento = opcoes.inicial
+    ? estadoInicial(opcoes.inicial.versao, opcoes.inicial.texto, opcoes.inicial.somenteLeitura)
+    : estadoInicial("", "", false);
+  const ouvintes = new Set<() => void>();
+
+  let timerSalvar: unknown = null;
+  let intervaloDisco: unknown = null;
+  let promessaSalvar: Promise<boolean> | null = null;
+  let promessaEncerramento: Promise<void> | null = null;
+  let textoFinalNoEncerramento: string | null = null;
+  let conferindo = false;
+  let iniciada = false;
+  let encerrada = false;
+
+  function ler(): EstadoSalvamento {
+    return estado;
+  }
+
+  function definir(alterar: (atual: EstadoSalvamento) => EstadoSalvamento): void {
+    const novo = alterar(estado);
+    if (novo === estado) return;
+    estado = novo;
+    for (const aviso of [...ouvintes]) aviso();
+  }
+
+  function assinar(aviso: () => void): () => void {
+    ouvintes.add(aviso);
+    return () => {
+      ouvintes.delete(aviso);
+    };
+  }
+
+  function limparTimerSalvar(): void {
+    if (timerSalvar !== null) {
+      temporizadores.cancelarTimeout(timerSalvar);
+      timerSalvar = null;
+    }
+  }
+
+  function limparIntervaloDisco(): void {
+    if (intervaloDisco !== null) {
+      temporizadores.cancelarIntervalo(intervaloDisco);
+      intervaloDisco = null;
+    }
+  }
+
+  function agendarSalvamento(): void {
+    if (encerrada) return;
+    limparTimerSalvar();
+    timerSalvar = temporizadores.agendarTimeout(() => {
+      timerSalvar = null;
+      void salvarAgora(false);
+    }, atrasoSalvarMs);
+  }
+
+  function notificarEdicao(): void {
+    if (encerrada) return;
+    const texto = obterTextoAtual();
+    definir((atual) => aposEdicao(atual, texto));
+    if (podeSalvar(estado, texto)) {
+      agendarSalvamento();
+    } else {
+      limparTimerSalvar();
+    }
+  }
+
+  async function executarSalvar(caminho: string, texto: string, versaoBase: string): Promise<ResultadoDoSalvamento> {
+    try {
+      return await adaptador.salvar(caminho, texto, versaoBase);
+    } catch (erro) {
+      return { tipo: "erro", mensagem: mensagemDeErro(erro) };
+    }
+  }
+
+  async function rodarSalvamento(): Promise<boolean> {
+    for (let rodada = 0; rodada < maximoRodadas; rodada++) {
+      if (encerrada) break;
+      if (podeSalvarAgora && !podeSalvarAgora()) break;
+      const texto = obterTextoAtual();
+      const base = estado;
+      if (!podeSalvar(base, texto)) break;
+
+      definir(() => iniciarSalvamento(base));
+      const r = await executarSalvar(caminhoAtual, texto, base.versaoBase);
+
+      if (r.tipo === "gravado") {
+        aoGravar?.(r.textoEnviado, r.versao);
+      }
+
+      if (encerrada) {
+        const textoFinal = textoFinalNoEncerramento ?? texto;
+        definir((atual) => aposSalvar(atual, r, textoFinal));
+        if (
+          r.tipo === "gravado" &&
+          (!podeSalvarAgora || podeSalvarAgora()) &&
+          podeSalvar(estado, textoFinal)
+        ) {
+          const rFinal = await executarSalvar(caminhoAtual, textoFinal, estado.versaoBase);
+          if (rFinal.tipo === "gravado") aoGravar?.(rFinal.textoEnviado, rFinal.versao);
+          definir((atual) => aposSalvar(atual, rFinal, textoFinal));
+        }
+        return estado.situacao === "limpo";
+      }
+
+      definir((atual) => aposSalvar(atual, r, obterTextoAtual()));
+      if (estado.situacao !== "sujo") break;
+    }
+
+    if (!encerrada && estado.situacao === "sujo") {
+      agendarSalvamento();
+    }
+    return estado.situacao === "limpo";
+  }
+
+  async function salvarAgora(fechando = false): Promise<boolean> {
+    limparTimerSalvar();
+    if (encerrada) return false;
+    if (podeSalvarAgora && !podeSalvarAgora()) return false;
+
+    while (estado.situacao === "salvando" && promessaSalvar) {
+      await promessaSalvar;
+      if (encerrada) return false;
+    }
+
+    if (podeSalvarAgora && !podeSalvarAgora()) return false;
+    if (!podeSalvar(estado, obterTextoAtual())) {
+      return situacaoSegura(estado.situacao, fechando);
+    }
+
+    const promessa = rodarSalvamento();
+    promessaSalvar = promessa;
+    try {
+      const ok = await promessa;
+      if (ok) return true;
+      return fechando && estado.situacao === "apagada";
+    } finally {
+      if (promessaSalvar === promessa) promessaSalvar = null;
+    }
+  }
+
+  async function recarregarDoDisco(soSemEdicao = false): Promise<boolean> {
+    if (encerrada) return false;
+    if (soSemEdicao && podeRecarregarAutomaticamente && !podeRecarregarAutomaticamente()) {
+      return false;
+    }
+    const caminhoConsultado = caminhoAtual;
+    let lido: DocumentoLido;
+    try {
+      lido = await adaptador.ler(caminhoConsultado);
+    } catch (erro) {
+      aoAvisar?.(mensagemDeErro(erro));
+      return false;
+    }
+    if (encerrada || caminhoAtual !== caminhoConsultado) return false;
+    if (estado.situacao === "salvando") return false;
+    if (soSemEdicao && podeRecarregarAutomaticamente && !podeRecarregarAutomaticamente()) {
+      return false;
+    }
+    if (soSemEdicao && estado.situacao !== "somente-leitura" && obterTextoAtual() !== estado.textoSalvo) {
+      return false;
+    }
+    limparTimerSalvar();
+    definir(() => aposRecarregar(lido));
+    aoAplicarTextoDoDisco(lido.texto, lido.somenteLeitura);
+    notificarEdicao();
+    return true;
+  }
+
+  async function conferirDisco(): Promise<void> {
+    if (encerrada || conferindo) return;
+    if (!estaVisivel()) return;
+    if (estado.situacao === "salvando") return;
+    conferindo = true;
+    try {
+      const caminhoConsultado = caminhoAtual;
+      let versao: string | null;
+      try {
+        versao = await adaptador.versaoDisco(caminhoConsultado);
+      } catch {
+        return;
+      }
+      if (encerrada || ler().situacao === "salvando" || caminhoAtual !== caminhoConsultado) return;
+
+      if (versao === null && adaptador.localizarMovida) {
+        try {
+          const novoCaminho = await adaptador.localizarMovida(
+            caminhoConsultado,
+            estado.versaoBase,
+            obterTextoAtual(),
+          );
+          if (encerrada || ler().situacao === "salvando" || caminhoAtual !== caminhoConsultado) return;
+          if (novoCaminho && novoCaminho !== caminhoConsultado) {
+            caminhoAtual = novoCaminho;
+            definir((atual) => aoLocalizarMovida(atual, obterTextoAtual()));
+            aoLocalizarMovidaCb?.(novoCaminho, caminhoConsultado);
+            return;
+          }
+        } catch {
+          // Sem resposta da busca: segue para o estado padrão.
+        }
+      }
+
+      const r = aoVerVersaoDoDisco(estado, versao, obterTextoAtual());
+      definir(() => r.estado);
+      if (r.acao === "recarregar") {
+        await recarregarDoDisco(true);
+      }
+    } finally {
+      conferindo = false;
+    }
+  }
+
+  async function manterMinhaVersao(): Promise<boolean> {
+    if (encerrada) return false;
+    definir((atual) => resolverMantendoMinha(atual));
+    return salvarAgora(false);
+  }
+
+  async function salvarComoCopia(): Promise<string | null> {
+    if (encerrada) return null;
+    const destino = caminhoDaCopia(caminhoAtual, agora());
+    try {
+      await adaptador.criarCopia(destino, obterTextoAtual());
+    } catch (erro) {
+      aoAvisar?.(mensagemDeErro(erro));
+      return null;
+    }
+    await recarregarDoDisco(false);
+    return destino;
+  }
+
+  function atualizarCaminho(novoCaminho: string): void {
+    if (encerrada || novoCaminho === caminhoAtual) return;
+    caminhoAtual = novoCaminho;
+    definir((atual) => aoLocalizarMovida(atual, obterTextoAtual()));
+  }
+
+  function iniciar(): void {
+    if (encerrada || iniciada) return;
+    iniciada = true;
+    intervaloDisco = temporizadores.agendarIntervalo(() => {
+      void conferirDisco();
+    }, intervaloDiscoMs);
+  }
+
+  async function encerrar(textoFinal?: string): Promise<void> {
+    if (encerrada) return promessaEncerramento ?? Promise.resolve();
+    encerrada = true;
+    limparTimerSalvar();
+    limparIntervaloDisco();
+
+    const texto = textoFinal !== undefined ? textoFinal : obterTextoAtual();
+    textoFinalNoEncerramento = texto;
+
+    promessaEncerramento = (async () => {
+      if (promessaSalvar) {
+        await promessaSalvar;
+        return;
+      }
+      if (podeSalvarAgora && !podeSalvarAgora()) return;
+      if (!podeSalvar(estado, texto)) return;
+      const r = await executarSalvar(caminhoAtual, texto, estado.versaoBase);
+      if (r.tipo === "gravado") aoGravar?.(r.textoEnviado, r.versao);
+      definir((atual) => aposSalvar(atual, r, texto));
+    })();
+
+    return promessaEncerramento;
+  }
+
+  return {
+    ler,
+    definir,
+    assinar,
+    notificarEdicao,
+    salvarAgora,
+    conferirDisco,
+    recarregarDoDisco,
+    manterMinhaVersao,
+    salvarComoCopia,
+    atualizarCaminho,
+    iniciar,
+    encerrar,
+  };
 }

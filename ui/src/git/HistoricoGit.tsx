@@ -8,34 +8,21 @@ import {
   RotateCcw,
   Tag,
 } from "lucide-react";
-import {
-  gitCommitArquivosUi,
-  gitReverterCommitUi,
-  type ArquivoCommitUi,
-  type CommitHistoricoUi,
-  type RepositorioCadastrado,
+import type {
+  ArquivoCommitUi,
+  CommitHistoricoUi,
+  RepositorioCadastrado,
 } from "./apiGit";
 import {
   abrirDiffGit,
-  recarregarHistoricoGit,
-  recarregarStatusGit,
+  carregarArquivosCommitGit,
+  reverterCommitGit,
   useEstadoGit,
 } from "./estadoGit";
+import { classeLetraStatus, formatarDataCompleta } from "./formatosGit";
 import { Modal } from "../componentes/Modal";
 import { avisar } from "../telas/comum/avisos";
-
-function formatarDataCompleta(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString("pt-BR");
-}
-
-function classeLetraStatus(status: string): string {
-  if (status === "A") return "git-letra-estado git-letra-A";
-  if (status === "D") return "git-letra-estado git-letra-D";
-  if (status === "R" || status === "C") return "git-letra-estado git-letra-R";
-  return "git-letra-estado git-letra-M";
-}
+import { mensagemDeErro } from "../transporte/ipc";
 
 export function HistoricoGit({ repo }: { repo: RepositorioCadastrado }) {
   const git = useEstadoGit();
@@ -46,15 +33,17 @@ export function HistoricoGit({ repo }: { repo: RepositorioCadastrado }) {
   const [revertendo, setRevertendo] = useState<CommitHistoricoUi | null>(null);
   const [executandoRevert, setExecutandoRevert] = useState(false);
 
+  const hashSelecionado = selecionado?.hash ?? null;
+
   // Carrega arquivos alterados do commit selecionado na Zona 3c.
   useEffect(() => {
-    if (!selecionado) {
+    if (!hashSelecionado) {
       setArquivos([]);
       return;
     }
     let cancelado = false;
     setCarregandoArquivos(true);
-    void gitCommitArquivosUi(repo.id, selecionado.hash)
+    void carregarArquivosCommitGit(repo.id, hashSelecionado)
       .then((lista) => {
         if (!cancelado) setArquivos(lista);
       })
@@ -67,7 +56,7 @@ export function HistoricoGit({ repo }: { repo: RepositorioCadastrado }) {
     return () => {
       cancelado = true;
     };
-  }, [repo.id, selecionado?.hash]);
+  }, [repo.id, hashSelecionado]);
 
   async function copiarHash(hash: string) {
     try {
@@ -84,13 +73,10 @@ export function HistoricoGit({ repo }: { repo: RepositorioCadastrado }) {
     if (!revertendo) return;
     setExecutandoRevert(true);
     try {
-      const res = await gitReverterCommitUi(repo.id, revertendo.hash);
-      avisar(`Commit revertido com sucesso (${res.novo_hash_curto}).`, { tipo: "sucesso" });
+      await reverterCommitGit(repo.id, revertendo.hash);
       setRevertendo(null);
-      recarregarHistoricoGit();
-      await recarregarStatusGit(repo.id);
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Falha ao reverter o commit.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setExecutandoRevert(false);
     }
@@ -239,7 +225,7 @@ export function HistoricoGit({ repo }: { repo: RepositorioCadastrado }) {
                           });
                         }}
                       >
-                        <span className={classeLetraStatus(arq.status)}>{arq.status}</span>
+                        <span className={classeLetraStatus(arq.status, "M")}>{arq.status}</span>
                         <span className="git-linha-nome">
                           {arq.origem ? `${arq.origem} → ${arq.caminho}` : arq.caminho}
                         </span>

@@ -1,8 +1,6 @@
 // Editor de arquivos de texto (txt, csv, json, jsonl, html): CodeMirror 6 com
-// salvamento automático seguro, conferência da versão em disco, validação de JSON,
-// prévia isolada de HTML e, no csv, a alternância entre grade e texto. As decisões
-// de salvamento ficam em editor/salvamento.ts (funções puras); este componente só
-// executa as ações pedidas por elas, no mesmo fluxo do EditorNota.
+// salvamento automático seguro via `useSessaoDocumento`, validação de JSON,
+// prévia isolada de HTML e, no csv, a alternância entre grade e texto.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
@@ -13,7 +11,6 @@ import { Compartment, EditorState, Transaction, type Extension } from "@codemirr
 import { EditorView, highlightActiveLine, keymap, lineNumbers, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { FileCode, FileText, Lock, TriangleAlert } from "lucide-react";
-import { mensagemDeErro } from "../api";
 import { BarraBuscaEditor, EVENTO_ABRIR_BUSCA_ARQUIVO } from "../componentes/BarraBuscaArquivo";
 import {
   arquivoTextoCriar,
@@ -29,41 +26,24 @@ import {
   fontePlaceholders,
   opcaoIconeReferencia,
 } from "../editor/placeholdersAgrupamento";
-import { registrarEditor } from "../editor/registroEditores";
-import {
-  aoVerVersaoDoDisco,
-  aposEdicao,
-  aposRecarregar,
-  aposSalvar,
-  estadoInicial,
-  iniciarSalvamento,
-  podeSalvar,
-  resolverMantendoMinha,
-  rotuloDeSituacao,
-  type EstadoSalvamento,
-  type ResultadoDoSalvamento,
-  type Situacao,
-} from "../editor/salvamento";
+import { rotuloDeSituacao } from "../editor/salvamento";
+import { useSessaoDocumento } from "../editor/useSessaoDocumento";
+import { mensagemDeErro } from "../transporte/ipc";
 import { tabelaCsvTexto, type TabelaCsv } from "./apiArquivos";
 import { GradeTabela } from "./GradeTabela";
 import { nomeDoArquivo } from "./grade";
 import { CHAVE_MODO_HTML, lerModoHtml, type ModoHtml } from "./modoHtml";
+import { AcoesArquivo } from "./PartesVisualizador";
 import { descricaoDelimitador } from "./VisualizadorCsv";
 import { ehCsv, ehJsonl, linguagemDoArquivo, validarJson, validarJsonl, type Linguagem } from "./validacaoTexto";
 import type { PropsVisualizador } from "./visualizadores";
 
-/** Atraso do salvamento automático depois da última edição. */
-const ATRASO_SALVAR_MS = 1500;
 /** Atraso da validação de JSON depois da última edição. */
 const ATRASO_VALIDACAO_MS = 400;
 /** Atraso da prévia de HTML depois da última edição. */
 const ATRASO_PREVIA_MS = 500;
 /** Atraso da grade do csv depois da última edição. */
 const ATRASO_GRADE_MS = 300;
-/** Intervalo da conferência da versão em disco. */
-const INTERVALO_DISCO_MS = 2000;
-/** Rodadas máximas de salvamento seguidas (o usuário digitou durante o envio). */
-const MAXIMO_RODADAS = 3;
 /** Tempo que o aviso de erro de uma ação fica no topo. */
 const DURACAO_AVISO_MS = 6000;
 
@@ -91,24 +71,6 @@ function extensoesDaLinguagem(linguagem: Linguagem): Extension[] {
   if (linguagem === "json") return [json()];
   if (linguagem === "html") return [html()];
   return [];
-}
-
-/** Dois dígitos, com zero à esquerda. */
-function doisDigitos(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-/** Caminho da cópia de conflito: "<nome> (cópia AAAA-MM-DD HHmm).<extensão>" na mesma pasta. */
-function caminhoDaCopia(caminho: string, agora: Date): string {
-  const corte = Math.max(caminho.lastIndexOf("/"), caminho.lastIndexOf("\\"));
-  const pasta = caminho.slice(0, corte + 1);
-  const nomeCompleto = caminho.slice(corte + 1);
-  const ponto = nomeCompleto.lastIndexOf(".");
-  const nome = ponto > 0 ? nomeCompleto.slice(0, ponto) : nomeCompleto;
-  const extensao = ponto > 0 ? nomeCompleto.slice(ponto) : "";
-  const data = `${agora.getFullYear()}-${doisDigitos(agora.getMonth() + 1)}-${doisDigitos(agora.getDate())}`;
-  const hora = `${doisDigitos(agora.getHours())}${doisDigitos(agora.getMinutes())}`;
-  return `${pasta}${nome} (cópia ${data} ${hora})${extensao}`;
 }
 
 /** Avisos da validação de JSON ou JSONL, já em texto. */
@@ -143,11 +105,6 @@ interface ArquivoVigente {
   motivo_somente_leitura: string | null;
 }
 
-/** Envio em curso; o desmonte anota aqui o texto final para gravar depois. */
-interface EnvioEmCurso {
-  textoFinal: string | null;
-}
-
 type Carga =
   | { tipo: "carregando" }
   | { tipo: "erro"; mensagem: string }
@@ -159,8 +116,7 @@ type VistaCsv = "grade" | "texto";
 /** Ações do componente; sempre lidas da renderização mais recente. */
 interface Acoes {
   aoAtualizar(update: ViewUpdate): void;
-  salvarAgora(fechando: boolean): Promise<boolean>;
-  conferirDisco(): Promise<void>;
+  salvarAgora(fechando?: boolean): Promise<boolean>;
 }
 
 export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }: PropsVisualizador) {
@@ -170,7 +126,6 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
   const [caminhoDaCarga, setCaminhoDaCarga] = useState(caminho);
   const [tentativa, setTentativa] = useState(0);
   const [visao, setVisao] = useState<EditorView | null>(null);
-  const [, setContador] = useState(0);
   const [linhas, setLinhas] = useState(0);
   const [aviso, setAviso] = useState<string | null>(null);
   const [avisosJson, setAvisosJson] = useState<AvisosJson>(SEM_AVISOS);
@@ -198,17 +153,11 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
     bom: false,
     motivo_somente_leitura: null,
   });
-  const estadoRef = useRef<EstadoSalvamento>(estadoInicial("", "", false));
   const textoAtualRef = useRef("");
-  const timerSalvarRef = useRef<number | null>(null);
   const timerValidacaoRef = useRef<number | null>(null);
   const timerPreviaRef = useRef<number | null>(null);
   const timerGradeRef = useRef<number | null>(null);
   const timerAvisoRef = useRef<number | null>(null);
-  const promessaSalvarRef = useRef<Promise<boolean> | null>(null);
-  const envioRef = useRef<EnvioEmCurso | null>(null);
-  const conferindoRef = useRef(false);
-  const aoMudarSituacaoRef = useRef(aoMudarSituacao);
   const acoes = useRef<Acoes | null>(null);
 
   // Trocar de arquivo zera a carga já nesta renderização: o editor do arquivo
@@ -219,22 +168,6 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
   }
 
   const notaCarregada = carga.tipo === "pronta" ? carga.nota : null;
-  const estado = estadoRef.current;
-  const situacao = estado.situacao;
-
-  // ---- funções internas: só leem refs e setters, então qualquer versão serve ----
-
-  /** Troca o estado do salvamento e força a renderização se mudou. */
-  function definirEstado(novo: EstadoSalvamento) {
-    if (novo === estadoRef.current) return;
-    estadoRef.current = novo;
-    setContador((c) => c + 1);
-  }
-
-  /** Situação vigente, lida na hora (útil depois de um await). */
-  function situacaoAtual(): Situacao {
-    return estadoRef.current.situacao;
-  }
 
   function mostrarAviso(mensagem: string) {
     if (timerAvisoRef.current !== null) window.clearTimeout(timerAvisoRef.current);
@@ -245,20 +178,94 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
     }, DURACAO_AVISO_MS);
   }
 
-  function limparTimerSalvar() {
-    if (timerSalvarRef.current !== null) {
-      window.clearTimeout(timerSalvarRef.current);
-      timerSalvarRef.current = null;
-    }
-  }
+  const {
+    estado,
+    situacao,
+    notificarEdicao,
+    salvarAgora,
+    recarregarDoDisco,
+    manterMinhaVersao,
+    salvarComoCopia,
+  } = useSessaoDocumento({
+    documento: notaCarregada
+      ? {
+          caminho,
+          versao: notaCarregada.versao,
+          texto: notaCarregada.texto,
+          somenteLeitura: notaCarregada.somente_leitura,
+        }
+      : null,
+    ativo,
+    adaptador: {
+      ler: async (cam) => {
+        const nota = await arquivoTextoLer(cam);
+        arquivoRef.current = {
+          caminho: cam,
+          fim_de_linha: nota.fim_de_linha,
+          bom: nota.bom,
+          motivo_somente_leitura: nota.motivo_somente_leitura,
+        };
+        return {
+          texto: nota.texto,
+          versao: nota.versao,
+          somenteLeitura: nota.somente_leitura,
+        };
+      },
+      salvar: async (cam, texto, versaoBase) => {
+        const arquivo = arquivoRef.current;
+        const res = await arquivoTextoSalvar(
+          cam,
+          texto,
+          arquivo.fim_de_linha,
+          arquivo.bom,
+          versaoBase,
+        );
+        return res.resultado === "gravado"
+          ? { tipo: "gravado", versao: res.versao, textoEnviado: texto }
+          : { tipo: "conflito", versaoDisco: res.versao_disco };
+      },
+      versaoDisco: async (cam) => (await arquivoTextoVersao(cam))?.versao ?? null,
+      criarCopia: async (destino, texto) => {
+        await arquivoTextoCriar(destino, texto);
+      },
+    },
+    obterTextoAtual: () => textoAtualRef.current,
+    aoAplicarTextoDoDisco: (texto, somenteLeitura) => {
+      const v = visaoRef.current;
+      if (!v) return;
+      v.dispatch({
+        changes: { from: 0, to: v.state.doc.length, insert: texto },
+        effects: compartimentoSomenteLeitura.reconfigure(extensaoSomenteLeitura(somenteLeitura)),
+        annotations: Transaction.addToHistory.of(false),
+      });
+      textoAtualRef.current = v.state.doc.toString();
+    },
+    aoAvisar: mostrarAviso,
+    aoMudarSituacao,
+    registro: {
+      caminho,
+      pronto: visao !== null,
+      controle: () => ({
+        focar: () => visaoRef.current?.focus(),
+        // Só a linha serve de destino: arquivos de texto não têm títulos nem blocos.
+        irPara: (destino) => {
+          const v = visaoRef.current;
+          if (!v || !destino.linha || destino.linha < 1 || destino.linha > v.state.doc.lines) {
+            return false;
+          }
+          const linha = v.state.doc.line(destino.linha);
+          v.dispatch({
+            selection: { anchor: linha.from },
+            effects: EditorView.scrollIntoView(linha.from, { y: "start", yMargin: 48 }),
+          });
+          v.focus();
+          return true;
+        },
+      }),
+    },
+  });
 
-  function agendarSalvamento() {
-    limparTimerSalvar();
-    timerSalvarRef.current = window.setTimeout(() => {
-      timerSalvarRef.current = null;
-      void acoes.current?.salvarAgora(false);
-    }, ATRASO_SALVAR_MS);
-  }
+  // ---- funções internas: só leem refs e setters, então qualquer versão serve ----
 
   function agendarValidacao(texto: string) {
     if (linguagemDoArquivo(arquivoRef.current.caminho) !== "json") return;
@@ -287,185 +294,21 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
     }, ATRASO_GRADE_MS);
   }
 
-  /** Reavalia o estado pelo texto atual e agenda o salvamento se houver o que salvar. */
-  function reavaliar() {
-    definirEstado(aposEdicao(estadoRef.current, textoAtualRef.current));
-    if (podeSalvar(estadoRef.current, textoAtualRef.current)) agendarSalvamento();
-  }
-
   function aoAtualizar(update: ViewUpdate) {
     if (update.view !== visaoRef.current) return;
     if (!update.docChanged) return;
     const texto = update.state.doc.toString();
     textoAtualRef.current = texto;
     setLinhas(update.state.doc.lines);
-    definirEstado(aposEdicao(estadoRef.current, texto));
-    if (podeSalvar(estadoRef.current, texto)) agendarSalvamento();
+    notificarEdicao();
     agendarValidacao(texto);
     agendarPrevia(texto);
     agendarGrade(texto);
   }
 
-  /** Uma rodada de envios ao disco; repete se o usuário digitou durante o envio. */
-  async function rodarSalvamento(v: EditorView): Promise<boolean> {
-    for (let rodada = 0; rodada < MAXIMO_RODADAS; rodada++) {
-      const texto = textoAtualRef.current;
-      const base = estadoRef.current;
-      if (!podeSalvar(base, texto)) break;
-      const arquivo = arquivoRef.current;
-      const envio: EnvioEmCurso = { textoFinal: null };
-      envioRef.current = envio;
-      definirEstado(iniciarSalvamento(base));
-      let r: ResultadoDoSalvamento;
-      try {
-        const res = await arquivoTextoSalvar(
-          arquivo.caminho,
-          texto,
-          arquivo.fim_de_linha,
-          arquivo.bom,
-          base.versaoBase,
-        );
-        r =
-          res.resultado === "gravado"
-            ? { tipo: "gravado", versao: res.versao, textoEnviado: texto }
-            : { tipo: "conflito", versaoDisco: res.versao_disco };
-      } catch (erro) {
-        r = { tipo: "erro", mensagem: mensagemDeErro(erro) };
-      }
-      if (envioRef.current === envio) envioRef.current = null;
-      if (visaoRef.current !== v) {
-        // O editor foi desmontado durante o envio: grava o texto final, se mudou.
-        if (r.tipo === "gravado" && envio.textoFinal !== null && envio.textoFinal !== texto) {
-          void arquivoTextoSalvar(arquivo.caminho, envio.textoFinal, arquivo.fim_de_linha, arquivo.bom, r.versao).catch(
-            () => undefined,
-          );
-        }
-        return r.tipo === "gravado";
-      }
-      definirEstado(aposSalvar(estadoRef.current, r, textoAtualRef.current));
-      if (estadoRef.current.situacao !== "sujo") break;
-    }
-    if (estadoRef.current.situacao === "sujo") agendarSalvamento();
-    return estadoRef.current.situacao === "limpo";
-  }
-
-  /** Salva já; devolve true se o arquivo ficou salvo ou se está fechando e foi apagado. */
-  async function salvarAgora(fechando: boolean): Promise<boolean> {
-    limparTimerSalvar();
-    const v = visaoRef.current;
-    if (!v) {
-      const s = estadoRef.current.situacao;
-      return s === "limpo" || s === "somente-leitura" || (fechando && s === "apagada");
-    }
-    while (estadoRef.current.situacao === "salvando" && promessaSalvarRef.current) {
-      await promessaSalvarRef.current;
-      if (visaoRef.current !== v) return false;
-    }
-    if (!podeSalvar(estadoRef.current, textoAtualRef.current)) {
-      const s = estadoRef.current.situacao;
-      return s === "limpo" || s === "somente-leitura" || (fechando && s === "apagada");
-    }
-    const promessa = rodarSalvamento(v);
-    promessaSalvarRef.current = promessa;
-    try {
-      const ok = await promessa;
-      if (ok) return true;
-      return fechando && situacaoAtual() === "apagada";
-    } finally {
-      if (promessaSalvarRef.current === promessa) promessaSalvarRef.current = null;
-    }
-  }
-
-  /** Troca o documento inteiro pelo texto do disco, fora do histórico. */
-  function substituirDocumento(v: EditorView, nota: NotaLida) {
-    arquivoRef.current = {
-      caminho: arquivoRef.current.caminho,
-      fim_de_linha: nota.fim_de_linha,
-      bom: nota.bom,
-      motivo_somente_leitura: nota.motivo_somente_leitura,
-    };
-    // O estado vem antes do dispatch para o listener ver o texto já salvo.
-    estadoRef.current = aposRecarregar({
-      versao: nota.versao,
-      texto: nota.texto,
-      somenteLeitura: nota.somente_leitura,
-    });
-    setContador((c) => c + 1);
-    v.dispatch({
-      changes: { from: 0, to: v.state.doc.length, insert: nota.texto },
-      effects: compartimentoSomenteLeitura.reconfigure(extensaoSomenteLeitura(nota.somente_leitura)),
-      annotations: Transaction.addToHistory.of(false),
-    });
-    textoAtualRef.current = v.state.doc.toString();
-    reavaliar();
-  }
-
-  /**
-   * Recarrega do disco. Com soSemEdicao, desiste se o usuário editou durante a
-   * leitura (a próxima conferência vira conflito em vez de apagar o texto).
-   */
-  async function recarregarDoDisco(soSemEdicao: boolean): Promise<boolean> {
-    const v = visaoRef.current;
-    if (!v) return false;
-    let nota: NotaLida;
-    try {
-      nota = await arquivoTextoLer(arquivoRef.current.caminho);
-    } catch (erro) {
-      mostrarAviso(mensagemDeErro(erro));
-      return false;
-    }
-    if (visaoRef.current !== v) return false;
-    const e = estadoRef.current;
-    if (e.situacao === "salvando") return false;
-    // Somente leitura: não há edição do usuário a proteger. (O texto de uma nota de fim de linha
-    // misto vem com CR, que o editor normaliza, então a comparação nunca bateria.)
-    if (soSemEdicao && e.situacao !== "somente-leitura" && textoAtualRef.current !== e.textoSalvo) return false;
-    substituirDocumento(v, nota);
-    return true;
-  }
-
-  async function conferirDisco() {
-    const v = visaoRef.current;
-    if (!v || conferindoRef.current) return;
-    if (document.visibilityState !== "visible") return;
-    if (estadoRef.current.situacao === "salvando") return;
-    conferindoRef.current = true;
-    try {
-      let versao: string | null;
-      try {
-        versao = (await arquivoTextoVersao(arquivoRef.current.caminho))?.versao ?? null;
-      } catch {
-        return;
-      }
-      // Depois do await: o editor pode ter mudado ou um salvamento começado.
-      // (Lido por função: o TypeScript manteria o estreitamento de antes do await.)
-      if (visaoRef.current !== v || situacaoAtual() === "salvando") return;
-      const r = aoVerVersaoDoDisco(estadoRef.current, versao, textoAtualRef.current);
-      definirEstado(r.estado);
-      if (r.acao === "recarregar") await recarregarDoDisco(true);
-    } finally {
-      conferindoRef.current = false;
-    }
-  }
-
-  // ---- ações dos banners ----
-
-  async function manterMinhaVersao() {
-    definirEstado(resolverMantendoMinha(estadoRef.current));
-    await salvarAgora(false);
-  }
-
-  async function salvarComoCopia() {
-    const v = visaoRef.current;
-    if (!v) return;
-    const destino = caminhoDaCopia(arquivoRef.current.caminho, new Date());
-    try {
-      const copia = await arquivoTextoCriar(destino, textoAtualRef.current);
-      await recarregarDoDisco(false);
-      aoAbrirArquivo(copia.caminho);
-    } catch (erro) {
-      mostrarAviso(mensagemDeErro(erro));
-    }
+  async function abrirCopia() {
+    const destino = await salvarComoCopia();
+    if (destino) aoAbrirArquivo(destino);
   }
 
   /** Volta à grade do csv já com o texto atual do editor. */
@@ -476,8 +319,7 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
 
   // As extensões e os efeitos chamam sempre as ações da renderização mais recente.
   useLayoutEffect(() => {
-    aoMudarSituacaoRef.current = aoMudarSituacao;
-    acoes.current = { aoAtualizar, salvarAgora, conferirDisco };
+    acoes.current = { aoAtualizar, salvarAgora };
   });
 
   // ---- efeitos ----
@@ -486,7 +328,6 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
   useEffect(() => {
     let vivo = true;
     setCarga({ tipo: "carregando" });
-    estadoRef.current = estadoInicial("", "", false);
     arquivoTextoLer(caminho)
       .then((nota) => {
         if (vivo) setCarga({ tipo: "pronta", nota });
@@ -510,9 +351,7 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
       bom: nota.bom,
       motivo_somente_leitura: nota.motivo_somente_leitura,
     };
-    estadoRef.current = estadoInicial(nota.versao, nota.texto, nota.somente_leitura);
     textoAtualRef.current = nota.texto;
-    setContador((c) => c + 1);
     setAviso(null);
     setAvisosJson(avisosDeValidacao(caminho, nota.texto));
     setTextoDaPrevia(nota.texto);
@@ -568,39 +407,8 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
     setVisao(v);
     setLinhas(v.state.doc.lines);
 
-    const cancelarRegistro = registrarEditor(caminho, {
-      salvarAgora: () => acoes.current?.salvarAgora(true) ?? Promise.resolve(true),
-      situacao: () => estadoRef.current.situacao,
-      focar: () => v.focus(),
-      // Só a linha serve de destino: arquivos de texto não têm títulos nem blocos.
-      irPara: (destino) => {
-        if (!destino.linha || destino.linha < 1 || destino.linha > v.state.doc.lines) return false;
-        const linha = v.state.doc.line(destino.linha);
-        v.dispatch({
-          selection: { anchor: linha.from },
-          effects: EditorView.scrollIntoView(linha.from, { y: "start", yMargin: 48 }),
-        });
-        v.focus();
-        return true;
-      },
-    });
-
-    /** Salvamento de melhor esforço no desmonte, sem await: só refs. */
-    function salvarNoDesmonte() {
-      const e = estadoRef.current;
-      const texto = textoAtualRef.current;
-      const alvo = arquivoRef.current;
-      if (e.situacao === "salvando") {
-        // O envio em curso grava o texto final quando terminar.
-        if (envioRef.current) envioRef.current.textoFinal = texto;
-        return;
-      }
-      if (!podeSalvar(e, texto)) return;
-      void arquivoTextoSalvar(alvo.caminho, texto, alvo.fim_de_linha, alvo.bom, e.versaoBase).catch(() => undefined);
-    }
-
     function limparTimers() {
-      for (const timer of [timerSalvarRef, timerValidacaoRef, timerPreviaRef, timerGradeRef]) {
+      for (const timer of [timerValidacaoRef, timerPreviaRef, timerGradeRef]) {
         if (timer.current !== null) {
           window.clearTimeout(timer.current);
           timer.current = null;
@@ -609,8 +417,6 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
     }
 
     return () => {
-      cancelarRegistro();
-      salvarNoDesmonte();
       limparTimers();
       visaoRef.current = null;
       setVisao(null);
@@ -618,38 +424,12 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
     };
   }, [notaCarregada, caminho]);
 
-  // Aba ativa: foca; aba inativa: salva já.
+  // Aba ativa: foca no editor.
   useEffect(() => {
-    if (!visao) return;
-    if (ativo) {
-      const quadro = requestAnimationFrame(() => visao.focus());
-      return () => cancelAnimationFrame(quadro);
-    }
-    void acoes.current?.salvarAgora(false);
+    if (!visao || !ativo) return;
+    const quadro = requestAnimationFrame(() => visao.focus());
+    return () => cancelAnimationFrame(quadro);
   }, [ativo, visao]);
-
-  // Janela escondida: salva já.
-  useEffect(() => {
-    function aoMudarVisibilidade() {
-      if (document.visibilityState === "hidden") void acoes.current?.salvarAgora(false);
-    }
-    document.addEventListener("visibilitychange", aoMudarVisibilidade);
-    return () => document.removeEventListener("visibilitychange", aoMudarVisibilidade);
-  }, []);
-
-  // Conferência da versão em disco, só com a aba ativa.
-  useEffect(() => {
-    if (!ativo || !visao) return;
-    const id = window.setInterval(() => {
-      void acoes.current?.conferirDisco();
-    }, INTERVALO_DISCO_MS);
-    return () => window.clearInterval(id);
-  }, [ativo, visao]);
-
-  // Avisa a casca de cada mudança de situação.
-  useEffect(() => {
-    aoMudarSituacaoRef.current(caminho, situacao);
-  }, [caminho, situacao]);
 
   // Grade do csv: refeita a cada texto novo enquanto a vista Grade está aberta.
   const cargaPronta = carga.tipo === "pronta";
@@ -690,7 +470,9 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
     <header className="cabecalho-arquivo">
       {linguagem === "texto" ? <FileText aria-hidden /> : <FileCode aria-hidden />}
       <h2>{nomeDoArquivo(caminho)}</h2>
-      <span className="legenda mono">{caminho}</span>
+      <span className="legenda mono cabecalho-arquivo-caminho" title={caminho}>
+        {caminho}
+      </span>
       {carga.tipo === "pronta" ? (
         <span
           className={
@@ -702,6 +484,7 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
           {rotuloDeSituacao(estado)}
         </span>
       ) : null}
+      <AcoesArquivo caminho={caminho} />
     </header>
   );
 
@@ -764,7 +547,7 @@ export function EditorTexto({ caminho, ativo, aoAbrirArquivo, aoMudarSituacao }:
             <button type="button" className="botao" onClick={() => void manterMinhaVersao()}>
               Manter a minha versão
             </button>
-            <button type="button" className="botao" onClick={() => void salvarComoCopia()}>
+            <button type="button" className="botao" onClick={() => void abrirCopia()}>
               Salvar como cópia
             </button>
           </div>

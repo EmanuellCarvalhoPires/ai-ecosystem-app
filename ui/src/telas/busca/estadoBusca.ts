@@ -14,6 +14,12 @@ import type {
 
 /** Quantas mensagens anteriores vão junto com a pergunta (modelos pequenos têm pouco contexto). */
 export const LIMITE_HISTORICO = 6;
+/** Limite máximo (MB) para leitura de texto no índice do computador (alinhado ao backend). */
+export const TAMANHO_MAX_INDICE_MB = 200;
+
+export function tamanhoIndiceValido(valor: number): boolean {
+  return Number.isInteger(valor) && valor >= 1 && valor <= TAMANHO_MAX_INDICE_MB;
+}
 
 const MIL = 1000;
 const GIB = 1024 * 1024 * 1024;
@@ -138,6 +144,7 @@ const ROTULOS_ACAO: Record<TipoAcao, string> = {
   editar_arquivo: "Editar arquivo",
   apagar: "Mandar para a lixeira",
   executar_comando: "Executar comando",
+  abrir_programa: "Abrir programa",
 };
 
 export function rotuloTipoAcao(tipo: TipoAcao): string {

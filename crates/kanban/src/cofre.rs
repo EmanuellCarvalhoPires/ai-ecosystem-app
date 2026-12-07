@@ -92,7 +92,7 @@ impl CofreNotas {
     }
 
     /// Valida que `caminho` é relativo ao cofre e não escapa da raiz (`/` inicial, prefixo Windows ou `..` acima da raiz).
-    fn resolver_no_cofre(
+    pub(crate) fn resolver_no_cofre(
         &self,
         caminho: &str,
         permitir_vazio: bool,

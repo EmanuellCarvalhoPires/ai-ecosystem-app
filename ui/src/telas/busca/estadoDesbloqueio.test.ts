@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { PedidoDesbloqueio } from "./apiBusca";
 import {
   erroDoDesbloqueio,
   juntarPedidosDesbloqueio,
   podeDesbloquear,
   semPedidoDesbloqueio,
+  type PedidoDesbloqueio,
 } from "./estadoDesbloqueio";
 
 const pedido = (id: string): PedidoDesbloqueio => ({ id, id_conversa: "c1", tool: "jira_get_issue" });

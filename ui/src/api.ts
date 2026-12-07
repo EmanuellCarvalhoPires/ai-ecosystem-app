@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { chamarComando, mensagemDeErro, type OpcoesComando } from "./transporte/ipc";
 
 export interface EstadoServico {
   configurado: boolean;
@@ -124,14 +125,6 @@ export interface LimiteResposta {
   minimo: number;
   padrao: number;
 }
-export type Destino ="plugin" | "sombra" | "servico";
-export interface RotaModulo {
-  modulo: string;
-  nome: string;
-  destino: Destino;
-  portado: boolean;
-  tools: number;
-}
 export type AcaoPolitica = "permitir" | "aprovar" | "negar";
 export interface Regra {
   id: string;
@@ -146,7 +139,7 @@ export interface NovaRegra {
   acao: AcaoPolitica;
   descricao: string | null;
 }
-export type AlvoMcp = "app" | "obsidian" | "outro";
+export type AlvoMcp = "app" | "outro";
 export interface EntradaMcp {
   nome: string;
   url: string;
@@ -164,7 +157,6 @@ export interface ClienteResumo {
   agente: string;
   dica: string;
   criado_em: string;
-  tem_token_plugin: boolean;
 }
 export type TipoAgente = "claude-code" | "antigravity" | "grok-build";
 export interface SaudeAgente {
@@ -228,12 +220,6 @@ export function limparChamadasInspector(): Promise<number> {
 export function usoPorTool(dias: number): Promise<UsoTool[]> {
   return invoke<UsoTool[]>("uso_por_tool", { dias });
 }
-export function listarRotas(): Promise<RotaModulo[]> {
-  return invoke<RotaModulo[]>("listar_rotas");
-}
-export function definirRota(modulo: string, destino: Destino): Promise<RotaModulo[]> {
-  return invoke<RotaModulo[]>("definir_rota", { modulo, destino });
-}
 export function listarRegras(): Promise<Regra[]> {
   return invoke<Regra[]>("listar_regras");
 }
@@ -252,8 +238,8 @@ export function saudeAgentes(): Promise<SaudeAgente[]> {
 export function apontarAgente(agente: TipoAgente): Promise<SaudeAgente[]> {
   return invoke<SaudeAgente[]>("apontar_agente", { agente });
 }
-export function voltarAgente(agente: TipoAgente): Promise<SaudeAgente[]> {
-  return invoke<SaudeAgente[]>("voltar_agente", { agente });
+export function desconectarAgente(agente: TipoAgente): Promise<SaudeAgente[]> {
+  return invoke<SaudeAgente[]>("desconectar_agente", { agente });
 }
 export function instalarHook(agente: TipoAgente): Promise<SaudeAgente[]> {
   return invoke<SaudeAgente[]>("instalar_hook", { agente });
@@ -261,8 +247,21 @@ export function instalarHook(agente: TipoAgente): Promise<SaudeAgente[]> {
 export function removerHook(agente: TipoAgente): Promise<SaudeAgente[]> {
   return invoke<SaudeAgente[]>("remover_hook", { agente });
 }
+export interface PreviaInsercaoMarcadores {
+  caminho: string;
+  contexto_final: string;
+  trecho_adicionado: string;
+  fim_de_linha: string;
+}
+
 export function gerarDocumentacao(): Promise<ResultadoArquivo[]> {
   return invoke<ResultadoArquivo[]>("gerar_documentacao");
+}
+export function previaInserirMarcadoresDocumentacao(caminho: string): Promise<PreviaInsercaoMarcadores> {
+  return invoke<PreviaInsercaoMarcadores>("previa_inserir_marcadores_documentacao", { caminho });
+}
+export function inserirMarcadoresDocumentacao(caminho: string): Promise<ResultadoArquivo> {
+  return invoke<ResultadoArquivo>("inserir_marcadores_documentacao", { caminho });
 }
 export function aprovacoesPendentes(): Promise<PedidoAprovacao[]> {
   return invoke<PedidoAprovacao[]>("aprovacoes_pendentes");
@@ -286,42 +285,27 @@ export function aoReceberNotificacaoApp(
 
 const TELAS: readonly string[] = ["status", "inspector", "aprovacoes", "segredos", "configuracoes"];
 
+export function ehTelaValida(valor: unknown): valor is Tela {
+  return typeof valor === "string" && TELAS.includes(valor);
+}
+
 export function aoNavegar(callback: (tela: Tela) => void): Promise<UnlistenFn> {
   return listen<unknown>(EVENTO_NAVEGAR, (evento) => {
-    if (typeof evento.payload === "string" && TELAS.includes(evento.payload)) {
-      callback(evento.payload as Tela);
+    if (ehTelaValida(evento.payload)) {
+      callback(evento.payload);
     }
   });
 }
 
-// ---- M2: diferenças do modo sombra, índice do cofre e pastas de projeto ----
+// ---- M2: índice do cofre e pastas de projeto ----
 
-export interface FiltroDiferencas {
-  tool?: string | null;
-  antes_de?: number | null;
-  limite?: number | null;
-}
-export interface DiferencaRegistrada {
-  id: number;
-  momento: string;
-  agente: string | null;
-  sessao: string | null;
-  tool: string;
-  args: string;
-  resumo: string;
-  plugin: string;
-  servico: string;
-}
-export interface ResumoDiferencaTool {
-  tool: string;
-  total: number;
-  ultima: string;
-}
 export interface DetalheVaultSearch {
   notas: number;
   arquivos: number;
   pronto: boolean;
   ultima_atualizacao: string | null;
+  ultima_duracao_ms?: number | null;
+  excluidas?: string[];
   erro: string | null;
 }
 export interface EstadoModuloNativo {
@@ -342,14 +326,9 @@ export interface PastasProjeto {
   pastas: string[];
   pasta_mae?: string | null;
   situacoes?: SituacaoPastaProjeto[];
+  aplicado_agora?: boolean;
 }
 
-export function listarDiferencas(filtro: FiltroDiferencas): Promise<DiferencaRegistrada[]> {
-  return invoke<DiferencaRegistrada[]>("listar_diferencas", { filtro });
-}
-export function resumoDiferencas(): Promise<ResumoDiferencaTool[]> {
-  return invoke<ResumoDiferencaTool[]>("resumo_diferencas");
-}
 export function estadoModulosNativos(): Promise<EstadoModuloNativo[]> {
   return invoke<EstadoModuloNativo[]>("estado_modulos_nativos");
 }
@@ -364,6 +343,9 @@ export function inspecionarPastaProjeto(caminho: string): Promise<SituacaoPastaP
 }
 export function definirPastasProjeto(pastas: string[] | null): Promise<PastasProjeto> {
   return invoke<PastasProjeto>("definir_pastas_projeto", { pastas });
+}
+export function aplicarPastasProjetoAgora(): Promise<PastasProjeto> {
+  return invoke<PastasProjeto>("aplicar_pastas_projeto_agora");
 }
 
 // ---- AIE-9: pastas indexadas ----
@@ -393,11 +375,7 @@ export function reindexarPastaIndexada(caminho: string): Promise<EstadoPastaInde
 }
 
 /** Texto do erro para mostrar ao usuário. */
-export function mensagemDeErro(erro: unknown): string {
-  if (typeof erro === "string") return erro;
-  if (erro instanceof Error) return erro.message;
-  return "Algo deu errado. Tente de novo.";
-}
+export { mensagemDeErro };
 
 // ---- M3: cofre de segredos (Environment Keys) ----
 
@@ -697,11 +675,9 @@ export interface SituacaoHooksLogs {
   instalado: boolean;
   exe: string;
   exe_existe: boolean;
-  plugin_antigo: boolean;
 }
 
 export interface EstadoLogs {
-  rota: string;
   ativo: boolean;
   modo: string;
   observando: boolean;
@@ -784,7 +760,6 @@ export interface SituacoesHooksInicio {
 }
 
 export interface EstadoScripts {
-  rota: string;
   ativo: boolean;
   restricoes_ligadas: boolean;
   pastas_permitidas: string[];
@@ -849,7 +824,6 @@ export function removerHookInicio(agente: AgenteHookInicio): Promise<SituacoesHo
 // ---- M7: quadros Kanban e moldes (AI Kanban e AI Templates) ----
 
 export interface EstadoKanban {
-  rota: string;
   quadros: number;
   tools: number;
   ultimo_erro: string | null;
@@ -873,7 +847,6 @@ export interface ProblemaMolde {
 }
 
 export interface EstadoTemplates {
-  rota: string;
   moldes: number;
   problemas: ProblemaMolde[];
   ultimo_erro: string | null;
@@ -1136,26 +1109,13 @@ export function salvarCaminhosCofre(caminhos: ConfigCaminhosCofre): Promise<Conf
   return invoke<ConfigCaminhosCofre>("salvar_caminhos_cofre", { caminhos });
 }
 
-/** Ativos de UI (`entry` e `css`) carregados de um módulo opcional instalado (ADR 0028 / LANC-7). */
-export interface AtivosUiModulo {
-  id: string;
-  versao: string;
-  js: string | null;
-  css: string | null;
-  item_barra_lateral: string | null;
-  slots: string[];
-}
-
-export function lerAtivosUiModulo(id: string): Promise<AtivosUiModulo> {
-  return invoke<AtivosUiModulo>("modulo_ativos_ui", { id });
-}
-
 export function chamarComandoModulo<T = unknown>(
   id: string,
   comando: string,
   argumentos: Record<string, unknown> = {},
+  opcoes?: OpcoesComando<T>,
 ): Promise<T> {
-  return invoke<T>("modulo_ui_comando", { id, comando, argumentos });
+  return chamarComando<T>("modulo_ui_comando", { id, comando, argumentos }, opcoes);
 }
 
 /** Estado de uma dependência portátil (Git, Graphify) para o sino (AIE-236 / LANC-9). */
@@ -1190,10 +1150,12 @@ export function instalarDependencia(id: string): Promise<EstadoDependencia> {
   return invoke<EstadoDependencia>("dependencias_instalar", { id });
 }
 
+export const EVENTO_PROGRESSO_DEPENDENCIA = "dependencia-progresso";
+
 export function aoMudarProgressoDependencia(
   callback: (evento: EventoProgressoDependencia) => void,
 ): Promise<UnlistenFn> {
-  return listen<EventoProgressoDependencia>("dependencia-progresso", (e) => callback(e.payload));
+  return listen<EventoProgressoDependencia>(EVENTO_PROGRESSO_DEPENDENCIA, (e) => callback(e.payload));
 }
 
 /** Preferências de auto-update e modo desenvolvedor (LANC-10 / LANC-11). */

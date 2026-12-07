@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import {
   casa,
+  classeMetodoHttp,
   ehPacoteAtlassian,
   filtrarInstancias,
   filtrarRequests,
@@ -348,6 +349,18 @@ describe("paginarLista", () => {
       inicio: 0,
       fim: 0,
     });
+  });
+});
+
+describe("classeMetodoHttp", () => {
+  it("mapeia cada método HTTP para sua classe semântica com contraste AA", () => {
+    expect(classeMetodoHttp("GET")).toBe("env-metodo-badge env-metodo-get");
+    expect(classeMetodoHttp("post")).toBe("env-metodo-badge env-metodo-post");
+    expect(classeMetodoHttp("PUT")).toBe("env-metodo-badge env-metodo-put");
+    expect(classeMetodoHttp("Patch")).toBe("env-metodo-badge env-metodo-patch");
+    expect(classeMetodoHttp("DELETE")).toBe("env-metodo-badge env-metodo-delete");
+    expect(classeMetodoHttp("OPTIONS")).toBe("env-metodo-badge env-metodo-outro");
+    expect(classeMetodoHttp(null)).toBe("env-metodo-badge env-metodo-outro");
   });
 });
 

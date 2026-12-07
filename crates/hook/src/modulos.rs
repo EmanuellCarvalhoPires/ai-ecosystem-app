@@ -3,66 +3,19 @@
 use std::path::Path;
 
 use ai_ecosystem_core::configuracao_modulos as cm;
-use serde_json::{json, Value};
 
-/// Claude Code, depois da configuração inicial. `None` libera.
-pub fn decidir_claude(
-    entrada: &Value,
-    cofre: &Path,
-    pasta_dados: &Path,
-    exe: &Path,
-) -> Option<Value> {
-    let pendencia = cm::primeira_pendencia(pasta_dados, cofre)?;
-    let prompt = entrada.get("prompt").and_then(Value::as_str).unwrap_or("");
-    if liberar(pasta_dados, cofre, &pendencia, prompt) {
-        return Some(json!({
-            "hookSpecificOutput": {
-                "hookEventName": "UserPromptSubmit",
-                "additionalContext": cm::texto_conduzir(&pendencia, exe),
-            }
-        }));
-    }
-    Some(json!({ "decision": "block", "reason": cm::texto_bloqueio(&pendencia) }))
-}
+use crate::protocolo::{DecisaoHook, EntradaHook};
 
-/// Antigravity. `{}` libera calado.
-pub fn decidir_antigravity(entrada: &Value, cofre: &Path, pasta_dados: &Path, exe: &Path) -> Value {
+/// Decide o próximo passo da entrevista de módulo pendente para qualquer agente.
+pub fn decidir(entrada: &EntradaHook, cofre: &Path, pasta_dados: &Path, exe: &Path) -> DecisaoHook {
     let Some(pendencia) = cm::primeira_pendencia(pasta_dados, cofre) else {
-        return json!({});
+        return DecisaoHook::Liberar;
     };
-    let prompt = entrada
-        .get("lastUserInput")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if liberar(pasta_dados, cofre, &pendencia, prompt) {
-        return json!({
-            "injectSteps": [{
-                "systemMessage": { "systemMessage": cm::texto_conduzir(&pendencia, exe) }
-            }]
-        });
+    if liberar(pasta_dados, cofre, &pendencia, &entrada.prompt) {
+        DecisaoHook::InjetarContexto(cm::texto_conduzir(&pendencia, exe))
+    } else {
+        DecisaoHook::Bloquear(cm::texto_bloqueio(&pendencia))
     }
-    json!({
-        "injectSteps": [{ "errorMessage": { "userMessage": cm::texto_bloqueio(&pendencia) } }],
-        "terminationBehavior": "terminate"
-    })
-}
-
-/// Grok Build. `None` libera.
-pub fn decidir_grok(
-    entrada: &Value,
-    cofre: &Path,
-    pasta_dados: &Path,
-    exe: &Path,
-) -> Option<Value> {
-    let pendencia = cm::primeira_pendencia(pasta_dados, cofre)?;
-    let prompt = entrada.get("prompt").and_then(Value::as_str).unwrap_or("");
-    if liberar(pasta_dados, cofre, &pendencia, prompt) {
-        return Some(json!({
-            "continue": true,
-            "additional_context": cm::texto_conduzir(&pendencia, exe),
-        }));
-    }
-    Some(json!({ "continue": false, "user_message": cm::texto_bloqueio(&pendencia) }))
 }
 
 fn liberar(

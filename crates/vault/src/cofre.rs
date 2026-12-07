@@ -754,13 +754,26 @@ impl CofreArquivo {
     }
 
     /// Remove um tipo personalizado pelo identificador.
-    /// Retorna erro se o identificador pertencer a um tipo predefinido.
+    /// Retorna erro se o identificador pertencer a um tipo predefinido ou se houver agrupamentos usando o tipo.
     pub fn remover_tipo_agrupamento(&mut self, id: &str) -> ResultadoSegredos<bool> {
         if tipos_predefinidos()
             .iter()
             .any(|t| t.id.eq_ignore_ascii_case(id))
         {
             return Err(ErroSegredos::TipoPredefinidoProtegido(id.to_string()));
+        }
+
+        let em_uso = self
+            .conteudo
+            .agrupamentos
+            .iter()
+            .filter(|a| a.tipo_id.eq_ignore_ascii_case(id))
+            .count();
+        if em_uso > 0 {
+            return Err(ErroSegredos::TipoEmUso {
+                id: id.to_string(),
+                em_uso,
+            });
         }
 
         if let Some(pos) = self

@@ -1,8 +1,8 @@
 // Tools de interface da busca com IA (AIE-72): a IA mostra as coisas na tela da pessoa. O backend
 // valida tudo (credenciais, caminhos, quadros reais) e só então emite o evento `interface-ia` com a
 // ação pronta; a casca ouve e executa. O mesmo evento vale para o botão "Mostrar de novo".
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { chamarComando } from "../transporte/ipc";
 
 export const EVENTO_INTERFACE_IA = "interface-ia";
 
@@ -128,9 +128,17 @@ export function ehToolDeInterface(tool: string): boolean {
 }
 
 /**
- * Botão "Mostrar de novo": o backend repete a ação passando de novo pela validação. Programas,
- * scripts e documentos com macros nunca abrem por aqui, só pela proposta aprovada no chat.
+ * Botão "Mostrar de novo": o módulo valida novamente a ação e emite `interface-ia` na casca.
+ * Programas, scripts e documentos com macros nunca abrem por aqui, só pela proposta aprovada no chat.
  */
-export function interfaceMostrar(tool: string, args: unknown): Promise<string> {
-  return invoke<string>("busca_interface_mostrar", { tool, args });
+export async function interfaceMostrar(tool: string, args: unknown): Promise<string> {
+  const resposta = await chamarComando<{ evento?: unknown; mensagem?: string }>("modulo_ui_comando", {
+    id: "busca-ia-local",
+    comando: "busca_interface_mostrar",
+    argumentos: { tool, args },
+  });
+  if (resposta?.evento !== undefined) {
+    await emit(EVENTO_INTERFACE_IA, resposta.evento);
+  }
+  return typeof resposta?.mensagem === "string" ? resposta.mensagem : "Ação exibida na tela.";
 }

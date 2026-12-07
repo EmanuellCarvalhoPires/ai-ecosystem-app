@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type CSSProperties } from "react";
 import { X } from "lucide-react";
 import { mensagemDeErro } from "../../../api";
 import { avisar } from "../../comum/avisos";
-import { camposTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import type { Ticket } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import { Popover } from "./Popover";
@@ -37,7 +37,7 @@ export function PopoverMembros({
     setMembros(proximos);
     setSalvando(true);
     try {
-      const salvo = await camposTicketComHistorico(ticket, caminhoQuadro, {
+      const salvo = await atualizarTicketComHistorico(ticket, caminhoQuadro, {
         membros: proximos,
       });
       aoAdotarTicket(salvo);

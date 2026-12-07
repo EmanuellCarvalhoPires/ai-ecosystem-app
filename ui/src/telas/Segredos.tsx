@@ -1,28 +1,38 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Blocks,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
+  EyeOff,
+  Globe,
   KeyRound,
   Layers,
   Lock,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
+  Search,
   Send,
   Server,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  X,
 } from "lucide-react";
 import "../estilos/segredos.css";
 import {
-  aoMudarEstado,
   criarSegredo,
   criarValor,
   destravarSegredos,
   editarSegredo,
   editarValor,
   estadoSegredos,
+  EVENTO_ESTADO,
   listarSegredos,
   listarValores,
   mensagemDeErro,
@@ -38,6 +48,7 @@ import {
   type TipoValor,
   type ValorResumo,
 } from "../api";
+import { useEventoTauri } from "../estado/armazem";
 import { SECOES_SEGREDOS } from "../casca/modulos";
 import { definirSecao, useSecaoAtiva } from "../casca/secoesTela";
 import { formatarMomento } from "../formatos";
@@ -45,7 +56,7 @@ import { validarHostPermitido, validarNomeSegredo } from "../validacao";
 import { confirmar } from "../componentes/DialogoConfirmacao";
 import { ModalDestravarSegredos } from "../componentes/ModalDestravarSegredos";
 import { ScreenHeader } from "../componentes/ScreenHeader";
-import { CatalogoApi, casa } from "./CatalogoApi";
+import { CatalogoApi, casa, paginarLista } from "./CatalogoApi";
 import { ModalCodigoRecuperacao } from "../componentes/ModalCodigoRecuperacao";
 import { confirmarCodigoPendente, lerCodigoPendente } from "../componentes/codigoPendente";
 import {
@@ -57,15 +68,21 @@ import { SecaoAgrupamentos } from "./segredos/SecaoAgrupamentos";
 import { SecaoGerarDocumento } from "./segredos/SecaoGerarDocumento";
 import { cacheCatalogo, useCatalogoApi } from "./segredos/catalogoCache";
 import {
+  analisarHosts,
+  calcularMetricasSegredos,
   cancelarTrocaUsuario,
+  casaFiltroTipoSegredoChip,
+  contarSegredosPorTipoChip,
   iniciarTrocaUsuario,
   montarAlteracaoSegredo,
   montarNovoSegredo,
-  parseHosts,
   rascunhoParaEdicaoSegredo,
   rascunhoSegredoVazio,
+  rotuloAprovacaoSegredo,
+  rotuloTipoSegredo,
   usuarioAtualMantido,
   validarFormularioSegredo,
+  type FiltroTipoSegredoChip,
   type RascunhoSegredo,
 } from "./segredos/credenciais";
 import { EsqueletoCartoes, EsqueletoLinhas, IntroValues } from "./segredos/PecasEnvironmentKeys";
@@ -73,12 +90,28 @@ import { EsqueletoCartoes, EsqueletoLinhas, IntroValues } from "./segredos/Pecas
 const IDS_SECOES_SEGREDOS = SECOES_SEGREDOS.map((s) => s.id);
 
 const TIPOS_SEGREDO: TipoSegredo[] = ["token", "basic", "bearer", "header", "env"];
+const CHIPS_TIPO_SEGREDO: readonly { id: FiltroTipoSegredoChip; rotulo: string }[] = [
+  { id: "", rotulo: "Todos" },
+  { id: "token", rotulo: "Token" },
+  { id: "basic", rotulo: "Basic" },
+  { id: "bearer", rotulo: "Bearer" },
+  { id: "header_env", rotulo: "Header / Env" },
+];
 const TIPOS_VALOR: TipoValor[] = ["texto", "numero", "url", "email", "json", "senha"];
+const ROTULOS_TIPO_VALOR: Readonly<Record<TipoValor, string>> = {
+  texto: "Texto",
+  numero: "Número",
+  url: "URL",
+  email: "E-mail",
+  json: "JSON",
+  senha: "Senha",
+};
 const ACOES_APROVACAO: { valor: AprovacaoSegredo; rotulo: string }[] = [
-  { valor: "never", rotulo: "Nunca" },
+  { valor: "never", rotulo: "Automático" },
   { valor: "writes", rotulo: "Em gravações" },
   { valor: "always", rotulo: "Sempre" },
 ];
+const SEGREDOS_POR_PAGINA = 10;
 
 function Erro({ texto }: { texto: string | null }) {
   if (!texto) return null;
@@ -89,13 +122,47 @@ function Erro({ texto }: { texto: string | null }) {
   );
 }
 
-function Sucesso({ texto }: { texto: string | null }) {
+function BannerSucesso({
+  texto,
+  aoFechar,
+}: {
+  texto: string | null;
+  aoFechar?: () => void;
+}) {
   // Região sempre presente: o leitor de tela anuncia o texto quando ele aparece.
   return (
-    <p className="texto-sucesso texto-sucesso-linha" role="status">
-      {texto}
-    </p>
+    <div className="env-banner-regiao" role="status" aria-live="polite">
+      {texto && (
+        <div className="env-banner-sucesso">
+          <div className="env-banner-sucesso-conteudo">
+            <CheckCircle2 className="icone-sm env-banner-sucesso-icone" strokeWidth={1.75} aria-hidden />
+            <span>{texto}</span>
+          </div>
+          {aoFechar && (
+            <button
+              type="button"
+              className="env-banner-fechar"
+              aria-label="Fechar aviso"
+              onClick={aoFechar}
+            >
+              <X className="icone-sm" strokeWidth={1.75} aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
+}
+
+function classeAprovacaoSegredo(aprovacao: AprovacaoSegredo): string {
+  switch (aprovacao) {
+    case "always":
+      return "env-pill env-pill-perigo";
+    case "writes":
+      return "env-pill env-pill-aviso";
+    case "never":
+      return "env-pill env-pill-info";
+  }
 }
 
 function placeholderDoSegredo(s: SegredoResumo): string {
@@ -112,11 +179,15 @@ export function Segredos() {
   const [erroGlobal, setErroGlobal] = useState<string | null>(null);
   const [sucesso, setSucesso] = useState<string | null>(null);
 
-  // Busca e filtros nas tabelas
+  // Busca, filtros e feedback de cópia nas tabelas
   const [buscaSegredo, setBuscaSegredo] = useState("");
-  const [filtroTipoSegredo, setFiltroTipoSegredo] = useState<"" | TipoSegredo>("");
+  const [filtroTipoSegredo, setFiltroTipoSegredo] = useState<FiltroTipoSegredoChip>("");
+  const [paginaSegredos, setPaginaSegredos] = useState(1);
   const [buscaValor, setBuscaValor] = useState("");
   const [filtroTipoValor, setFiltroTipoValor] = useState<"" | TipoValor>("");
+  const [referenciaCopiada, setReferenciaCopiada] = useState<string | null>(null);
+  const temporizadorCopia = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focarValorSegredoRef = useRef(false);
 
   // Código de recuperação (modal) e desbloqueio local dos segredos
   const [codigoModal, setCodigoModal] = useState<string | null>(null);
@@ -156,6 +227,7 @@ export function Segredos() {
   const botaoNovoSegredo = useRef<HTMLButtonElement>(null);
   const botaoNovoValor = useRef<HTMLButtonElement>(null);
   const inputUsuarioRef = useRef<HTMLInputElement>(null);
+  const inputValorSegredoRef = useRef<HTMLInputElement>(null);
   const botaoTrocarUsuarioRef = useRef<HTMLButtonElement>(null);
   const segredoAbertoAntes = useRef(false);
   const valorAbertoAntes = useRef(false);
@@ -163,7 +235,12 @@ export function Segredos() {
   useEffect(() => {
     if (mostrandoFormSegredo) {
       cartaoSegredo.current?.scrollIntoView({ block: "nearest" });
-      cartaoSegredo.current?.querySelector<HTMLElement>("input:not([disabled]), select")?.focus();
+      if (focarValorSegredoRef.current) {
+        focarValorSegredoRef.current = false;
+        inputValorSegredoRef.current?.focus();
+      } else {
+        cartaoSegredo.current?.querySelector<HTMLElement>("input:not([disabled]), select")?.focus();
+      }
     } else if (segredoAbertoAntes.current) {
       botaoNovoSegredo.current?.focus();
     }
@@ -183,7 +260,14 @@ export function Segredos() {
   // Trocar de seção apaga a confirmação da anterior.
   useEffect(() => {
     setSucesso(null);
+    setReferenciaCopiada(null);
   }, [secao]);
+
+  useEffect(() => {
+    return () => {
+      if (temporizadorCopia.current) clearTimeout(temporizadorCopia.current);
+    };
+  }, []);
 
   // O catálogo de API não segura mais a tela (AIE-52): credenciais e Values aparecem na hora e o
   // catálogo carrega à parte, pelo cache compartilhado com Instâncias, Tools e Requests.
@@ -210,15 +294,6 @@ export function Segredos() {
   useEffect(() => {
     void carregar();
     let ativo = true;
-    let parar: (() => void) | null = null;
-    aoMudarEstado(() => {
-      if (ativo) void carregar();
-    })
-      .then((p) => {
-        if (ativo) parar = p;
-        else p();
-      })
-      .catch(() => undefined);
 
     // Confere código de recuperação pendente ao abrir
     void lerCodigoPendente().then((cod) => {
@@ -229,9 +304,12 @@ export function Segredos() {
 
     return () => {
       ativo = false;
-      parar?.();
     };
   }, [carregar]);
+
+  useEventoTauri(EVENTO_ESTADO, () => {
+    void carregar();
+  });
 
   const fecharCodigo = useCallback(() => {
     void confirmarCodigoPendente().catch(() => undefined);
@@ -250,7 +328,8 @@ export function Segredos() {
     setErroSegredo(null);
   }
 
-  function abrirEdicaoSegredo(s: SegredoResumo) {
+  function abrirEdicaoSegredo(s: SegredoResumo, focarValor = false) {
+    focarValorSegredoRef.current = focarValor;
     setSegredoEditando(s);
     setRascunhoSegredo(rascunhoParaEdicaoSegredo(s));
     setErroSegredo(null);
@@ -367,7 +446,7 @@ export function Segredos() {
       return;
     }
 
-    const hosts = parseHosts(valHosts);
+    const hosts = analisarHosts(valHosts);
     for (const h of hosts) {
       const err = validarHostPermitido(h);
       if (err) {
@@ -435,20 +514,40 @@ export function Segredos() {
   async function copiarPlaceholder(texto: string) {
     try {
       await navigator.clipboard.writeText(texto);
-      setSucesso(`Placeholder ${texto} copiado.`);
+      setReferenciaCopiada(texto);
+      setSucesso(`Referência ${texto} copiada. Use-a nos prompts sem expor o valor real.`);
+      if (temporizadorCopia.current) clearTimeout(temporizadorCopia.current);
+      temporizadorCopia.current = setTimeout(() => {
+        setReferenciaCopiada((atual) => (atual === texto ? null : atual));
+      }, 3200);
     } catch {
       // Sem permissão de área de transferência no ambiente de teste.
     }
   }
 
+  const metricasSegredos = useMemo(() => calcularMetricasSegredos(segredos), [segredos]);
+  const contagemChipsSegredos = useMemo(() => contarSegredosPorTipoChip(segredos), [segredos]);
+
   const segredosFiltrados = useMemo(
     () =>
       segredos.filter((s) => {
-        if (filtroTipoSegredo && s.tipo !== filtroTipoSegredo) return false;
+        if (!casaFiltroTipoSegredoChip(s.tipo, filtroTipoSegredo)) return false;
         return casa(buscaSegredo, s.nome, s.descricao, s.tipo, s.hosts_permitidos.join(" "));
       }),
     [segredos, buscaSegredo, filtroTipoSegredo],
   );
+
+  const segredosPaginados = useMemo(
+    () => paginarLista(segredosFiltrados, paginaSegredos, SEGREDOS_POR_PAGINA),
+    [segredosFiltrados, paginaSegredos],
+  );
+
+  const contagemTiposValor = useMemo(() => {
+    const mapa: Record<string, number> = { "": valores.length };
+    for (const t of TIPOS_VALOR) mapa[t] = 0;
+    for (const v of valores) mapa[v.tipo] = (mapa[v.tipo] ?? 0) + 1;
+    return mapa;
+  }, [valores]);
 
   const valoresFiltrados = useMemo(
     () =>
@@ -459,7 +558,7 @@ export function Segredos() {
     [valores, buscaValor, filtroTipoValor],
   );
 
-  const hostsDigitadosSegredo = parseHosts(rascunhoSegredo.hosts);
+  const hostsDigitadosSegredo = analisarHosts(rascunhoSegredo.hosts);
 
   async function enviarDesbloqueio(evento: FormEvent) {
     evento.preventDefault();
@@ -478,6 +577,14 @@ export function Segredos() {
   }
 
   async function travarCofreSegredos() {
+    const confirmado = await confirmar({
+      titulo: "Travar cofre de segredos",
+      mensagem:
+        "Travar o cofre agora? As chamadas que dependem de segredos ficarão bloqueadas até você destravar com a senha.",
+      rotuloConfirmar: "Travar cofre",
+      perigosa: true,
+    });
+    if (!confirmado) return;
     setTravando(true);
     setErroGlobal(null);
     try {
@@ -490,23 +597,37 @@ export function Segredos() {
     }
   }
 
+  function abrirCriacaoSegredo() {
+    setSucesso(null);
+    setSegredoEditando(null);
+    setRascunhoSegredo(rascunhoSegredoVazio());
+    setErroSegredo(null);
+    setMostrandoFormSegredo(true);
+  }
+
+  function abrirCriacaoValor() {
+    setSucesso(null);
+    setMostrandoFormValor(true);
+  }
+
   if (!carregando && estado && !estado.aberto) {
     return (
       <div className="tela-estrutura-fixa">
         <ScreenHeader
           titulo="Environment Keys"
-          meta="Cofre do Environment Keys travado"
+          meta="Cofre cifrado localmente (AES-256) · travado"
         />
-        <div className="tela-estrutura-corpo-leitura env-corpo">
+        <div className="tela-estrutura-corpo-leitura env-corpo env-travado-wrap">
           <form className="cartao segredos-travado-cartao" onSubmit={(e) => void enviarDesbloqueio(e)}>
             <div className="modal-segredos-topo">
-              <span className="selo-icone">
-                <ShieldCheck size={20} strokeWidth={1.75} aria-hidden />
+              <span className="selo-icone env-travado-icone">
+                <ShieldCheck className="icone-lg" strokeWidth={1.75} aria-hidden />
               </span>
               <div>
                 <h2>Cofre travado</h2>
                 <p className="legenda">
-                  Informe a senha para liberar as credenciais, Values e agrupamentos do Environment Keys.
+                  Informe a senha para destravar segredos, Values e agrupamentos. Valores secretos
+                  nunca são exibidos em tela nem enviados a agentes.
                 </p>
               </div>
             </div>
@@ -518,6 +639,7 @@ export function Segredos() {
                 autoComplete="current-password"
                 autoFocus
                 placeholder="Digite sua senha"
+                aria-invalid={erroDesbloqueio ? true : undefined}
                 value={senhaDesbloqueio}
                 disabled={desbloqueando}
                 onChange={(e) => setSenhaDesbloqueio(e.target.value)}
@@ -534,14 +656,15 @@ export function Segredos() {
                 className="botao-texto-discreto"
                 onClick={() => setModalRecuperarAberto(true)}
               >
-                Esqueci a senha
+                Usar código de recuperação
               </button>
               <button
                 type="submit"
                 className="botao botao-primario"
                 disabled={desbloqueando || senhaDesbloqueio.length === 0}
               >
-                {desbloqueando ? "Liberando..." : "Liberar Environment Keys"}
+                <Lock className="icone-sm" strokeWidth={1.75} aria-hidden />
+                {desbloqueando ? "Destravando..." : "Destravar segredos"}
               </button>
             </div>
           </form>
@@ -562,8 +685,8 @@ export function Segredos() {
         titulo={tituloCabecalhoEnvironmentKeys(secao)}
         meta={
           estado?.aberto
-            ? `${estado.segredos} ${estado.segredos === 1 ? "credencial" : "credenciais"} · ${estado.valores} values · ${estado.agrupamentos} agrupamentos · ${estado.tools_api} tools de API`
-            : "Gerenciamento de credenciais, values e catálogo de APIs"
+            ? `${estado.segredos} ${estado.segredos === 1 ? "segredo" : "segredos"} · ${estado.valores} values · ${estado.agrupamentos} agrupamentos · ${estado.tools_api} ferramentas de API · valores nunca saem do cofre`
+            : "Gerenciamento de segredos, values e catálogo de API"
         }
         acoes={
           <>
@@ -594,6 +717,28 @@ export function Segredos() {
               >
                 <Lock className="icone-sm" strokeWidth={1.75} aria-hidden />
                 {travando ? "Travando..." : "Travar cofre"}
+              </button>
+            )}
+            {estado?.aberto && secao === "seg-segredos" && !mostrandoFormSegredo && (
+              <button
+                ref={botaoNovoSegredo}
+                className="botao botao-primario"
+                type="button"
+                onClick={abrirCriacaoSegredo}
+              >
+                <Plus className="icone-sm" strokeWidth={1.75} aria-hidden />
+                Novo segredo
+              </button>
+            )}
+            {estado?.aberto && secao === "seg-valores" && !mostrandoFormValor && (
+              <button
+                ref={botaoNovoValor}
+                className="botao botao-primario"
+                type="button"
+                onClick={abrirCriacaoValor}
+              >
+                <Plus className="icone-sm" strokeWidth={1.75} aria-hidden />
+                Novo value
               </button>
             )}
           </>
@@ -717,10 +862,10 @@ export function Segredos() {
 
       {secao === "seg-importar" && estado?.aberto && (
         <section className="secao" id="seg-importar">
-          <Sucesso texto={sucesso} />
+          <BannerSucesso texto={sucesso} aoFechar={() => setSucesso(null)} />
           <PainelImportarPlugin
             encontrado={estado.plugin_tem_cofre}
-            onImportado={(texto) => {
+            aoImportar={(texto) => {
               setSucesso(texto);
               void carregar();
             }}
@@ -728,39 +873,52 @@ export function Segredos() {
         </section>
       )}
 
-      {/* Credenciais */}
+      {/* Segredos */}
       {secao === "seg-segredos" && (
-      <section className="secao" id="seg-segredos">
-        <div className="env-secao-topo">
-          <div className="env-secao-titulo">
-            <h2>Credenciais</h2>
-            <p className="legenda">
-              Tokens, senhas e chaves de API que autenticam as chamadas. Os agentes usam só o
-              placeholder (<code className="env-referencia">{"{{secret:NOME}}"}</code>,{" "}
-              <code className="env-referencia">{"{{bearer:NOME}}"}</code> ou{" "}
-              <code className="env-referencia">{"{{basic:NOME}}"}</code>); o valor nunca sai do
-              cofre para eles.
-            </p>
+      <section className="secao env-secao-empilhada" id="seg-segredos">
+        <div className="env-kpis" role="list" aria-label="Indicadores do cofre de segredos">
+          <div className="env-kpi-cartao" role="listitem">
+            <span className="env-kpi-icone env-kpi-icone-accent" aria-hidden>
+              <KeyRound className="icone-md" strokeWidth={1.75} />
+            </span>
+            <div className="env-kpi-corpo">
+              <strong className="env-kpi-valor">{metricasSegredos.totalAtivos}</strong>
+              <span className="env-kpi-rotulo">Segredos ativos</span>
+            </div>
           </div>
-          {!mostrandoFormSegredo && (
-            <button
-              ref={botaoNovoSegredo}
-              className="botao botao-primario env-secao-acao"
-              type="button"
-              onClick={() => {
-                setSucesso(null);
-                setSegredoEditando(null);
-                setRascunhoSegredo(rascunhoSegredoVazio());
-                setErroSegredo(null);
-                setMostrandoFormSegredo(true);
-              }}
-            >
-              <Plus className="icone-sm" strokeWidth={1.75} aria-hidden />
-              Nova credencial
-            </button>
-          )}
+
+          <div className="env-kpi-cartao" role="listitem">
+            <span className="env-kpi-icone env-kpi-icone-info" aria-hidden>
+              <Globe className="icone-md" strokeWidth={1.75} />
+            </span>
+            <div className="env-kpi-corpo">
+              <strong className="env-kpi-valor">{metricasSegredos.hostsAutorizados}</strong>
+              <span className="env-kpi-rotulo">Hosts autorizados</span>
+            </div>
+          </div>
+
+          <div className="env-kpi-cartao" role="listitem">
+            <span className="env-kpi-icone env-kpi-icone-aviso" aria-hidden>
+              <ShieldAlert className="icone-md" strokeWidth={1.75} />
+            </span>
+            <div className="env-kpi-corpo">
+              <strong className="env-kpi-valor">{metricasSegredos.exigemAprovacao}</strong>
+              <span className="env-kpi-rotulo">Exigem aprovação</span>
+            </div>
+          </div>
+
+          <div className="env-kpi-cartao" role="listitem">
+            <span className="env-kpi-icone env-kpi-icone-sucesso" aria-hidden>
+              <EyeOff className="icone-md" strokeWidth={1.75} />
+            </span>
+            <div className="env-kpi-corpo">
+              <strong className="env-kpi-valor">{metricasSegredos.valoresOcultosPercentual}%</strong>
+              <span className="env-kpi-rotulo">Valores ocultos</span>
+            </div>
+          </div>
         </div>
-        <Sucesso texto={sucesso} />
+
+        <BannerSucesso texto={sucesso} aoFechar={() => setSucesso(null)} />
 
         {mostrandoFormSegredo && (
           <div
@@ -891,6 +1049,7 @@ export function Segredos() {
               <label className="grupo-campo">
                 <span className="rotulo">Valor {segredoEditando ? "(em branco = mantém)" : ""}</span>
                 <input
+                  ref={inputValorSegredoRef}
                   className="campo"
                   type="password"
                   autoComplete="off"
@@ -1044,121 +1203,228 @@ export function Segredos() {
         {segredos.length === 0 && !carregando && !mostrandoFormSegredo && (
           <div className="env-vazio">
             <KeyRound className="icone-lg" strokeWidth={1.75} aria-hidden />
-            <strong>Nenhuma credencial no cofre</strong>
+            <strong>Nenhum segredo no cofre</strong>
             <p className="legenda">
-              Cadastre o token da sua API e copie o placeholder para usar nas tools e no
-              http_request.
+              Cadastre o token da sua API e copie a referência segura para usar nos prompts e nas
+              chamadas sem expor o valor real.
             </p>
+            <button type="button" className="botao botao-primario" onClick={abrirCriacaoSegredo}>
+              <Plus className="icone-sm" strokeWidth={1.75} aria-hidden />
+              Novo segredo
+            </button>
           </div>
         )}
 
         {segredos.length > 0 && (
           <>
-            <div className="filtros">
-              <label className="grupo-campo">
-                <span className="rotulo">Buscar credencial</span>
+            <div className="env-barra-filtros">
+              <label className="env-busca-caixa">
+                <Search className="icone-sm env-busca-icone" strokeWidth={1.75} aria-hidden />
+                <span className="so-leitor">Buscar segredo</span>
                 <input
-                  className="campo"
+                  className="env-busca-input"
                   type="search"
-                  placeholder="Filtrar por nome, descrição ou host"
+                  placeholder="Buscar por nome, descrição ou host autorizado..."
                   value={buscaSegredo}
-                  onChange={(e) => setBuscaSegredo(e.target.value)}
+                  onChange={(e) => {
+                    setBuscaSegredo(e.target.value);
+                    setPaginaSegredos(1);
+                  }}
                   autoComplete="off"
                 />
               </label>
-              <label className="grupo-campo">
-                <span className="rotulo">Tipo</span>
-                <select
-                  className="campo"
-                  value={filtroTipoSegredo}
-                  onChange={(e) => setFiltroTipoSegredo(e.target.value as "" | TipoSegredo)}
-                >
-                  <option value="">Todos</option>
-                  {TIPOS_SEGREDO.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </label>
+
+              <div className="env-chips" role="group" aria-label="Filtrar segredos por tipo">
+                {CHIPS_TIPO_SEGREDO.map((chip) => {
+                  const ativo = filtroTipoSegredo === chip.id;
+                  const totalChip = contagemChipsSegredos[chip.id];
+                  return (
+                    <button
+                      key={chip.id || "todos"}
+                      type="button"
+                      className={ativo ? "env-chip env-chip-ativo" : "env-chip"}
+                      aria-pressed={ativo}
+                      onClick={() => {
+                        setFiltroTipoSegredo(chip.id);
+                        setPaginaSegredos(1);
+                      }}
+                    >
+                      <span>{chip.rotulo}</span>
+                      <span className="env-chip-contagem">({totalChip})</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {segredosFiltrados.length === 0 && (
-              <p className="legenda">Nenhuma credencial corresponde ao filtro.</p>
+              <div className="env-vazio">
+                <Search className="icone-lg" strokeWidth={1.75} aria-hidden />
+                <strong>Nenhum segredo corresponde ao filtro</strong>
+                <p className="legenda">
+                  Ajuste a busca ou selecione outro tipo para visualizar os segredos cadastrados.
+                </p>
+                <button
+                  type="button"
+                  className="botao"
+                  onClick={() => {
+                    setBuscaSegredo("");
+                    setFiltroTipoSegredo("");
+                    setPaginaSegredos(1);
+                  }}
+                >
+                  Limpar filtros
+                </button>
+              </div>
             )}
 
             {segredosFiltrados.length > 0 && (
-              <div className="tabela-rolagem">
-                <table className="tabela tabela-quebra env-tabela">
-                  <caption className="so-leitor">Credenciais cadastradas</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Nome</th>
-                      <th scope="col">Tipo</th>
-                      <th scope="col">Hosts permitidos</th>
-                      <th scope="col">Aprovação</th>
-                      <th scope="col">Último uso</th>
-                      <th scope="col">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {segredosFiltrados.map((s) => (
-                      <tr key={s.nome}>
-                        <td>
-                          <div className="mono">{s.nome}</div>
-                          {s.descricao && <div className="legenda">{s.descricao}</div>}
-                        </td>
-                        <td>
-                          <span className="tag">{s.tipo}</span>
-                        </td>
-                        <td>
-                          {s.qualquer_host
-                            ? "Qualquer host"
-                            : s.hosts_permitidos.length > 0
-                              ? s.hosts_permitidos.join(", ")
-                              : "Nenhum"}
-                        </td>
-                        <td className="env-celula-curta">
-                          {s.aprovacao === "never" ? "Nunca" : s.aprovacao === "writes" ? "Em gravações" : "Sempre"}
-                        </td>
-                        <td className="env-celula-data">
-                          {s.usado_em ? formatarMomento(s.usado_em) : "Nunca usado"}
-                        </td>
-                        <td>
-                          <div className="env-acoes-linha">
-                            <button
-                              className="botao env-botao-icone"
-                              type="button"
-                              title={`Copiar ${placeholderDoSegredo(s)}`}
-                              aria-label={`Copiar placeholder de ${s.nome}`}
-                              onClick={() => void copiarPlaceholder(placeholderDoSegredo(s))}
-                            >
-                              <Copy className="icone-sm" strokeWidth={1.75} aria-hidden />
-                            </button>
-                            <button
-                              className="botao env-botao-icone"
-                              type="button"
-                              title="Editar"
-                              aria-label={`Editar a credencial ${s.nome}`}
-                              onClick={() => abrirEdicaoSegredo(s)}
-                            >
-                              <Pencil className="icone-sm" strokeWidth={1.75} aria-hidden />
-                            </button>
-                            <button
-                              className="botao env-botao-icone env-botao-perigo"
-                              type="button"
-                              title="Remover"
-                              aria-label={`Remover a credencial ${s.nome}`}
-                              onClick={() => void excluirSegredo(s.nome)}
-                            >
-                              <Trash2 className="icone-sm" strokeWidth={1.75} aria-hidden />
-                            </button>
-                          </div>
-                        </td>
+              <div className="env-tabela-cartao">
+                <div className="tabela-rolagem">
+                  <table className="tabela tabela-quebra env-tabela env-tabela-unificada">
+                    <caption className="so-leitor">Segredos cadastrados</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Segredo e descrição</th>
+                        <th scope="col">Referência segura</th>
+                        <th scope="col">Tipo / Host</th>
+                        <th scope="col">Aprovação</th>
+                        <th scope="col">Último uso</th>
+                        <th scope="col" className="env-col-acoes">
+                          Ações
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {segredosPaginados.itens.map((s) => {
+                        const refSegura = placeholderDoSegredo(s);
+                        const foiCopiado = referenciaCopiada === refSegura;
+                        const hostTexto = s.qualquer_host
+                          ? "Qualquer host"
+                          : s.hosts_permitidos.length > 0
+                            ? s.hosts_permitidos.join(", ")
+                            : "Nenhum host";
+                        return (
+                          <tr key={s.nome}>
+                            <td>
+                              <div className="mono env-nome-segredo">{s.nome}</div>
+                              {s.descricao && <div className="legenda">{s.descricao}</div>}
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className={
+                                  foiCopiado
+                                    ? "env-ref-chip env-ref-chip-copiada"
+                                    : "env-ref-chip"
+                                }
+                                title={
+                                  foiCopiado
+                                    ? "Referência copiada"
+                                    : `Copiar referência ${refSegura}`
+                                }
+                                aria-label={
+                                  foiCopiado
+                                    ? `Referência copiada: ${refSegura}`
+                                    : `Copiar referência ${refSegura}`
+                                }
+                                onClick={() => void copiarPlaceholder(refSegura)}
+                              >
+                                {foiCopiado ? (
+                                  <Check className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                ) : (
+                                  <Copy className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                )}
+                                <span>{refSegura}</span>
+                                {foiCopiado && (
+                                  <span className="so-leitor"> — Referência copiada</span>
+                                )}
+                              </button>
+                            </td>
+                            <td>
+                              <div className="env-tipo-host">
+                                <span className="env-tipo-pill">{rotuloTipoSegredo(s.tipo)}</span>
+                                <span className="mono env-host-texto">{hostTexto}</span>
+                              </div>
+                            </td>
+                            <td className="env-celula-curta">
+                              <span className={classeAprovacaoSegredo(s.aprovacao)}>
+                                {rotuloAprovacaoSegredo(s.aprovacao)}
+                              </span>
+                            </td>
+                            <td className="env-celula-data">
+                              {s.usado_em ? formatarMomento(s.usado_em) : "—"}
+                            </td>
+                            <td className="env-col-acoes">
+                              <div className="env-acoes-linha">
+                                <button
+                                  className="botao env-botao-icone"
+                                  type="button"
+                                  title="Rotacionar valor"
+                                  aria-label={`Rotacionar valor de ${s.nome}`}
+                                  onClick={() => abrirEdicaoSegredo(s, true)}
+                                >
+                                  <RefreshCw className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                </button>
+                                <button
+                                  className="botao env-botao-icone"
+                                  type="button"
+                                  title="Editar"
+                                  aria-label={`Editar o segredo ${s.nome}`}
+                                  onClick={() => abrirEdicaoSegredo(s)}
+                                >
+                                  <Pencil className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                </button>
+                                <button
+                                  className="botao env-botao-icone env-botao-perigo"
+                                  type="button"
+                                  title="Excluir"
+                                  aria-label={`Excluir o segredo ${s.nome}`}
+                                  onClick={() => void excluirSegredo(s.nome)}
+                                >
+                                  <Trash2 className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="env-tabela-rodape">
+                  <span className="env-tabela-rodape-info">
+                    Mostrando {segredosPaginados.itens.length} de {segredosFiltrados.length}{" "}
+                    {segredosFiltrados.length === 1 ? "segredo" : "segredos"} · Valores nunca são
+                    exibidos em tela nem enviados a agentes
+                  </span>
+                  <div className="env-tabela-paginacao" role="navigation" aria-label="Paginação de segredos">
+                    <span className="env-tabela-pagina-texto">
+                      Página {segredosPaginados.pagina} de {segredosPaginados.totalPaginas}
+                    </span>
+                    <button
+                      type="button"
+                      className="botao env-botao-icone"
+                      aria-label="Página anterior"
+                      disabled={segredosPaginados.pagina <= 1}
+                      onClick={() => setPaginaSegredos((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className="icone-sm" strokeWidth={1.75} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="botao env-botao-icone"
+                      aria-label="Próxima página"
+                      disabled={segredosPaginados.pagina >= segredosPaginados.totalPaginas}
+                      onClick={() =>
+                        setPaginaSegredos((p) => Math.min(segredosPaginados.totalPaginas, p + 1))
+                      }
+                    >
+                      <ChevronRight className="icone-sm" strokeWidth={1.75} aria-hidden />
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </>
@@ -1174,32 +1440,8 @@ export function Segredos() {
 
       {/* 4. Values */}
       {secao === "seg-valores" && (
-      <section className="secao" id="seg-valores">
-        <div className="env-secao-topo">
-          <div className="env-secao-titulo">
-            <h2>Values</h2>
-            <p className="legenda">
-              Dados de configuração reutilizáveis (URLs, e-mails, IDs, JSON) que agentes e notas
-              usam pelo placeholder <code className="env-referencia">{"{{value:NOME}}"}</code>, sem
-              ver nem repetir o conteúdo.
-            </p>
-          </div>
-          {!mostrandoFormValor && (
-            <button
-              ref={botaoNovoValor}
-              className="botao botao-primario env-secao-acao"
-              type="button"
-              onClick={() => {
-                setSucesso(null);
-                setMostrandoFormValor(true);
-              }}
-            >
-              <Plus className="icone-sm" strokeWidth={1.75} aria-hidden />
-              Novo value
-            </button>
-          )}
-        </div>
-        <Sucesso texto={sucesso} />
+      <section className="secao env-secao-empilhada" id="seg-valores">
+        <BannerSucesso texto={sucesso} aoFechar={() => setSucesso(null)} />
 
         {mostrandoFormValor && (
           <div
@@ -1322,33 +1564,48 @@ export function Segredos() {
 
         {valores.length > 0 && (
           <>
-            <div className="filtros">
-              <label className="grupo-campo">
-                <span className="rotulo">Buscar value</span>
+            <div className="env-barra-filtros">
+              <label className="env-busca-caixa">
+                <Search className="icone-sm env-busca-icone" strokeWidth={1.75} aria-hidden />
+                <span className="so-leitor">Buscar value</span>
                 <input
-                  className="campo"
+                  className="env-busca-input"
                   type="search"
-                  placeholder="Filtrar por nome, descrição ou host"
+                  placeholder="Buscar por nome, descrição ou host permitido..."
                   value={buscaValor}
                   onChange={(e) => setBuscaValor(e.target.value)}
                   autoComplete="off"
                 />
               </label>
-              <label className="grupo-campo">
-                <span className="rotulo">Tipo</span>
-                <select
-                  className="campo"
-                  value={filtroTipoValor}
-                  onChange={(e) => setFiltroTipoValor(e.target.value as "" | TipoValor)}
+
+              <div className="env-chips" role="group" aria-label="Filtrar values por tipo">
+                <button
+                  type="button"
+                  className={filtroTipoValor === "" ? "env-chip env-chip-ativo" : "env-chip"}
+                  aria-pressed={filtroTipoValor === ""}
+                  onClick={() => setFiltroTipoValor("")}
                 >
-                  <option value="">Todos</option>
-                  {TIPOS_VALOR.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <span>Todos</span>
+                  <span className="env-chip-contagem">({contagemTiposValor[""] ?? 0})</span>
+                </button>
+                {TIPOS_VALOR.map((t) => {
+                  const ativo = filtroTipoValor === t;
+                  const totalTipo = contagemTiposValor[t] ?? 0;
+                  if (totalTipo === 0 && !ativo) return null;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      className={ativo ? "env-chip env-chip-ativo" : "env-chip"}
+                      aria-pressed={ativo}
+                      onClick={() => setFiltroTipoValor(t)}
+                    >
+                      <span>{ROTULOS_TIPO_VALOR[t]}</span>
+                      <span className="env-chip-contagem">({totalTipo})</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {valoresFiltrados.length === 0 && (
@@ -1356,71 +1613,110 @@ export function Segredos() {
             )}
 
             {valoresFiltrados.length > 0 && (
-              <div className="tabela-rolagem">
-                <table className="tabela tabela-quebra env-tabela">
-                  <caption className="so-leitor">Values cadastrados</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Nome</th>
-                      <th scope="col">Tipo</th>
-                      <th scope="col">Hosts permitidos</th>
-                      <th scope="col">Último uso</th>
-                      <th scope="col">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {valoresFiltrados.map((v) => (
-                      <tr key={v.nome}>
-                        <td>
-                          <div className="mono">{v.nome}</div>
-                          {v.descricao && <div className="legenda">{v.descricao}</div>}
-                        </td>
-                        <td>
-                          <span className="tag">{v.tipo}</span>
-                        </td>
-                        <td>
-                          {v.hosts_permitidos.length > 0
-                            ? v.hosts_permitidos.join(", ")
-                            : "Nenhum (pede aprovação)"}
-                        </td>
-                        <td className="env-celula-data">
-                          {v.usado_em ? formatarMomento(v.usado_em) : "Nunca usado"}
-                        </td>
-                        <td>
-                          <div className="env-acoes-linha">
-                            <button
-                              className="botao env-botao-icone"
-                              type="button"
-                              title={`Copiar {{value:${v.nome}}}`}
-                              aria-label={`Copiar placeholder de ${v.nome}`}
-                              onClick={() => void copiarPlaceholder(`{{value:${v.nome}}}`)}
-                            >
-                              <Copy className="icone-sm" strokeWidth={1.75} aria-hidden />
-                            </button>
-                            <button
-                              className="botao env-botao-icone"
-                              type="button"
-                              title="Editar"
-                              aria-label={`Editar o value ${v.nome}`}
-                              onClick={() => abrirEdicaoValor(v)}
-                            >
-                              <Pencil className="icone-sm" strokeWidth={1.75} aria-hidden />
-                            </button>
-                            <button
-                              className="botao env-botao-icone env-botao-perigo"
-                              type="button"
-                              title="Remover"
-                              aria-label={`Remover o value ${v.nome}`}
-                              onClick={() => void excluirValor(v.nome)}
-                            >
-                              <Trash2 className="icone-sm" strokeWidth={1.75} aria-hidden />
-                            </button>
-                          </div>
-                        </td>
+              <div className="env-tabela-cartao">
+                <div className="tabela-rolagem">
+                  <table className="tabela tabela-quebra env-tabela env-tabela-unificada">
+                    <caption className="so-leitor">Values cadastrados</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Value e descrição</th>
+                        <th scope="col">Referência segura</th>
+                        <th scope="col">Tipo / Host</th>
+                        <th scope="col">Último uso</th>
+                        <th scope="col" className="env-col-acoes">
+                          Ações
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {valoresFiltrados.map((v) => {
+                        const refValue = `{{value:${v.nome}}}`;
+                        const foiCopiado = referenciaCopiada === refValue;
+                        return (
+                          <tr key={v.nome}>
+                            <td>
+                              <div className="mono env-nome-segredo">{v.nome}</div>
+                              {v.descricao && <div className="legenda">{v.descricao}</div>}
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className={
+                                  foiCopiado
+                                    ? "env-ref-chip env-ref-chip-copiada"
+                                    : "env-ref-chip"
+                                }
+                                title={
+                                  foiCopiado
+                                    ? "Referência copiada"
+                                    : `Copiar referência ${refValue}`
+                                }
+                                aria-label={
+                                  foiCopiado
+                                    ? `Referência copiada: ${refValue}`
+                                    : `Copiar referência ${refValue}`
+                                }
+                                onClick={() => void copiarPlaceholder(refValue)}
+                              >
+                                {foiCopiado ? (
+                                  <Check className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                ) : (
+                                  <Copy className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                )}
+                                <span>{refValue}</span>
+                                {foiCopiado && (
+                                  <span className="so-leitor"> — Referência copiada</span>
+                                )}
+                              </button>
+                            </td>
+                            <td>
+                              <div className="env-tipo-host">
+                                <span className="env-tipo-pill">{ROTULOS_TIPO_VALOR[v.tipo]}</span>
+                                <span className="mono env-host-texto">
+                                  {v.hosts_permitidos.length > 0
+                                    ? v.hosts_permitidos.join(", ")
+                                    : "Pede aprovação"}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="env-celula-data">
+                              {v.usado_em ? formatarMomento(v.usado_em) : "—"}
+                            </td>
+                            <td className="env-col-acoes">
+                              <div className="env-acoes-linha">
+                                <button
+                                  className="botao env-botao-icone"
+                                  type="button"
+                                  title="Editar"
+                                  aria-label={`Editar o value ${v.nome}`}
+                                  onClick={() => abrirEdicaoValor(v)}
+                                >
+                                  <Pencil className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                </button>
+                                <button
+                                  className="botao env-botao-icone env-botao-perigo"
+                                  type="button"
+                                  title="Excluir"
+                                  aria-label={`Excluir o value ${v.nome}`}
+                                  onClick={() => void excluirValor(v.nome)}
+                                >
+                                  <Trash2 className="icone-sm" strokeWidth={1.75} aria-hidden />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="env-tabela-rodape">
+                  <span className="env-tabela-rodape-info">
+                    Mostrando {valoresFiltrados.length} de {valores.length}{" "}
+                    {valores.length === 1 ? "value" : "values"} · Conteúdo substituído apenas no
+                    envio autorizado
+                  </span>
+                </div>
               </div>
             )}
           </>

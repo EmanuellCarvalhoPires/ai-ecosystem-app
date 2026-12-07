@@ -3,6 +3,7 @@ import { CircleCheck, CircleX, Pause, Play, Power, PowerOff, Trash2 } from "luci
 import "../../estilos/busca.css";
 import { mensagemDeErro } from "../../api";
 import { CampoOpcao, ListaEditavel } from "../../componentes/Campo";
+import { useEventoTauri } from "../../estado/armazem";
 import { confirmar } from "../comum/Modal";
 import { avisar } from "../comum/avisos";
 import {
@@ -17,15 +18,16 @@ import {
   buscaIndicePcRetomar,
   buscaMotorIniciar,
   buscaMotorParar,
-  ouvirIndicePc,
+  EVENTO_INDICE_PC,
   type AlteracaoConfigBusca,
   type Cli,
   type Escopo,
   type EstadoBusca,
+  type EstadoIndicePc,
   type Motor,
 } from "./apiBusca";
 import { CardRaciocinio, ID_CARD_MOTOR_LOCAL } from "./CardRaciocinio";
-import { ESCOPOS, MOTORES, textoMotor, validarApelidoChave, validarToken } from "./estadoBusca";
+import { ESCOPOS, MOTORES, TAMANHO_MAX_INDICE_MB, tamanhoIndiceValido, textoMotor, validarApelidoChave, validarToken } from "./estadoBusca";
 import { InstalacaoBusca } from "./InstalacaoBusca";
 
 function SituacaoCli({ nome, cli }: { nome: string; cli: Cli }) {
@@ -178,18 +180,14 @@ export function SecaoConfigBusca() {
       .catch((e: unknown) => {
         if (ativo) setErro(mensagemDeErro(e));
       });
-    let soltar: (() => void) | null = null;
-    void ouvirIndicePc((indice) => {
-      if (ativo) setEstado((e) => (e === null ? e : { ...e, indice_pc: indice }));
-    }).then((f) => {
-      if (ativo) soltar = f;
-      else f();
-    });
     return () => {
       ativo = false;
-      soltar?.();
     };
   }, [aplicar]);
+
+  useEventoTauri<EstadoIndicePc>(EVENTO_INDICE_PC, (indice) => {
+    setEstado((e) => (e === null ? e : { ...e, indice_pc: indice }));
+  });
 
   /** Roda uma ação que devolve o estado novo, com aviso de sucesso ou erro. */
   async function executar(acao: () => Promise<EstadoBusca>, sucesso: string, falha: string, manterFormulario = false) {
@@ -252,7 +250,7 @@ export function SecaoConfigBusca() {
   const indice = estado.indice_pc;
   const cfgIndice = estado.config.indice_computador;
   const tamanhoNumero = Number.parseInt(tamanhoMax, 10);
-  const tamanhoValido = Number.isInteger(tamanhoNumero) && tamanhoNumero >= 1 && tamanhoNumero <= 500;
+  const tamanhoValido = tamanhoIndiceValido(tamanhoNumero);
   const indiceMudou =
     exclusoes.join("\n") !== cfgIndice.exclusoes.join("\n") || (tamanhoValido && tamanhoNumero !== cfgIndice.tamanho_max_mb);
   const internet = estado.config.internet;
@@ -527,14 +525,14 @@ export function SecaoConfigBusca() {
             className="campo campo-curto"
             type="number"
             min={1}
-            max={500}
+            max={TAMANHO_MAX_INDICE_MB}
             inputMode="numeric"
             value={tamanhoMax}
             disabled={ocupado}
             aria-invalid={tamanhoValido ? undefined : true}
             onChange={(e) => setTamanhoMax(e.target.value)}
           />
-          {!tamanhoValido && <p className="erro-campo">Use um número de 1 a 500.</p>}
+          {!tamanhoValido && <p className="erro-campo">Use um número de 1 a {TAMANHO_MAX_INDICE_MB}.</p>}
           <p className="legenda">Arquivos maiores entram só pelo nome.</p>
         </div>
         <div className="linha-botoes">

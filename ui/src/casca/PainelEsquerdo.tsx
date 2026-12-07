@@ -1,4 +1,5 @@
-import { Bookmark, CalendarDays, Folder, Search, Tags, X } from "lucide-react";
+import type { ComponentType } from "react";
+import { Bookmark, Calendar, Folder, Search, Tags, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ArvoreArquivos } from "../arquivos/ArvoreArquivos";
 import { CHAVE_EXPANDIDAS, comPastaExpandida, type PedidoDestaqueArvore } from "../arquivos/arvore";
@@ -14,10 +15,17 @@ import { ListaTemplatesPainel } from "../telas/templates/ListaTemplatesPainel";
 import { MenuEnvironmentKeys } from "../telas/segredos/MenuEnvironmentKeys";
 import { proximaAba } from "./BarraAbas";
 import type { VisaoPainel } from "./estadoCasca";
-import { irParaSecaoConfiguracao } from "./irParaSecao";
 import { MenuSecoesConfiguracao } from "./MenuSecoes";
 import { SECOES_CONFIGURACAO, SECOES_SEGREDOS, type IdModulo } from "./modulos";
-import { definirSecao, useSecaoAtiva } from "./secoesTela";
+import { definirSecao, irParaSecaoConfiguracao, useSecaoAtiva } from "./secoesTela";
+
+const PAINEIS_SIMPLES_MODULO: Partial<Record<IdModulo, ComponentType>> = {
+  git: PainelEsquerdoGit,
+  sessoes: ListaSessoesPainel,
+  stickynotes: ListaStickyPainel,
+  templates: ListaTemplatesPainel,
+  relatorio: ListaBugsPainel,
+};
 
 const IDS_SECOES_CONFIGURACAO = SECOES_CONFIGURACAO.map((s) => s.id);
 const IDS_SECOES_SEGREDOS = SECOES_SEGREDOS.map((s) => s.id);
@@ -27,6 +35,13 @@ export function nomeDaPasta(caminho: string | null): string | null {
   if (caminho === null) return null;
   const partes = caminho.split(/[\\/]/).filter((p) => p.length > 0);
   return partes[partes.length - 1] ?? null;
+}
+
+/** Data compacta no formato dd/mm para a pílula da nota diária. */
+function dataHojeCompacta(agora = new Date()): string {
+  const dia = String(agora.getDate()).padStart(2, "0");
+  const mes = String(agora.getMonth() + 1).padStart(2, "0");
+  return `${dia}/${mes}`;
 }
 
 /** Botões das visões do painel, na ordem da faixa. */
@@ -97,28 +112,8 @@ export function PainelEsquerdo({
     if (ativo !== "configuracoes") aoAbrir("configuracoes");
   }
 
-  if (ativo === "git") {
-    return <PainelEsquerdoGit />;
-  }
-
   if (ativo === "segredos") {
     return <MenuEnvironmentKeys secaoAtual={secaoSegredos} aoEscolher={(id) => definirSecao("segredos", id)} />;
-  }
-
-  if (ativo === "sessoes") {
-    return <ListaSessoesPainel />;
-  }
-
-  if (ativo === "stickynotes") {
-    return <ListaStickyPainel />;
-  }
-
-  if (ativo === "templates") {
-    return <ListaTemplatesPainel />;
-  }
-
-  if (ativo === "relatorio") {
-    return <ListaBugsPainel />;
   }
 
   if (ativo === "configuracoes" || ativo === "aparencia") {
@@ -131,6 +126,14 @@ export function PainelEsquerdo({
       />
     );
   }
+
+  const PainelModuloSimples = ativo !== null ? PAINEIS_SIMPLES_MODULO[ativo] : undefined;
+  if (PainelModuloSimples !== undefined) {
+    return <PainelModuloSimples />;
+  }
+
+  const hoje = new Date();
+  const dataCompacta = dataHojeCompacta(hoje);
 
   return (
     <>
@@ -168,11 +171,12 @@ export function PainelEsquerdo({
         <button
           type="button"
           className="visao-botao visao-nota-diaria"
-          aria-label="Nota diária"
-          title={`Abrir a nota de hoje (${new Date().toLocaleDateString("pt-BR")})`}
+          aria-label={`Nota diária (${dataCompacta})`}
+          title={`Abrir a nota de hoje (${hoje.toLocaleDateString("pt-BR")})`}
           onClick={aoNotaDiaria}
         >
-          <CalendarDays aria-hidden />
+          <Calendar aria-hidden />
+          <span className="visao-nota-diaria-data">{dataCompacta}</span>
         </button>
       </div>
       {/* Logo abaixo das abas: no fim do painel o erro ficava fora da tela. */}

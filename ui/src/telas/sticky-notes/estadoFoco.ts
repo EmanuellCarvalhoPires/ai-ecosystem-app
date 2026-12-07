@@ -1,12 +1,13 @@
 // Estado compartilhado da Fila de Foco e do timer: `useFoco()` carrega `foco_ler`, escuta
 // `foco-mudou`, faz o tique de 1 s enquanto o timer roda e expõe as ações.
 // Reaproveitável pelo widget de Foco das janelas flutuantes.
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { mensagemDeErro } from "../../api";
+import { useEffect, useMemo, useState } from "react";
+import { criarArmazem, escutarEventoTauri, useArmazem } from "../../estado/armazem";
+import { mensagemDeErro } from "../../transporte/ipc";
 import {
-  aoHorarioChegar,
-  aoMudarFoco,
   ehConflito,
+  EVENTO_FOCO_HORARIO_CHEGOU,
+  EVENTO_FOCO_MUDOU,
   focoAdicionar,
   focoConcluir,
   focoEditar,
@@ -17,8 +18,8 @@ import {
   focoTimer,
   type AcaoTimer,
   type EstadoFoco,
+  type HorarioChegou,
 } from "./apiSticky";
-import { criarArmazem, encerrarEscuta } from "./armazem";
 import { resumoAgora, type DestaqueHorario, type ResumoAgora } from "./focoLogica";
 
 /** Quanto tempo a tarefa cujo horário chegou fica destacada. */
@@ -54,9 +55,6 @@ async function carregar(): Promise<void> {
   armazem.definir((e) => ({ ...e, carregando: true }));
   try {
     const foco = await focoLer();
-    if (!foco || !foco.fila || !Array.isArray(foco.fila.pendentes)) {
-      throw new Error("O módulo Sticky Notes retornou um estado de Foco inválido. Atualize-o no Catálogo de módulos.");
-    }
     armazem.definir((e) => comEstado(e, foco));
   } catch (e) {
     armazem.definir((atual) => ({ ...atual, carregando: false, erro: mensagemDeErro(e) }));
@@ -65,19 +63,19 @@ async function carregar(): Promise<void> {
 
 const armazem = criarArmazem<EstadoArmazemFoco>(INICIAL, (definir) => {
   void carregar();
-  const pararFoco = encerrarEscuta(aoMudarFoco((foco) => definir((e) => comEstado({ ...e, erroAcao: null }, foco))));
-  let apagar: ReturnType<typeof setTimeout> | undefined;
-  const pararHorario = encerrarEscuta(
-    aoHorarioChegar(({ titulo, indice }) => {
-      const destaque: DestaqueHorario = { titulo, indice, marca: Date.now() };
-      definir((e) => ({ ...e, destaque }));
-      clearTimeout(apagar);
-      apagar = setTimeout(
-        () => definir((e) => (e.destaque?.marca === destaque.marca ? { ...e, destaque: null } : e)),
-        DESTAQUE_HORARIO_MS,
-      );
-    }),
+  const pararFoco = escutarEventoTauri<EstadoFoco>(EVENTO_FOCO_MUDOU, (foco) =>
+    definir((e) => comEstado({ ...e, erroAcao: null }, foco)),
   );
+  let apagar: ReturnType<typeof setTimeout> | undefined;
+  const pararHorario = escutarEventoTauri<HorarioChegou>(EVENTO_FOCO_HORARIO_CHEGOU, ({ titulo, indice }) => {
+    const destaque: DestaqueHorario = { titulo, indice, marca: Date.now() };
+    definir((e) => ({ ...e, destaque }));
+    clearTimeout(apagar);
+    apagar = setTimeout(
+      () => definir((e) => (e.destaque?.marca === destaque.marca ? { ...e, destaque: null } : e)),
+      DESTAQUE_HORARIO_MS,
+    );
+  });
   return () => {
     pararFoco();
     pararHorario();
@@ -130,7 +128,7 @@ export interface UsoFoco extends EstadoArmazemFoco {
 
 /** Fila de Foco ao vivo: estado, relógio de 1 s e ações. */
 export function useFoco(): UsoFoco {
-  const estado = useSyncExternalStore(armazem.assinar, armazem.ler);
+  const estado = useArmazem(armazem);
   const [relogio, setRelogio] = useState(() => Date.now());
   const rodando = estado.foco?.timer?.iniciado_em_ms != null;
 

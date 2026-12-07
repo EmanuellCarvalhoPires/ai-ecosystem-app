@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { History, MessageSquare, Sparkles } from "lucide-react";
+import type { DestinoNota } from "../../../editor/registroEditores";
 import { mensagemDeErro } from "../../../api";
 import { AgentBadge } from "../../../componentes/AgentBadge";
 import { useSugestoesReferencia } from "../../../editor/SugestoesReferencia";
@@ -37,6 +38,8 @@ export interface PropsPainelComentarios {
   abaAtiva: "comments" | "activity";
   aoMudarAba: (aba: "comments" | "activity") => void;
   aoAdotarTicket: (ticket: Ticket) => void;
+  /** Navegação customizada para wikilinks (ex.: descarregar descrição e fechar o modal do ticket). */
+  aoAbrirNota?: (caminhoNota: string, destino?: DestinoNota) => void;
 }
 
 function isoDoTimestamp(bruto: string | undefined): string | undefined {
@@ -50,8 +53,10 @@ export function PainelComentarios({
   abaAtiva,
   aoMudarAba,
   aoAdotarTicket,
+  aoAbrirNota,
 }: PropsPainelComentarios) {
-  const { config, editavel, recarregar, quadro, cardsAgenteAtivo } = useKanban();
+  const { config, editavel, recarregar, quadro, cardsAgenteAtivo, animacoesKanbanAtivas } = useKanban();
+  const animacoesAtivas = animacoesKanbanAtivas !== false;
 
   const estadoAgenteTicket = useMemo(() => {
     if (!cardsAgenteAtivo || cardsAgenteAtivo.size === 0) return null;
@@ -133,6 +138,10 @@ export function PainelComentarios({
     }
     const novas = chavesNovas(chavesVistasRef.current, chavesComentarios);
     chavesVistasRef.current = new Set(chavesComentarios);
+    if (!animacoesAtivas) {
+      setComentariosNovos((atual) => (atual.size > 0 ? new Set() : atual));
+      return;
+    }
     if (novas.length === 0) return;
     setComentariosNovos((atual) => new Set([...atual, ...novas]));
     // Sem cleanup de propósito: cada lote de chaves novas sai pelo seu próprio relógio.
@@ -143,7 +152,7 @@ export function PainelComentarios({
         return proximo;
       });
     }, DURACAO_COMENTARIO_NOVO_MS);
-  }, [chavesComentarios, ticket.filePath]);
+  }, [chavesComentarios, ticket.filePath, animacoesAtivas]);
 
   const qtdComentarios = (ticket.comments ?? []).length;
   const qtdAtividade = atividadeFiltrada.length;
@@ -271,7 +280,7 @@ export function PainelComentarios({
         </button>
       </div>
 
-      <div className="ai-kanban-right-panel" role="tabpanel">
+      <div className={`ai-kanban-right-panel${!animacoesAtivas ? " is-sem-animacoes" : ""}`} role="tabpanel">
         {estadoAgenteTicket?.modo === "comentando" && (
           <div
             className="ai-kanban-agent-typing"
@@ -340,6 +349,7 @@ export function PainelComentarios({
               perguntando={chat.perguntando}
               aoAlternarAtivo={() => void chat.alternarAtivo()}
               aoAlterarMotor={(m, mod, esf) => void chat.alterarMotor(m, mod, esf)}
+              animacoesAtivas={animacoesAtivas}
               aoEncerrar={() => void chat.encerrarConversa()}
             />
 
@@ -426,6 +436,8 @@ export function PainelComentarios({
                 confirmandoId={chat.confirmandoId}
                 aoConfirmarSugestao={(id) => void chat.confirmarSugestao(id)}
                 aoDescartarSugestao={(id) => void chat.descartarSugestao(id)}
+                animacoesAtivas={animacoesAtivas}
+                aoAbrirNota={aoAbrirNota}
                 aoCancelar={() => void chat.cancelar()}
               />
             )}
@@ -435,6 +447,8 @@ export function PainelComentarios({
               conversas={chat.conversasEncerradas}
               cardsAbertos={chat.cardsAbertos}
               cardRecemCriado={chat.cardRecemCriado}
+              animacoesAtivas={animacoesAtivas}
+              aoAbrirNota={aoAbrirNota}
               aoAlternarCard={chat.alternarCardEncerrado}
             />
 
@@ -529,7 +543,7 @@ export function PainelComentarios({
                         ) : (
                           <>
                             <div className="ai-kanban-feed-bubble markdown-rendered">
-                              <MarkdownComentario texto={c.content} caminhoTicket={ticket.filePath} />
+                              <MarkdownComentario texto={c.content} caminhoTicket={ticket.filePath} aoAbrirNota={aoAbrirNota} />
                             </div>
                             {editavel && (
                               <div className="ai-kanban-feed-comment-actions">

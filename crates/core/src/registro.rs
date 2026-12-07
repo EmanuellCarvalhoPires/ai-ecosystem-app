@@ -5,12 +5,11 @@ use std::sync::mpsc::{self, Sender};
 use std::thread::JoinHandle;
 
 use crate::erros::{ErroNucleo, Resultado};
-use crate::uso::{BancoUso, Chamada, Diferenca};
+use crate::uso::{BancoUso, Chamada};
 
 enum Mensagem {
     Chamada(Box<Chamada>),
     ChamadaComArgs(Box<Chamada>, Option<String>),
-    Diferenca(Box<Diferenca>),
     Parar,
 }
 
@@ -31,11 +30,6 @@ impl RegistradorUso {
         let _ = self
             .canal
             .send(Mensagem::ChamadaComArgs(Box::new(chamada), args));
-    }
-
-    /// Registra uma diferença do modo sombra sem bloquear. Se a thread já parou, ela é descartada.
-    pub fn registrar_diferenca(&self, diferenca: Diferenca) {
-        let _ = self.canal.send(Mensagem::Diferenca(Box::new(diferenca)));
     }
 
     /// Registrador que descarta tudo (para testes de outros módulos).
@@ -66,9 +60,6 @@ impl RegistroUso {
                         }
                         Mensagem::ChamadaComArgs(chamada, args) => {
                             let _ = banco.registrar_com_args(&chamada, args.as_deref());
-                        }
-                        Mensagem::Diferenca(diferenca) => {
-                            let _ = banco.registrar_diferenca(&diferenca);
                         }
                         Mensagem::Parar => break,
                     }
@@ -137,31 +128,6 @@ mod testes {
         registro.parar();
         let banco = BancoUso::abrir(&caminho).unwrap();
         assert_eq!(banco.contar().unwrap(), 3);
-    }
-
-    #[test]
-    fn registra_diferenca_pela_thread() {
-        let pasta = tempfile::tempdir().unwrap();
-        let caminho = pasta.path().join("uso.sqlite");
-        let registro = RegistroUso::iniciar(&caminho).unwrap();
-        registro.registrador().registrar_diferenca(Diferenca {
-            momento: Utc::now(),
-            agente: None,
-            sessao: None,
-            tool: "search".to_string(),
-            args: "{}".to_string(),
-            resumo: "linha 1".to_string(),
-            plugin: "a".to_string(),
-            servico: "b".to_string(),
-        });
-        registro.parar();
-        let banco = BancoUso::abrir(&caminho).unwrap();
-        let linhas = banco
-            .listar_diferencas(&crate::uso::FiltroDiferencas::default())
-            .unwrap();
-        assert_eq!(linhas.len(), 1);
-        assert_eq!(linhas[0].tool, "search");
-        assert_eq!(banco.contar().unwrap(), 0);
     }
 
     #[test]

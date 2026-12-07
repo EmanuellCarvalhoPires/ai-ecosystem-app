@@ -2,6 +2,7 @@
 //! Não exigem o app destravado: só precisam da pasta do cofre configurada.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ai_ecosystem_core::pastas;
@@ -125,15 +126,35 @@ pub(crate) async fn nota_criar(
     texto_inicial: String,
 ) -> Result<NotaLida, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    em_segundo_plano(move || nota::criar_nota(&cofre, &caminho, &texto_inicial).map_err(texto))
-        .await
+    let cofre_trabalho = cofre.clone();
+    let nota = em_segundo_plano(move || {
+        nota::criar_nota(&cofre_trabalho, &caminho, &texto_inicial).map_err(texto)
+    })
+    .await?;
+    estado.alcas.notas.indice(&cofre).invalidar();
+    let alca_busca = Arc::clone(&estado.alcas.busca);
+    let caminho_indice = nota.caminho.clone();
+    tokio::task::spawn_blocking(move || {
+        alca_busca.atualizar_caminhos(&[caminho_indice]);
+    });
+    Ok(nota)
 }
 
 /// Cria uma nota vazia chamada "Sem título" na raiz do cofre.
 #[tauri::command]
 pub(crate) async fn nota_nova(estado: State<'_, EstadoApp>) -> Result<NotaLida, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    em_segundo_plano(move || nota::criar_nota_sem_titulo(&cofre).map_err(texto)).await
+    let cofre_trabalho = cofre.clone();
+    let nota =
+        em_segundo_plano(move || nota::criar_nota_sem_titulo(&cofre_trabalho).map_err(texto))
+            .await?;
+    estado.alcas.notas.indice(&cofre).invalidar();
+    let alca_busca = Arc::clone(&estado.alcas.busca);
+    let caminho_indice = nota.caminho.clone();
+    tokio::task::spawn_blocking(move || {
+        alca_busca.atualizar_caminhos(&[caminho_indice]);
+    });
+    Ok(nota)
 }
 
 /// Copia um arquivo escolhido pelo usuário para a pasta de anexos do cofre, sem sobrescrever.
@@ -207,7 +228,7 @@ pub(crate) async fn notas_sugerir(
     incluir_outros: Option<bool>,
 ) -> Result<Vec<SugestaoNota>, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    let indice = estado.alca_notas.indice(&cofre);
+    let indice = estado.alcas.notas.indice(&cofre);
     let incluir = incluir_outros.unwrap_or(false);
     em_segundo_plano(move || {
         indice.atualizar_se_velho(IDADE_MAXIMA_INDICE);
@@ -229,7 +250,7 @@ pub(crate) async fn links_sugerir(
     limite: usize,
 ) -> Result<Vec<SugestaoLink>, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    let indice = estado.alca_notas.indice(&cofre);
+    let indice = estado.alcas.notas.indice(&cofre);
     em_segundo_plano(move || {
         indice.atualizar_se_velho(IDADE_MAXIMA_INDICE);
         Ok(indice.sugerir_links(&consulta, &origem, limite))
@@ -245,7 +266,7 @@ pub(crate) async fn link_resolver(
     origem: String,
 ) -> Result<Option<String>, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    let indice = estado.alca_notas.indice(&cofre);
+    let indice = estado.alcas.notas.indice(&cofre);
     em_segundo_plano(move || {
         indice.atualizar_se_velho(IDADE_MAXIMA_INDICE);
         Ok(indice.resolver(&link, &origem))
@@ -260,7 +281,7 @@ pub(crate) async fn nota_titulos(
     caminho: String,
 ) -> Result<Vec<TituloNota>, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    let indice = estado.alca_notas.indice(&cofre);
+    let indice = estado.alcas.notas.indice(&cofre);
     em_segundo_plano(move || indice.titulos(&caminho).map_err(texto)).await
 }
 
@@ -270,7 +291,7 @@ pub(crate) async fn propriedades_conhecidas(
     estado: State<'_, EstadoApp>,
 ) -> Result<Vec<PropriedadeConhecida>, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    let indice = estado.alca_notas.indice(&cofre);
+    let indice = estado.alcas.notas.indice(&cofre);
     em_segundo_plano(move || Ok(indice.propriedades_conhecidas())).await
 }
 
@@ -292,7 +313,7 @@ pub(crate) async fn propostas_listar(
     estado: State<'_, EstadoApp>,
     caminho: Option<String>,
 ) -> Result<Vec<Proposta>, String> {
-    Ok(estado.alca_notas.propostas().listar(caminho.as_deref()))
+    Ok(estado.alcas.notas.propostas().listar(caminho.as_deref()))
 }
 
 /// Descarta uma proposta; devolve se ela existia.
@@ -301,14 +322,14 @@ pub(crate) async fn proposta_descartar(
     estado: State<'_, EstadoApp>,
     id: String,
 ) -> Result<bool, String> {
-    Ok(estado.alca_notas.propostas().descartar(&id))
+    Ok(estado.alcas.notas.propostas().descartar(&id))
 }
 
 /// Total de notas do cofre no índice.
 #[tauri::command]
 pub(crate) async fn cofre_notas_total(estado: State<'_, EstadoApp>) -> Result<usize, String> {
     let cofre = pasta_do_cofre(&estado).await?;
-    let indice = estado.alca_notas.indice(&cofre);
+    let indice = estado.alcas.notas.indice(&cofre);
     em_segundo_plano(move || {
         indice.atualizar_se_velho(IDADE_MAXIMA_INDICE);
         Ok(indice.total_notas())

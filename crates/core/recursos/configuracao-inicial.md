@@ -54,7 +54,7 @@ Este arquivo complementa a skill `configurar-ai-ecosystem`. Ele é usado quando 
 13. **APIs e segredos (Environment Keys)**: para chamar uma API, a IA procura a tool específica (`search` com `tools: true`) e usa só placeholders `{{secret:NOME}}`, `{{basic:NOME}}` ou `{{bearer:NOME}}`; `http_request` só sem tool específica? Opções: sim (Recomendado); outra regra.
 14. **Scripts e skills**: os scripts do cofre rodam só pelas tools do app (`ecosystem_run_script` e similares), nunca pelo terminal? E as notas de fluxo com `skill: true` viram skills automaticamente no início de cada sessão? Opções: sim para os dois (Recomendado); só os scripts pelas tools; nenhum.
 15. **Perfil "Sobre mim"**: injetar no início de cada sessão o resumo das notas do perfil do usuário (pasta ou MOC "Sobre mim")? Opções: sim (Recomendado se a pasta existe); não.
-16. **Log das conversas**: gravar um log de cada conversa no cofre? Opções: sim, no modo serviço (Recomendado), na pasta `Knowledge/Logs/` ou na que você indicar; modo sombra (grava só na pasta de dados do app, para conferir antes); não gravar. A IA nunca monta o log à mão.
+16. **Log das conversas**: gravar um log de cada conversa no cofre? Opções: sim (Recomendado), na pasta `Knowledge/Logs/` ou na que você indicar; não gravar. A IA nunca monta o log à mão.
 17. **Sticky Notes e Foco**: a IA pode criar notas adesivas e tarefas na Fila de Foco quando você pedir? Opções: sim, só a pedido (Recomendado); também por iniciativa própria ao encerrar uma tarefa; não.
 
 ### E. Fluxos e segurança

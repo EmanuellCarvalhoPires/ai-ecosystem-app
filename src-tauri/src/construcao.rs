@@ -19,9 +19,10 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
+use ai_ecosystem_core::compartilhado::ServicosCompartilhados;
 use ai_ecosystem_core::pastas;
 use ai_ecosystem_core::processo::sem_janela;
-use ai_ecosystem_logs::redator::mascarar;
+use ai_ecosystem_core::protecao::{mascarar, Redator};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
@@ -253,7 +254,7 @@ fn tirar_ansi(texto: &str) -> String {
 
 /// Prepara uma linha da saída: sem ANSI, só o que vem depois do último `\r` (barras de progresso),
 /// sem espaços no fim, cortada no limite e mascarada. Linha vazia vira texto vazio.
-pub(crate) fn limpar_linha(bruta: &str) -> String {
+pub(crate) fn limpar_linha(bruta: &str, redator: Option<&Redator>) -> String {
     let sem_ansi = tirar_ansi(bruta);
     let corpo = sem_ansi
         .trim_end_matches(['\r', '\n'])
@@ -265,7 +266,7 @@ pub(crate) fn limpar_linha(bruta: &str) -> String {
     if cortada.trim().is_empty() {
         return String::new();
     }
-    mascarar(&cortada)
+    mascarar(&cortada, redator)
 }
 
 /// A frase do erro mais útil das últimas linhas (a última que começa com `error` ou `npm ERR!`).
@@ -431,6 +432,7 @@ pub(crate) struct Pedido {
     pub argumentos: Vec<String>,
     pub repositorio: PathBuf,
     pub ambiente: Vec<(String, OsString)>,
+    pub servicos: Option<Arc<ServicosCompartilhados>>,
 }
 
 struct Ativa {
@@ -474,7 +476,11 @@ fn mensagem_de_spawn(programa: &str, erro: &std::io::Error) -> String {
     }
 }
 
-fn ler_linhas(fonte: impl Read, saida: Sender<String>) {
+fn ler_linhas(
+    fonte: impl Read,
+    saida: Sender<String>,
+    servicos: Option<Arc<ServicosCompartilhados>>,
+) {
     let mut leitor = BufReader::new(fonte);
     let mut buffer = Vec::new();
     loop {
@@ -482,7 +488,8 @@ fn ler_linhas(fonte: impl Read, saida: Sender<String>) {
         match leitor.read_until(b'\n', &mut buffer) {
             Ok(0) | Err(_) => break,
             Ok(_) => {
-                let linha = limpar_linha(&String::from_utf8_lossy(&buffer));
+                let redator = servicos.as_ref().and_then(|s| s.redator());
+                let linha = limpar_linha(&String::from_utf8_lossy(&buffer), redator.as_ref());
                 if !linha.is_empty() && saida.send(linha).is_err() {
                     break;
                 }
@@ -561,13 +568,15 @@ impl Construtor {
         drop(interno);
 
         let (envio, recebimento) = mpsc::channel::<String>();
+        let servicos_out = pedido.servicos.clone();
         if let Some(saida) = filho.stdout.take() {
             let envio = envio.clone();
-            std::thread::spawn(move || ler_linhas(saida, envio));
+            std::thread::spawn(move || ler_linhas(saida, envio, servicos_out));
         }
+        let servicos_err = pedido.servicos.clone();
         if let Some(saida) = filho.stderr.take() {
             let envio = envio.clone();
-            std::thread::spawn(move || ler_linhas(saida, envio));
+            std::thread::spawn(move || ler_linhas(saida, envio, servicos_err));
         }
         drop(envio);
 
@@ -920,12 +929,14 @@ pub(crate) async fn construcao_iniciar(
             }
         })
     };
+    let servicos = estado.servico.lock().await.servicos();
     CONSTRUTOR.iniciar(
         Pedido {
             programa: PROGRAMA_BUILD.to_string(),
             argumentos: ARGUMENTOS_BUILD.iter().map(|a| a.to_string()).collect(),
             repositorio: pasta,
             ambiente: ambiente_do_build(),
+            servicos,
         },
         caminho_dados(ARQUIVO_RESULTADO),
         emissor,
@@ -1025,18 +1036,26 @@ mod testes {
     #[test]
     fn limpa_ansi_retorno_de_carro_e_mascara_segredos() {
         assert_eq!(
-            limpar_linha("\u{1b}[1m\u{1b}[32m   Compiling\u{1b}[0m serde v1.0\r\n"),
+            limpar_linha(
+                "\u{1b}[1m\u{1b}[32m   Compiling\u{1b}[0m serde v1.0\r\n",
+                None
+            ),
             "   Compiling serde v1.0"
         );
         assert_eq!(
-            limpar_linha("baixando 10%\rbaixando 90%\r\n"),
+            limpar_linha("baixando 10%\rbaixando 90%\r\n", None),
             "baixando 90%"
         );
-        assert_eq!(limpar_linha("   \r\n"), "");
-        let mascarada = limpar_linha("usando SENHA=hunter2 no build");
+        assert_eq!(limpar_linha("   \r\n", None), "");
+        let mascarada = limpar_linha("usando SENHA=hunter2 no build", None);
         assert!(!mascarada.contains("hunter2"), "{mascarada}");
+        let redator: Redator = Arc::new(|t: &str| t.replace("segredo-cofre-build", "***"));
+        assert_eq!(
+            limpar_linha("usando segredo-cofre-build", Some(&redator)),
+            "usando ***"
+        );
         let longa = "a".repeat(LIMITE_CARACTERES_LINHA + 500);
-        assert!(limpar_linha(&longa).chars().count() <= LIMITE_CARACTERES_LINHA);
+        assert!(limpar_linha(&longa, None).chars().count() <= LIMITE_CARACTERES_LINHA);
     }
 
     #[test]
@@ -1148,6 +1167,7 @@ mod testes {
             argumentos: vec!["/C".into(), r".\build.cmd".into()],
             repositorio: repo.to_path_buf(),
             ambiente: Vec::new(),
+            servicos: None,
         }
     }
 
@@ -1261,6 +1281,7 @@ mod testes {
             argumentos: Vec::new(),
             repositorio: repo,
             ambiente: Vec::new(),
+            servicos: None,
         };
         let erro = construtor.iniciar(pedido, arquivo, emissor).unwrap_err();
         assert!(erro.contains("PATH"), "{erro}");

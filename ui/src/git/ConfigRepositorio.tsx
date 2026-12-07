@@ -1,18 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
-import {
-  gitConferirAcesso,
-  gitRemoverRepositorio,
-  gitSalvarRepositorio,
-  gitSecretsDisponiveis,
-  type EstrategiaPull,
-  type ProvedorRepo,
-  type RepositorioCadastrado,
-  type ResultadoConferenciaAcesso,
+import type {
+  EstrategiaPull,
+  ProvedorRepo,
+  RepositorioCadastrado,
+  ResultadoConferenciaAcesso,
 } from "./apiGit";
-import { recarregarRepositoriosGit } from "./estadoGit";
+import {
+  conferirAcessoGit,
+  listarSecretsGit,
+  removerRepositorioGit,
+  salvarRepositorioGit,
+} from "./estadoGit";
 import { Modal } from "../componentes/Modal";
-import { avisar } from "../telas/comum/avisos";
+import { mensagemDeErro } from "../transporte/ipc";
 
 const PLACEHOLDERS = ["{{data}}", "{{arquivos}}", "{{maquina}}", "{{repositorio}}"] as const;
 
@@ -41,26 +42,27 @@ export function ConfigRepositorio({ repo }: { repo: RepositorioCadastrado }) {
   const [confirmandoDescadastrar, setConfirmandoDescadastrar] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  const repoRef = useRef(repo);
+  repoRef.current = repo;
+
   useEffect(() => {
-    setForm(repo);
+    setForm(repoRef.current);
     setAcesso(null);
     setErro(null);
   }, [repo.id, repo.acesso_conferido_em, repo.sync.ativo]);
 
   useEffect(() => {
-    void gitSecretsDisponiveis().then(setSecrets).catch(() => setSecrets([]));
+    void listarSecretsGit().then(setSecrets).catch(() => setSecrets([]));
   }, []);
 
   async function salvar() {
     setErro(null);
     setSalvando(true);
     try {
-      const salvo = await gitSalvarRepositorio(form);
+      const salvo = await salvarRepositorioGit(form);
       setForm(salvo);
-      avisar(`Configurações de "${salvo.nome}" salvas.`, { tipo: "sucesso" });
-      await recarregarRepositoriosGit(salvo.id);
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Falha ao salvar configurações.");
+      setErro(mensagemDeErro(e));
     } finally {
       setSalvando(false);
     }
@@ -71,13 +73,10 @@ export function ConfigRepositorio({ repo }: { repo: RepositorioCadastrado }) {
     setAcesso(null);
     setErro(null);
     try {
-      const res = await gitConferirAcesso(form);
+      const res = await conferirAcessoGit(form);
       setAcesso(res);
-      if (res.ok) {
-        await recarregarRepositoriosGit(form.id);
-      }
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Erro ao conferir acesso ao remoto.");
+      setErro(mensagemDeErro(e));
     } finally {
       setConferindo(false);
     }
@@ -86,12 +85,10 @@ export function ConfigRepositorio({ repo }: { repo: RepositorioCadastrado }) {
   async function descadastrar() {
     setSalvando(true);
     try {
-      await gitRemoverRepositorio(form.id);
-      avisar(`Repositório "${form.nome}" descadastrado (arquivos mantidos no disco).`, { tipo: "info" });
+      await removerRepositorioGit(form.id, form.nome);
       setConfirmandoDescadastrar(false);
-      await recarregarRepositoriosGit(null);
     } catch (e) {
-      setErro(typeof e === "string" ? e : "Falha ao descadastrar repositório.");
+      setErro(mensagemDeErro(e));
     } finally {
       setSalvando(false);
     }

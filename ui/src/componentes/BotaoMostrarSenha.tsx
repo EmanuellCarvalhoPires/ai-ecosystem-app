@@ -17,7 +17,7 @@ export function BotaoMostrarSenha({
   const rotulo = visivel ? rotuloOcultar : rotuloMostrar;
   return (
     <button
-      className="botao botao-icone"
+      className="botao-mostrar-senha"
       type="button"
       aria-label={rotulo}
       aria-pressed={visivel}

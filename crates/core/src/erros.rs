@@ -23,6 +23,8 @@ pub enum ErroNucleo {
     JaConfigurado,
     #[error("Configuração inválida em {}: {detalhe}", .caminho.display())]
     ConfigInvalida { caminho: PathBuf, detalhe: String },
+    #[error("{0}")]
+    ConfiguracaoInvalida(String),
     #[error("Erro de arquivo em {}: {origem}", .caminho.display())]
     Arquivo {
         caminho: PathBuf,
@@ -39,12 +41,6 @@ pub enum ErroNucleo {
     ArquivoAgente { caminho: PathBuf, detalhe: String },
     #[error("Nenhuma entrada do MCP para trocar em {}.", .0.display())]
     NadaParaTrocar(PathBuf),
-    #[error(
-        "O módulo {0} ainda não foi portado: por enquanto só o destino plugin está disponível."
-    )]
-    DestinoIndisponivel(String),
-    #[error("O módulo {0} só existe no app: o destino dele é sempre serviço.")]
-    SoNoApp(String),
     #[error("Regra de política inválida: {0}")]
     RegraInvalida(String),
     #[error("Erro ao cifrar ou decifrar: {0}")]

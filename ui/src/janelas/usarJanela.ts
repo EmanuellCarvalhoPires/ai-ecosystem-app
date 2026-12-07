@@ -3,8 +3,9 @@
 import { useEffect, useMemo } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { mensagemDeErro } from "../api";
-import { aoPedirSaida } from "../casca/apiSaida";
+import { EVENTO_SALVAR_ANTES_DE_SAIR } from "../casca/apiSaida";
 import { salvarTodos } from "../editor/registroEditores";
+import { useEventoTauri } from "../estado/armazem";
 import type { EstadoJanela } from "../telas/sticky-notes/apiSticky";
 import { useJanelas } from "../telas/sticky-notes/estadoSticky";
 
@@ -26,20 +27,9 @@ export function useEstadoJanela(rotulo: string | null): { estado: EstadoJanela |
 
 /** Quando o app vai sair, grava as notas desta janela (a janela principal decide se sai). */
 export function useSalvarAntesDeSair(): void {
-  useEffect(() => {
-    let ativo = true;
-    let desfazer: (() => void) | null = null;
-    aoPedirSaida(() => void salvarTodos())
-      .then((fn) => {
-        if (ativo) desfazer = fn;
-        else fn();
-      })
-      .catch(() => undefined);
-    return () => {
-      ativo = false;
-      desfazer?.();
-    };
-  }, []);
+  useEventoTauri(EVENTO_SALVAR_ANTES_DE_SAIR, () => {
+    void salvarTodos();
+  });
 }
 
 /** Grava assim que a janela perde o foco ou é escondida (cobre fechar por Alt+F4 com texto pendente). */

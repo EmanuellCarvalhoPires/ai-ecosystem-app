@@ -2,20 +2,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, FolderOpen, Hammer, Square } from "lucide-react";
 import { mensagemDeErro } from "../../api";
 import { Retorno, useRetorno } from "../../componentes/Retorno";
+import { useEventoTauri } from "../../estado/armazem";
 import { formatarMomento } from "../../formatos";
 import {
-  aoChegarLinhas,
-  aoMudarConstrucao,
   aplicarLote,
   construcaoCancelar,
   construcaoDefinirRepositorio,
   construcaoEstado,
   construcaoIniciar,
   escolherRepositorio,
+  EVENTO_CONSTRUCAO_LINHAS,
+  EVENTO_CONSTRUCAO_MUDOU,
   instaladorPronto,
   motivoDesativado,
   rotuloSituacao,
   type EstadoConstrucao,
+  type LoteLinhas,
   type SaidaTela,
 } from "./construcao";
 
@@ -55,25 +57,16 @@ export function CartaoConstrucao({ aoMudar, aoAtualizar, bloqueado }: Props) {
     }
   }, [mostrarErro]);
 
+  useEventoTauri<LoteLinhas>(EVENTO_CONSTRUCAO_LINHAS, (lote) => {
+    setSaida((atual) => aplicarLote(atual, lote));
+  });
+
+  useEventoTauri(EVENTO_CONSTRUCAO_MUDOU, () => {
+    void carregar().then(() => aoMudarRef.current());
+  });
+
   useEffect(() => {
-    let ativo = true;
-    const soltar: Array<() => void> = [];
-    void (async () => {
-      const linhas = await aoChegarLinhas((lote) => setSaida((atual) => aplicarLote(atual, lote)));
-      const mudou = await aoMudarConstrucao(() => {
-        void carregar().then(() => aoMudarRef.current());
-      });
-      if (ativo) soltar.push(linhas, mudou);
-      else {
-        linhas();
-        mudou();
-      }
-      if (ativo) await carregar();
-    })();
-    return () => {
-      ativo = false;
-      soltar.forEach((s) => s());
-    };
+    void carregar();
   }, [carregar]);
 
   const rodando = estado?.rodando ?? false;

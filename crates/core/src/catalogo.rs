@@ -1,14 +1,12 @@
-//! Catálogo federado de tools, lido dos tools.db dos plugins do Obsidian.
+//! Catálogo federado de tools dos módulos nativos e opcionais.
 //! Sugestão do id certo quando o agente chama uma tool que não existe.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
-/// Ids das tools de descoberta do plugin, que não estão em nenhum tools.db.
+/// Ids das tools de descoberta do catálogo.
 pub const TOOLS_DESCOBERTA: [&str; 3] = ["tools_find", "tools_describe", "tools_run"];
 
 /// Uma tool do catálogo federado.
@@ -36,24 +34,6 @@ pub struct ToolCatalogo {
     pub schema: Option<Value>,
     /// Id da tool que substitui esta, quando ela é obsoleta.
     pub substituta: Option<String>,
-}
-
-/// Extrai o id da substituta de um resumo do tipo "Obsoleta: use <id> (...)".
-fn extrair_substituta(resumo: &str) -> Option<String> {
-    const PREFIXO: &str = "obsoleta: use ";
-    let minusculo = resumo.to_ascii_lowercase();
-    if !minusculo.starts_with(PREFIXO) {
-        return None;
-    }
-    let id: String = resumo[PREFIXO.len()..]
-        .chars()
-        .take_while(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
-        .collect();
-    if id.is_empty() {
-        None
-    } else {
-        Some(id)
-    }
 }
 
 /// As três tools de descoberta, sempre presentes no catálogo.
@@ -114,101 +94,21 @@ pub fn nome_do_modulo(modulo: &str) -> String {
     .to_string()
 }
 
-type Carimbo = (Option<SystemTime>, Option<SystemTime>);
-
 /// Catálogo federado em memória.
 pub struct Catalogo {
     tools: BTreeMap<String, ToolCatalogo>,
-    /// Tools dos módulos nativos; valem onde o plugin não tem a mesma tool ou onde assumiram posse.
+    /// Tools dos módulos nativos; inseridas quando o id ainda não existe ou quando assumiram posse.
     nativas: BTreeMap<String, ToolCatalogo>,
-    /// Ids de tools nativas que substituem entradas do plugin com o mesmo id.
+    /// Ids de tools nativas que sobrescrevem entradas existentes com o mesmo id.
     assumidas: BTreeSet<String>,
     /// Módulos cujas tools ficam ocultas do catálogo enquanto rodam sem tools no serviço.
     ocultos: BTreeSet<String>,
     /// Ids de tools pertencentes aos módulos atualmente ocultos.
     ids_ocultos: BTreeSet<String>,
-    carimbos: BTreeMap<PathBuf, Carimbo>,
-    pasta_plugins: Option<PathBuf>,
-    avisos: Vec<String>,
-}
-
-fn mtime(caminho: &Path) -> Option<SystemTime> {
-    std::fs::metadata(caminho).and_then(|m| m.modified()).ok()
-}
-
-/// Lista os tools.db (ordem alfabética das subpastas) com seus carimbos.
-fn listar_bancos(pasta_plugins: &Path) -> BTreeMap<PathBuf, Carimbo> {
-    let mut mapa = BTreeMap::new();
-    let Ok(entradas) = std::fs::read_dir(pasta_plugins) else {
-        return mapa;
-    };
-    for entrada in entradas.flatten() {
-        let banco = entrada.path().join("tools.db");
-        if banco.is_file() {
-            let mut wal = banco.clone().into_os_string();
-            wal.push("-wal");
-            let wal = PathBuf::from(wal);
-            mapa.insert(banco.clone(), (mtime(&banco), mtime(&wal)));
-        }
-    }
-    mapa
-}
-
-const CONSULTA: &str = "SELECT name, module_id, title, description, categoria, resumo, efeito, exposicao, kind, input_schema FROM tools";
-
-fn consultar(conexao: &Connection) -> rusqlite::Result<Vec<ToolCatalogo>> {
-    let mut stmt = conexao.prepare(CONSULTA)?;
-    let linhas = stmt.query_map([], |l| {
-        let resumo: String = l.get(5)?;
-        let schema_texto: Option<String> = l.get(9)?;
-        Ok(ToolCatalogo {
-            id: l.get(0)?,
-            modulo: l.get(1)?,
-            titulo: l.get(2)?,
-            descricao: l.get(3)?,
-            categoria: l.get(4)?,
-            substituta: extrair_substituta(&resumo),
-            resumo,
-            efeito: l.get(6)?,
-            exposicao: l.get(7)?,
-            kind: l.get(8)?,
-            schema: schema_texto.and_then(|t| serde_json::from_str(&t).ok()),
-        })
-    })?;
-    linhas.collect()
-}
-
-fn ler_normal(caminho: &Path) -> rusqlite::Result<Vec<ToolCatalogo>> {
-    let conexao = Connection::open_with_flags(
-        caminho,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conexao.busy_timeout(Duration::from_secs(3))?;
-    consultar(&conexao)
-}
-
-fn ler_imutavel(caminho: &Path) -> rusqlite::Result<Vec<ToolCatalogo>> {
-    let texto = caminho
-        .to_string_lossy()
-        .replace('\\', "/")
-        .replace('%', "%25")
-        .replace('?', "%3f")
-        .replace('#', "%23")
-        .replace(' ', "%20");
-    let uri = format!("file:{texto}?immutable=1");
-    let conexao = Connection::open_with_flags(
-        uri,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_URI
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conexao.busy_timeout(Duration::from_secs(3))?;
-    consultar(&conexao)
 }
 
 impl Catalogo {
-    /// Catálogo do app: só as tools de descoberta e, depois, as dos módulos nativos.
-    /// Não lê `tools.db` dos plugins do Obsidian.
+    /// Catálogo do app: inicia com as tools de descoberta e recebe as dos módulos nativos/opcionais.
     pub fn carregar(_pasta_cofre: &Path) -> Catalogo {
         let mut tools = BTreeMap::new();
         for t in schemas_descoberta() {
@@ -220,13 +120,10 @@ impl Catalogo {
             assumidas: BTreeSet::new(),
             ocultos: BTreeSet::new(),
             ids_ocultos: BTreeSet::new(),
-            carimbos: BTreeMap::new(),
-            pasta_plugins: None,
-            avisos: Vec::new(),
         }
     }
 
-    /// Catálogo em memória (sem pasta de plugins), útil em testes. Inclui as de descoberta.
+    /// Catálogo em memória, útil em testes. Inclui as tools de descoberta.
     pub fn a_partir_de(tools: Vec<ToolCatalogo>) -> Catalogo {
         let mut mapa = BTreeMap::new();
         for t in tools.into_iter().chain(schemas_descoberta()) {
@@ -238,9 +135,6 @@ impl Catalogo {
             assumidas: BTreeSet::new(),
             ocultos: BTreeSet::new(),
             ids_ocultos: BTreeSet::new(),
-            carimbos: BTreeMap::new(),
-            pasta_plugins: None,
-            avisos: Vec::new(),
         }
     }
 
@@ -273,8 +167,7 @@ impl Catalogo {
         self.ids_ocultos.contains(id)
     }
 
-    /// Guarda as tools dos módulos nativos e as insere onde o id ainda não existe
-    /// (a tool do plugin, quando existe, continua valendo).
+    /// Guarda as tools dos módulos nativos e as insere onde o id ainda não existe.
     pub fn registrar_nativas(&mut self, tools: Vec<ToolCatalogo>) {
         for t in tools {
             self.nativas.insert(t.id.clone(), t);
@@ -282,8 +175,8 @@ impl Catalogo {
         self.inserir_nativas();
     }
 
-    /// Guarda as tools dos módulos nativos com posse assumida e sobrescreve as entradas do
-    /// plugin que tenham o mesmo id.
+    /// Guarda as tools dos módulos nativos com posse assumida e sobrescreve entradas
+    /// existentes que tenham o mesmo id.
     pub fn registrar_nativas_assumidas(&mut self, tools: Vec<ToolCatalogo>) {
         for t in tools {
             self.assumidas.insert(t.id.clone());
@@ -300,45 +193,6 @@ impl Catalogo {
             }
         }
         self.atualizar_ids_ocultos();
-    }
-
-    fn ler_tudo(&mut self) {
-        self.tools.clear();
-        self.avisos.clear();
-        let Some(pasta) = self.pasta_plugins.clone() else {
-            self.inserir_nativas();
-            return;
-        };
-        self.carimbos = listar_bancos(&pasta);
-        for banco in self.carimbos.keys() {
-            let lidas = match ler_normal(banco).or_else(|_| ler_imutavel(banco)) {
-                Ok(l) => l,
-                Err(e) => {
-                    self.avisos
-                        .push(format!("Não consegui ler {}: {e}", banco.display()));
-                    continue;
-                }
-            };
-            for t in lidas {
-                self.tools.insert(t.id.clone(), t);
-            }
-        }
-        for t in schemas_descoberta() {
-            self.tools.insert(t.id.clone(), t);
-        }
-        self.inserir_nativas();
-    }
-
-    /// Recarrega se a lista de bancos ou algum carimbo mudou. Devolve true se recarregou.
-    pub fn recarregar_se_mudou(&mut self) -> bool {
-        let Some(pasta) = self.pasta_plugins.clone() else {
-            return false;
-        };
-        if listar_bancos(&pasta) == self.carimbos {
-            return false;
-        }
-        self.ler_tudo();
-        true
     }
 
     /// Busca uma tool pelo id.
@@ -382,11 +236,6 @@ impl Catalogo {
             .filter(|t| t.modulo == modulo && !TOOLS_DESCOBERTA.contains(&t.id.as_str()))
             .count()
     }
-
-    /// Avisos de bancos que não puderam ser lidos.
-    pub fn avisos(&self) -> &[String] {
-        &self.avisos
-    }
 }
 
 #[cfg(test)]
@@ -405,7 +254,7 @@ mod testes {
             exposicao: exposicao.to_string(),
             kind: "tool".to_string(),
             schema: None,
-            substituta: extrair_substituta(resumo),
+            substituta: None,
         }
     }
 
@@ -414,11 +263,13 @@ mod testes {
     }
 
     #[test]
-    fn cofre_sem_plugins_tem_so_descoberta() {
+    fn cofre_sem_nativas_tem_so_descoberta() {
         let d = tempfile::tempdir().unwrap();
         let cat = Catalogo::carregar(d.path());
         assert_eq!(cat.todas().count(), 3);
-        assert!(cat.avisos().is_empty());
+        for id in TOOLS_DESCOBERTA {
+            assert!(cat.obter(id).is_some());
+        }
     }
 
     #[test]
@@ -431,43 +282,23 @@ mod testes {
             .join("ai-kanban")
             .join("tools.db");
         std::fs::create_dir_all(banco.parent().unwrap()).unwrap();
-        Connection::open(&banco).unwrap();
+        std::fs::write(&banco, b"").unwrap();
         let cat = Catalogo::carregar(d.path());
         assert_eq!(cat.todas().count(), 3);
-        assert!(cat.avisos().is_empty());
     }
 
     #[test]
-    fn obsoleta_aponta_substituta() {
-        let t = tool_de_teste(
-            "ai-log-manager",
-            "logs_create",
-            "Obsoleta: use logs_set (mesmos argumentos)",
-            "indice",
-        );
-        let cat = Catalogo::a_partir_de(vec![t]);
-        assert_eq!(
-            cat.obter("logs_create").unwrap().substituta,
-            Some("logs_set".to_string())
-        );
-        assert_eq!(cat.obter("logs_create").unwrap().schema, None);
-    }
-
-    #[test]
-    fn nativa_entra_e_sobrevive_a_ler_tudo() {
+    fn nativa_entra_no_catalogo() {
         let d = tempfile::tempdir().unwrap();
         let mut cat = Catalogo::carregar(d.path());
         assert!(cat.obter("search").is_none());
         cat.registrar_nativas(vec![nativa("search")]);
         assert_eq!(cat.obter("search").unwrap().resumo, "Nativa");
         assert_eq!(cat.contar_do_modulo("ai-vault-search"), 1);
-
-        cat.ler_tudo();
-        assert_eq!(cat.obter("search").unwrap().resumo, "Nativa");
     }
 
     #[test]
-    fn nativa_assumida_substitui_entrada_e_sobrevive_a_ler_tudo() {
+    fn nativa_assumida_substitui_entrada() {
         let mut cat = Catalogo::a_partir_de(vec![tool_de_teste(
             "ai-ecosystem",
             "jira_get_issue",
@@ -481,11 +312,6 @@ mod testes {
         assumida.resumo = "Do nativo".to_string();
         cat.registrar_nativas_assumidas(vec![assumida]);
 
-        let entrada = cat.obter("jira_get_issue").unwrap();
-        assert_eq!(entrada.modulo, "environment-variables");
-        assert_eq!(entrada.resumo, "Do nativo");
-
-        cat.ler_tudo();
         let entrada = cat.obter("jira_get_issue").unwrap();
         assert_eq!(entrada.modulo, "environment-variables");
         assert_eq!(entrada.resumo, "Do nativo");

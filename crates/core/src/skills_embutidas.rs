@@ -11,6 +11,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::agentes::TipoAgente;
 use crate::erros::Resultado;
 use crate::pastas::gravar_atomico;
 
@@ -74,24 +75,30 @@ pub struct RelatorioSkillEmbutida {
     pub acao: AcaoSkill,
 }
 
+/// Pasta global de skills de um agente, se o agente estiver instalado.
+fn pasta_skills_se_instalado(tipo: TipoAgente, pasta_pessoal: &Path) -> Option<PathBuf> {
+    let base = tipo.pasta_dados(pasta_pessoal);
+    base.is_dir().then(|| tipo.pasta_skills(pasta_pessoal))
+}
+
 /// Pasta global de skills do Claude Code, se o agente estiver instalado.
 pub fn pasta_skills_claude(pasta_pessoal: &Path) -> Option<PathBuf> {
-    let base = pasta_pessoal.join(".claude");
-    base.is_dir().then(|| base.join("skills"))
+    pasta_skills_se_instalado(TipoAgente::ClaudeCode, pasta_pessoal)
 }
 
 /// Pasta global de skills do Antigravity, se o agente estiver instalado.
 pub fn pasta_skills_antigravity(pasta_pessoal: &Path) -> Option<PathBuf> {
-    let base = pasta_pessoal.join(".gemini").join("antigravity");
-    base.is_dir().then(|| base.join("skills"))
+    pasta_skills_se_instalado(TipoAgente::Antigravity, pasta_pessoal)
 }
 
 /// Pasta global de skills do Grok Build (Janela de Agentes, pasta de dados `.cursor`), se ele
 /// estiver instalado e o Claude Code não. O Grok Build também lê `~/.claude/skills` (conferido no
 /// código da versão 3.32.25), e gravar nas duas pastas deixaria a mesma skill duas vezes.
 pub fn pasta_skills_grok(pasta_pessoal: &Path) -> Option<PathBuf> {
-    let base = pasta_pessoal.join(".cursor");
-    (base.is_dir() && pasta_skills_claude(pasta_pessoal).is_none()).then(|| base.join("skills"))
+    if pasta_skills_claude(pasta_pessoal).is_some() {
+        return None;
+    }
+    pasta_skills_se_instalado(TipoAgente::GrokBuild, pasta_pessoal)
 }
 
 fn ler_versao(marcador: &Path) -> Option<u32> {
@@ -125,11 +132,14 @@ pub fn instalar_em(pasta_skills: &Path, skill: &SkillEmbutida) -> Resultado<Acao
 /// Instala as skills embutidas nos agentes detectados na pasta pessoal. Uma falha numa pasta não
 /// impede as demais: cada resultado vem à parte. Pode rodar a cada início do app.
 pub fn instalar_todas(pasta_pessoal: &Path) -> Vec<(RelatorioSkillEmbutida, Option<String>)> {
-    let destinos: [(&'static str, Option<PathBuf>); 3] = [
-        ("Claude Code", pasta_skills_claude(pasta_pessoal)),
-        ("Antigravity", pasta_skills_antigravity(pasta_pessoal)),
-        ("Grok Build", pasta_skills_grok(pasta_pessoal)),
-    ];
+    let destinos = TipoAgente::TODOS.into_iter().map(|tipo| {
+        let pasta = match tipo {
+            TipoAgente::ClaudeCode => pasta_skills_claude(pasta_pessoal),
+            TipoAgente::Antigravity => pasta_skills_antigravity(pasta_pessoal),
+            TipoAgente::GrokBuild => pasta_skills_grok(pasta_pessoal),
+        };
+        (tipo.nome(), pasta)
+    });
     let mut saida = Vec::new();
     for (agente, pasta) in destinos {
         let Some(pasta) = pasta else { continue };

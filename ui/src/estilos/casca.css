@@ -123,7 +123,6 @@
   border-radius: var(--radius-md);
   background: var(--accent-soft);
   pointer-events: none;
-  transition: top var(--duracao-micro-normal) var(--curva-micro-entrada);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -207,6 +206,7 @@
 
 .painel-esquerdo {
   border-right: 1px solid var(--border);
+  container-type: inline-size;
 }
 
 .painel-esquerdo:has(> .visoes-painel) {
@@ -559,10 +559,16 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
+  overflow: hidden;
+}
+
+.barra-navegacao-trilha.trilha-editando .trilha-parte:last-child {
+  overflow: visible;
 }
 
 .trilha-separador {
   margin: 0 var(--space-1);
+  flex-shrink: 0;
 }
 
 .trilha-atual {
@@ -651,6 +657,10 @@
   color: var(--text-muted);
   font: inherit;
   padding: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .trilha-pasta:hover {
@@ -762,7 +772,12 @@
 
 .vazio-abas-atalho {
   color: var(--text-muted);
-  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--sidebar);
 }
 
 /* Barra de status. */
@@ -788,7 +803,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  height: 22px;
+  min-height: var(--space-6);
+  height: var(--space-6);
   padding: 0 var(--space-2);
   border: none;
   border-radius: var(--radius-sm);
@@ -1150,6 +1166,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
+  left: 0;
   width: 45%;
   background: var(--pilula-agente-cor, var(--accent));
   animation: pilulaProgresso 1.15s ease-in-out infinite;
@@ -1194,8 +1211,14 @@
 }
 
 @keyframes pilulaProgresso {
-  0% { left: -45%; }
-  100% { left: 100%; }
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(225%); }
+}
+
+@media (max-width: 860px) {
+  .area-central {
+    min-width: 320px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

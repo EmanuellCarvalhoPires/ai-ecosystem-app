@@ -13,8 +13,6 @@ use crate::pastas;
 pub const PORTA_PADRAO: u16 = 28457;
 /// Dias de retenção padrão do registro de uso.
 pub const RETENCAO_PADRAO_DIAS: u32 = 90;
-/// Porta padrão do plugin AI Ecosystem dentro do Obsidian (usada só se o data.json do plugin não disser outra).
-pub const PORTA_PLUGIN_PADRAO: u16 = 27150;
 /// Limite padrão, em caracteres, do texto de uma resposta de tool antes de paginar.
 pub const LIMITE_RESPOSTA_PADRAO: usize = 40_000;
 /// Piso do limite de resposta (AIE-44): abaixo disso a paginação vira ruído para o agente.
@@ -496,6 +494,174 @@ impl Default for ConfigCaminhosCofre {
     }
 }
 
+/// Tamanho máximo, em caracteres, de cada prompt enviado ao agente pelo botão "Agents".
+pub const LIMITE_PROMPT_AGENTE: usize = 4000;
+
+fn contem_caracter_proibido_arquivo(valor: &str) -> bool {
+    valor.chars().any(char::is_control)
+        || valor.contains("..")
+        || valor
+            .chars()
+            .any(|c| matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+}
+
+/// Valida um nome ou subcaminho relativo ao cofre sem `\\`, `~` inicial ou caracteres inválidos de arquivo.
+pub fn validar_nome_pasta_logs(rotulo: &str, valor: &str) -> Result<(), String> {
+    let trimado = valor.trim();
+    if trimado.starts_with('~') || contem_caracter_proibido_arquivo(trimado) {
+        return Err(format!("{rotulo} contém caminho ou caracteres inválidos."));
+    }
+    validar_caminho_relativo_cofre(rotulo, trimado)?;
+    Ok(())
+}
+
+/// Valida a configuração do sincronizador de logs antes de salvar no config.json.
+pub fn validar_config_logs(config: &ConfigLogs) -> Result<(), String> {
+    if config.debounce_segundos > 300 {
+        return Err("O debounce precisa ficar entre 0 e 300 segundos.".to_string());
+    }
+    if !(1..=365).contains(&config.reconciliar_ultimos_dias) {
+        return Err("Os dias de reconciliação precisam ficar entre 1 e 365.".to_string());
+    }
+    validar_nome_pasta_logs("A raiz de projetos", &config.raiz_projetos)?;
+    validar_nome_pasta_logs("A pasta de logs do projeto", &config.pasta_logs_projeto)?;
+    for pasta in &config.pastas_acompanhadas {
+        if !pasta.is_dir() {
+            return Err(format!(
+                "A pasta acompanhada não existe: {}.",
+                pasta.display()
+            ));
+        }
+    }
+    if let Some(ref pasta_claude) = config.pasta_claude {
+        if !pasta_claude.is_dir() {
+            return Err(format!(
+                "A pasta do Claude não existe: {}.",
+                pasta_claude.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Valida a configuração do módulo de scripts antes de salvar no config.json.
+pub fn validar_config_scripts(config: &ConfigScripts) -> Result<(), String> {
+    if !(1..=3600).contains(&config.timeout_maximo_segundos) {
+        return Err("O timeout máximo precisa ficar entre 1 e 3600 segundos.".to_string());
+    }
+    if config.debounce_segundos > 300 {
+        return Err("O debounce precisa ficar entre 0 e 300 segundos.".to_string());
+    }
+    if !(1_000..=200_000).contains(&config.perfil_limite_caracteres) {
+        return Err(
+            "O limite de caracteres do perfil precisa ficar entre 1000 e 200000.".to_string(),
+        );
+    }
+    for pasta in &config.pastas_permitidas {
+        validar_caminho_relativo_cofre("A pasta permitida", pasta)?;
+    }
+    validar_nome_pasta_logs("A pasta do perfil", &config.perfil_pasta)?;
+    if config.perfil_moc.trim().is_empty() {
+        return Err("O MOC do perfil não pode ficar vazio.".to_string());
+    }
+    if config
+        .perfil_excluir
+        .iter()
+        .any(|item| item.trim().is_empty())
+    {
+        return Err("A lista de notas excluídas do perfil não pode ter itens vazios.".to_string());
+    }
+    for (chave, caminho) in &config.interpretadores {
+        if !["python", "node", "bash", "powershell"].contains(&chave.as_str()) {
+            return Err(format!("Interpretador desconhecido: {chave}."));
+        }
+        let limpo = caminho.trim();
+        if limpo.is_empty() || !Path::new(limpo).is_file() {
+            return Err(format!(
+                "O arquivo do interpretador {chave} não existe: {caminho}."
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Valida as sobreposições de configuração do Kanban antes de salvar no config.json.
+pub fn validar_config_kanban(config: &ConfigKanban) -> Result<(), String> {
+    if let Some(ref pasta) = config.pasta_dos_cards {
+        validar_nome_pasta_logs("A pasta dos cards", pasta)?;
+    }
+    if let Some(ref usuario) = config.usuario_ativo {
+        let limpo = usuario.trim();
+        if limpo.is_empty() {
+            return Err("O usuário ativo não pode ficar vazio.".to_string());
+        }
+        if limpo.contains('/') || contem_caracter_proibido_arquivo(limpo) {
+            return Err("O usuário ativo contém caracteres inválidos de caminho.".to_string());
+        }
+    }
+    for (nome, prompt) in [
+        ("ticket", &config.prompt_agente_ticket),
+        ("coluna", &config.prompt_agente_coluna),
+        ("board", &config.prompt_agente_board),
+    ] {
+        if let Some(texto) = prompt {
+            if texto.trim().is_empty() {
+                return Err(format!(
+                    "O prompt do agente para {nome} não pode ficar vazio."
+                ));
+            }
+            if texto.chars().count() > LIMITE_PROMPT_AGENTE {
+                return Err(format!(
+                    "O prompt do agente para {nome} passa de {LIMITE_PROMPT_AGENTE} caracteres."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Valida as sobreposições e limites da configuração de moldes antes de salvar no config.json.
+pub fn validar_config_templates(config: &ConfigTemplates) -> Result<(), String> {
+    if let Some(ref pasta) = config.pasta_dos_moldes {
+        validar_nome_pasta_logs("A pasta dos moldes", pasta)?;
+    }
+    if let Some(ref regra) = config.regra_de_colisao {
+        if !matches!(regra.as_str(), "incremental" | "overwrite" | "error") {
+            return Err(
+                "A regra de colisão precisa ser incremental, overwrite ou error.".to_string(),
+            );
+        }
+    }
+    if let Some(ref pastas) = config.pastas_de_imagem {
+        if pastas
+            .iter()
+            .any(|pasta| pasta.trim().is_empty() || pasta.chars().any(char::is_control))
+        {
+            return Err("A lista de pastas de imagem não pode ter itens vazios.".to_string());
+        }
+    }
+    if let Some(limite) = config.limite_base64_mb {
+        if !limite.is_finite() || !(0.1..=50.0).contains(&limite) {
+            return Err("O limite de base64 precisa ficar entre 0,1 e 50 MB.".to_string());
+        }
+    }
+    if let Some(ref formato) = config.formato_data_padrao {
+        if formato.trim().is_empty() {
+            return Err("O formato de data padrão não pode ficar vazio.".to_string());
+        }
+    }
+    if let Some(ref idioma) = config.idioma_datas {
+        let valido = matches!(
+            idioma.trim().to_ascii_lowercase().as_str(),
+            "pt-br" | "pt" | "en" | "en-us"
+        );
+        if !valido {
+            return Err("O idioma das datas precisa ser pt-BR ou en.".to_string());
+        }
+    }
+    Ok(())
+}
+
 /// Valida e normaliza um caminho relativo ao cofre: sem vazio, sem `..`, sem drive/absoluto.
 pub fn validar_caminho_relativo_cofre(rotulo: &str, valor: &str) -> Result<String, String> {
     let normalizado = valor.trim().replace('\\', "/");
@@ -550,9 +716,6 @@ pub struct Config {
     /// Limite, em caracteres, do texto de uma resposta de tool; acima disso a resposta é paginada.
     #[serde(default = "limite_resposta_padrao")]
     pub limite_resposta: usize,
-    /// Porta do plugin no Obsidian. None: lida do data.json do plugin.
-    #[serde(default)]
-    pub porta_plugin: Option<u16>,
     /// Pastas de projeto para ampliar buscas vazias. None: automático (ver `pastas_projeto_automaticas`).
     #[serde(default)]
     pub pastas_projeto: Option<Vec<PathBuf>>,
@@ -871,7 +1034,6 @@ mod testes {
             senha_hash: "$argon2id$v=19$exemplo".to_string(),
             retencao_dias: RETENCAO_PADRAO_DIAS,
             limite_resposta: LIMITE_RESPOSTA_PADRAO,
-            porta_plugin: None,
             pastas_projeto: None,
             pastas_indexadas: Vec::new(),
             logs: Default::default(),
@@ -1223,9 +1385,29 @@ mod testes {
         .unwrap();
         let lida = Config::carregar(pasta.path()).unwrap().unwrap();
         assert_eq!(lida.limite_resposta, LIMITE_RESPOSTA_PADRAO);
-        assert_eq!(lida.porta_plugin, None);
         assert_eq!(lida.pastas_projeto, None);
         assert_eq!(lida.logs, ConfigLogs::default());
+    }
+
+    #[test]
+    fn config_antiga_com_porta_plugin_carrega_ignorando_o_campo() {
+        let pasta = tempfile::tempdir().unwrap();
+        let antiga = serde_json::json!({
+            "versao": 1,
+            "pasta_cofre": pasta.path(),
+            "porta": 28457,
+            "senha_hash": "x",
+            "retencao_dias": 90,
+            "porta_plugin": 27150
+        });
+        std::fs::write(
+            pasta.path().join(crate::pastas::ARQUIVO_CONFIG),
+            serde_json::to_vec(&antiga).unwrap(),
+        )
+        .unwrap();
+        let lida = Config::carregar(pasta.path()).unwrap().unwrap();
+        assert_eq!(lida.porta, 28457);
+        assert_eq!(lida.retencao_dias, 90);
     }
 
     #[test]
@@ -1629,5 +1811,337 @@ mod testes {
         assert!(validar_caminho_relativo_cofre("Pasta", "../fora").is_err());
         assert!(validar_caminho_relativo_cofre("Pasta", "C:\\Absoluto").is_err());
         assert!(validar_caminho_relativo_cofre("Pasta", "/raiz").is_err());
+    }
+
+    #[test]
+    fn validar_config_logs_aceita_padrao() {
+        let mut cfg = ConfigLogs::default();
+        assert!(validar_config_logs(&cfg).is_ok());
+
+        let temp = tempfile::tempdir().unwrap();
+        let extra = temp.path().join("extra");
+        let claude = temp.path().join("claude");
+        std::fs::create_dir_all(&extra).expect("criar pasta extra");
+        std::fs::create_dir_all(&claude).expect("criar pasta claude");
+
+        cfg.debounce_segundos = 300;
+        cfg.reconciliar_ultimos_dias = 365;
+        cfg.pastas_acompanhadas = vec![extra];
+        cfg.pasta_claude = Some(claude);
+        assert!(validar_config_logs(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validar_config_logs_recusa_debounce_alto() {
+        let mut cfg = ConfigLogs {
+            debounce_segundos: 500,
+            ..Default::default()
+        };
+        assert!(validar_config_logs(&cfg).is_err());
+
+        cfg.debounce_segundos = 301;
+        assert!(validar_config_logs(&cfg).is_err());
+
+        cfg.debounce_segundos = 4;
+        cfg.reconciliar_ultimos_dias = 0;
+        assert!(validar_config_logs(&cfg).is_err());
+
+        cfg.reconciliar_ultimos_dias = 366;
+        assert!(validar_config_logs(&cfg).is_err());
+    }
+
+    #[test]
+    fn validar_config_logs_recusa_pasta_inexistente() {
+        let temp = tempfile::tempdir().unwrap();
+        let inexistente = temp.path().join("nao-existe");
+
+        let cfg = ConfigLogs {
+            pastas_acompanhadas: vec![inexistente.clone()],
+            ..Default::default()
+        };
+        assert!(validar_config_logs(&cfg).is_err());
+
+        let cfg_claude = ConfigLogs {
+            pasta_claude: Some(inexistente),
+            ..Default::default()
+        };
+        assert!(validar_config_logs(&cfg_claude).is_err());
+    }
+
+    #[test]
+    fn validar_config_logs_recusa_nome_com_barra() {
+        for invalido in ["a\\b", "../fora", "C:pasta", "  "] {
+            let cfg_raiz = ConfigLogs {
+                raiz_projetos: invalido.to_string(),
+                ..Default::default()
+            };
+            assert!(
+                validar_config_logs(&cfg_raiz).is_err(),
+                "raiz_projetos deveria falhar para {invalido:?}"
+            );
+
+            let cfg_logs = ConfigLogs {
+                pasta_logs_projeto: invalido.to_string(),
+                ..Default::default()
+            };
+            assert!(
+                validar_config_logs(&cfg_logs).is_err(),
+                "pasta_logs_projeto deveria falhar para {invalido:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validar_config_scripts_aceita_padrao() {
+        let mut cfg = ConfigScripts::default();
+        assert!(validar_config_scripts(&cfg).is_ok());
+
+        let temp = tempfile::tempdir().unwrap();
+        let exe = temp.path().join("python-falso.exe");
+        std::fs::write(&exe, b"bin").expect("criar exe falso");
+
+        cfg.pastas_permitidas = vec!["scripts".to_string(), "Knowledge/Scripts".to_string()];
+        cfg.timeout_maximo_segundos = 3600;
+        cfg.debounce_segundos = 300;
+        cfg.perfil_limite_caracteres = 200_000;
+        cfg.interpretadores
+            .insert("python".to_string(), exe.display().to_string());
+        assert!(validar_config_scripts(&cfg).is_ok());
+    }
+
+    #[test]
+    fn validar_config_scripts_recusa_timeout_zero() {
+        let cfg_zero = ConfigScripts {
+            timeout_maximo_segundos: 0,
+            ..Default::default()
+        };
+        assert!(validar_config_scripts(&cfg_zero).is_err());
+
+        let cfg_alto = ConfigScripts {
+            timeout_maximo_segundos: 3601,
+            ..Default::default()
+        };
+        assert!(validar_config_scripts(&cfg_alto).is_err());
+    }
+
+    #[test]
+    fn validar_config_scripts_recusa_pasta_com_ponto_ponto() {
+        for invalida in ["../fora", "scripts/../fora", "a\\..\\b"] {
+            let cfg = ConfigScripts {
+                pastas_permitidas: vec![invalida.to_string()],
+                ..Default::default()
+            };
+            assert!(
+                validar_config_scripts(&cfg).is_err(),
+                "pasta_permitida deveria falhar para {invalida:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validar_config_scripts_recusa_pasta_absoluta() {
+        for invalida in [
+            "C:\\Windows",
+            "C:/Windows",
+            "/etc",
+            "\\servidor\\pasta",
+            "C:pasta",
+        ] {
+            let cfg = ConfigScripts {
+                pastas_permitidas: vec![invalida.to_string()],
+                ..Default::default()
+            };
+            assert!(
+                validar_config_scripts(&cfg).is_err(),
+                "pasta_permitida deveria falhar para {invalida:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validar_config_scripts_recusa_interpretador_inexistente() {
+        let temp = tempfile::tempdir().unwrap();
+        let inexistente = temp.path().join("nao-existe.exe");
+
+        let mut cfg = ConfigScripts::default();
+        cfg.interpretadores
+            .insert("python".to_string(), inexistente.display().to_string());
+        assert!(validar_config_scripts(&cfg).is_err());
+    }
+
+    #[test]
+    fn validar_config_scripts_recusa_chave_de_interpretador_invalida() {
+        let temp = tempfile::tempdir().unwrap();
+        let exe = temp.path().join("ruby.exe");
+        std::fs::write(&exe, b"bin").expect("criar exe");
+
+        let mut cfg = ConfigScripts::default();
+        cfg.interpretadores
+            .insert("ruby".to_string(), exe.display().to_string());
+        assert!(validar_config_scripts(&cfg).is_err());
+    }
+
+    #[test]
+    fn validar_config_templates_recusa_valores_invalidos() {
+        assert!(validar_config_templates(&ConfigTemplates::default()).is_ok());
+
+        let valido = ConfigTemplates {
+            pasta_dos_moldes: Some("Templates/AI".to_string()),
+            regra_de_colisao: Some("incremental".to_string()),
+            pastas_de_imagem: Some(vec!["{tmpdir}".to_string(), "{tmpdir}/claude".to_string()]),
+            limite_base64_mb: Some(2.0),
+            links_markdown_classicos: Some(false),
+            formato_data_padrao: Some("DD/MM/YYYY".to_string()),
+            idioma_datas: Some("en".to_string()),
+            ler_dados_do_plugin: true,
+        };
+        assert!(validar_config_templates(&valido).is_ok());
+
+        assert!(validar_config_templates(&ConfigTemplates {
+            idioma_datas: Some("pt-BR".to_string()),
+            ..ConfigTemplates::default()
+        })
+        .is_ok());
+        for formato_invalido in ["", "   ", "\t\n"] {
+            assert_eq!(
+                validar_config_templates(&ConfigTemplates {
+                    formato_data_padrao: Some(formato_invalido.to_string()),
+                    ..ConfigTemplates::default()
+                }),
+                Err("O formato de data padrão não pode ficar vazio.".to_string()),
+                "formato_data_padrao={formato_invalido:?} deveria falhar"
+            );
+        }
+        for idioma_invalido in ["", "   ", "es", "fr", "de"] {
+            assert_eq!(
+                validar_config_templates(&ConfigTemplates {
+                    idioma_datas: Some(idioma_invalido.to_string()),
+                    ..ConfigTemplates::default()
+                }),
+                Err("O idioma das datas precisa ser pt-BR ou en.".to_string()),
+                "idioma_datas={idioma_invalido:?} deveria falhar"
+            );
+        }
+
+        for regra in ["overwrite", "error"] {
+            assert!(validar_config_templates(&ConfigTemplates {
+                regra_de_colisao: Some(regra.to_string()),
+                ..ConfigTemplates::default()
+            })
+            .is_ok());
+        }
+        for limite in [0.1, 50.0] {
+            assert!(validar_config_templates(&ConfigTemplates {
+                limite_base64_mb: Some(limite),
+                ..ConfigTemplates::default()
+            })
+            .is_ok());
+        }
+
+        for limite_invalido in [0.0, -1.0, 0.09, 50.1, 51.0, f64::NAN, f64::INFINITY] {
+            assert!(
+                validar_config_templates(&ConfigTemplates {
+                    limite_base64_mb: Some(limite_invalido),
+                    ..ConfigTemplates::default()
+                })
+                .is_err(),
+                "limite_base64_mb={limite_invalido} deveria falhar"
+            );
+        }
+
+        for regra_invalida in ["", "append", "invalida"] {
+            assert!(
+                validar_config_templates(&ConfigTemplates {
+                    regra_de_colisao: Some(regra_invalida.to_string()),
+                    ..ConfigTemplates::default()
+                })
+                .is_err(),
+                "regra={regra_invalida:?} deveria falhar"
+            );
+        }
+
+        for pasta_invalida in [
+            "",
+            "   ",
+            "../fora",
+            "Moldes/../fora",
+            "/Moldes",
+            "\\Moldes",
+            "C:\\Moldes",
+        ] {
+            assert!(
+                validar_config_templates(&ConfigTemplates {
+                    pasta_dos_moldes: Some(pasta_invalida.to_string()),
+                    ..ConfigTemplates::default()
+                })
+                .is_err(),
+                "pasta_dos_moldes={pasta_invalida:?} deveria falhar"
+            );
+        }
+
+        assert!(validar_config_templates(&ConfigTemplates {
+            pastas_de_imagem: Some(vec!["{tmpdir}".to_string(), "  ".to_string()]),
+            ..ConfigTemplates::default()
+        })
+        .is_err());
+    }
+
+    #[test]
+    fn validar_config_kanban_recusa_vazios() {
+        assert!(validar_config_kanban(&ConfigKanban::default()).is_ok());
+        assert!(validar_config_kanban(&ConfigKanban {
+            pasta_dos_cards: Some("Cards/{{boardName}}".to_string()),
+            usuario_ativo: Some("João Silva".to_string()),
+            ler_dados_do_plugin: false,
+            prompt_agente_ticket: Some("Faça o ticket {chave}.".to_string()),
+            ..ConfigKanban::default()
+        })
+        .is_ok());
+
+        for invalido in [
+            String::new(),
+            "   ".to_string(),
+            "x".repeat(LIMITE_PROMPT_AGENTE + 1),
+        ] {
+            assert!(
+                validar_config_kanban(&ConfigKanban {
+                    prompt_agente_coluna: Some(invalido.clone()),
+                    ..ConfigKanban::default()
+                })
+                .is_err(),
+                "prompt_agente_coluna de {} caracteres deveria falhar",
+                invalido.chars().count()
+            );
+        }
+
+        for invalida in [
+            "",
+            "   ",
+            "../fora",
+            "/absoluta",
+            "a\\b",
+            "C:cards",
+            "cards*?",
+        ] {
+            assert!(
+                validar_config_kanban(&ConfigKanban {
+                    pasta_dos_cards: Some(invalida.to_string()),
+                    ..ConfigKanban::default()
+                })
+                .is_err(),
+                "pasta_dos_cards={invalida:?} deveria falhar"
+            );
+        }
+
+        for invalido in ["", "   ", "../fora", "a/b", "a\\b", "C:nome", "nome:1"] {
+            assert!(
+                validar_config_kanban(&ConfigKanban {
+                    usuario_ativo: Some(invalido.to_string()),
+                    ..ConfigKanban::default()
+                })
+                .is_err(),
+                "usuario_ativo={invalido:?} deveria falhar"
+            );
+        }
     }
 }

@@ -54,9 +54,7 @@ describe("resumirSessao", () => {
 
 describe("rotuloDestino", () => {
   it("traduz os conhecidos e repete os outros", () => {
-    expect(rotuloDestino("plugin")).toBe("Legado");
     expect(rotuloDestino("servico")).toBe("Serviço");
-    expect(rotuloDestino("sombra")).toBe("Sombra");
     expect(rotuloDestino("indisponivel")).toBe("Indisponível");
     expect(rotuloDestino("politica")).toBe("Política");
     expect(rotuloDestino("porteiro")).toBe("Porteiro");
@@ -70,7 +68,6 @@ describe("rotuloAcao e descricaoAlvo", () => {
     expect(rotuloAcao("aprovar")).toBe("Pedir aprovação");
     expect(rotuloAcao("negar")).toBe("Negar");
     expect(descricaoAlvo("app")).toBe("Conectado ao app");
-    expect(descricaoAlvo("obsidian")).toBe("Registro legado");
     expect(descricaoAlvo("outro")).toBe("Outro servidor");
   });
 });

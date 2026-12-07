@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Filter, RefreshCw, Table } from "lucide-react";
 import { mensagemDeErro } from "../api";
 import type { PropsVisualizador } from "../arquivos/visualizadores";
-import { aoMudarCofre } from "../navegacao/apiNavegacao";
+import { useEventoTauri } from "../estado/armazem";
+import { EVENTO_COFRE } from "../navegacao/apiNavegacao";
 import { baseExecutar } from "./apiConsultas";
 import type { LinhaBase, ResultadoBase } from "./apiConsultas";
 import {
@@ -127,34 +128,25 @@ export function TelaBase({ caminho, ativo, aoAbrirNota, aoAbrirArquivo }: PropsV
   }, [caminho, visao, tentativa]);
 
   // Mudanças no cofre: recarrega com a aba ativa; senão, marca como desatualizada.
+  const timerCofreRef = useRef<number | null>(null);
+  const vivoCofreRef = useRef(true);
   useEffect(() => {
-    let vivo = true;
-    let parar: (() => void) | null = null;
-    let timer: number | null = null;
-    aoMudarCofre(() => {
-      if (!vivo) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        if (!vivo) return;
-        if (ativoRef.current) setTentativa((t) => t + 1);
-        else setDesatualizada(true);
-      }, ATRASO_RECARGA_MS);
-    })
-      .then((p) => {
-        if (vivo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
+    vivoCofreRef.current = true;
     return () => {
-      vivo = false;
-      if (timer !== null) window.clearTimeout(timer);
-      parar?.();
+      vivoCofreRef.current = false;
+      if (timerCofreRef.current !== null) window.clearTimeout(timerCofreRef.current);
     };
   }, []);
+
+  useEventoTauri(EVENTO_COFRE, () => {
+    if (timerCofreRef.current !== null) window.clearTimeout(timerCofreRef.current);
+    timerCofreRef.current = window.setTimeout(() => {
+      timerCofreRef.current = null;
+      if (!vivoCofreRef.current) return;
+      if (ativoRef.current) setTentativa((t) => t + 1);
+      else setDesatualizada(true);
+    }, ATRASO_RECARGA_MS);
+  });
 
   // A aba voltou a ser a ativa com a base desatualizada: recarrega.
   useEffect(() => {

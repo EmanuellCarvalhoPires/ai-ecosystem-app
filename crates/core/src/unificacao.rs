@@ -37,17 +37,10 @@ pub const ALIASES_OCULTOS: [&str; 7] = [
 /// Tools expostas definidas pelo app, na ordem do `tools/list`.
 pub const EXPOSTAS: [&str; 4] = ["search", "find", "get_section", "tools_run"];
 
-/// AIE-54: tools do catálogo expostas por padrão no `tools/list`, além das quatro de `EXPOSTAS`
-/// (lista fixa no código, sem tela de configuração). Cada tool exposta custa contexto em toda
-/// sessão: só entram as de uso frequente; o resto segue indexado, acessível por `tools_run`.
-/// A tool só aparece se estiver no catálogo (módulo ativo ou banco do plugin) e a ordem é esta.
-///
-/// AIE-222 (ADR 0027, decisão 5): `code_search`, `code_node` e `code_path` entram aqui por exceção
-/// deliberada à regra de lista curta. O agente só as usa se as vir na lista (a `code_search` tem de
-/// ser a primeira chamada de quem vai implementar algo), e a descrição delas no `tools/list` é uma
-/// versão curta em inglês (`definicao_exposta_codigo`); o catálogo, o Inspector e o `search` com
-/// `tools: true` seguem com a descrição longa em português, e o `tools_run` continua aceitando os nomes.
-pub const EXPOSTAS_PADRAO: [&str; 40] = [
+/// AIE-54 / ADR 0030: tools nativas do catálogo expostas por padrão no `tools/list`, além das
+/// quatro de `EXPOSTAS` (lista fixa no código, sem tela de configuração). Módulos opcionais
+/// instalados publicam suas próprias tools dinamicamente via `modulos_opcionais::tools_expostas`.
+pub const EXPOSTAS_PADRAO: [&str; 28] = [
     // Notificações e aprovações nativas no app (AIE-235).
     "app_notificar",
     "app_pedir_aprovacao",
@@ -73,17 +66,6 @@ pub const EXPOSTAS_PADRAO: [&str; 40] = [
     "jira_edit_issue",
     // Notas: propor edição para o usuário aceitar no editor do app.
     "propor_edicao_nota",
-    // Sticky Notes e Fila de Foco.
-    "sticky_create",
-    "sticky_list",
-    "focus_task_create",
-    "focus_task_list",
-    "focus_task_update",
-    // Notas a partir de moldes (AI Templates).
-    "create_note_from_template",
-    "list_templates",
-    "get_template_schema",
-    "preview_template",
     // AIE-83: documentos (PDF, DOCX etc.) preenchidos com os agrupamentos do cofre, entregues em
     // .7z com senha que só o app mostra.
     "fill_document",
@@ -95,11 +77,6 @@ pub const EXPOSTAS_PADRAO: [&str; 40] = [
     "git_log",
     "ecosystem_run_script",
     "ecosystem_list_scripts",
-    // AIE-222: arquivos candidatos para uma implementação e consultas do grafo de código (o app é a
-    // porta única do grafo; o MCP `graphify` sai no AIE-223).
-    "code_search",
-    "code_node",
-    "code_path",
 ];
 
 /// Parâmetros do `search` (inglês → português do catálogo).
@@ -1066,25 +1043,38 @@ mod testes {
     }
 
     #[test]
-    fn padrao_expoe_as_tools_de_codigo_do_aie_222() {
-        for id in ["code_search", "code_node", "code_path"] {
-            assert!(EXPOSTAS_PADRAO.contains(&id), "{id} fora do padrão");
-            assert!(definicao_exposta_codigo(id).is_some(), "{id} sem definição");
-        }
-        // As outras tools `code_*` seguem indexadas, só pelo `tools_run`.
-        for id in ["code_impact", "code_graph_status", "code_graph_update"] {
+    fn padrao_nao_expoe_tools_de_modulos_opcionais_extraidos() {
+        for id in [
+            "sticky_create",
+            "sticky_list",
+            "focus_task_create",
+            "focus_task_list",
+            "focus_task_update",
+            "create_note_from_template",
+            "list_templates",
+            "get_template_schema",
+            "preview_template",
+            "code_search",
+            "code_node",
+            "code_path",
+            "code_impact",
+            "code_graph_status",
+            "code_graph_update",
+        ] {
             assert!(
                 !EXPOSTAS_PADRAO.contains(&id),
-                "{id} não devia estar exposta"
+                "{id} pertence a módulo opcional e não deve estar em EXPOSTAS_PADRAO"
             );
-            assert!(definicao_exposta_codigo(id).is_none());
         }
-        // `tools_run` continua aceitando os nomes: a tradução não mexe neles.
+        // `definicao_exposta_codigo` segue disponível para descrever as tools de código quando
+        // o módulo `grafo-codigo` está instalado ou no catálogo.
         for id in ["code_search", "code_node", "code_path"] {
+            assert!(definicao_exposta_codigo(id).is_some(), "{id} sem definição");
             let args =
                 json!({"request": "x", "terms": ["a"], "target": "t", "from": "a", "to": "b"});
             assert_eq!(traduzir(id, args.clone()), (id.to_string(), args));
         }
+        assert!(definicao_exposta_codigo("code_impact").is_none());
     }
 
     #[test]
@@ -1158,8 +1148,11 @@ mod testes {
     }
 
     #[test]
-    fn padrao_cobre_o_que_foi_pedido_no_aie_54() {
+    fn padrao_cobre_tools_nativas_do_aie_54() {
+        assert_eq!(EXPOSTAS_PADRAO.len(), 28);
         for id in [
+            "app_notificar",
+            "app_pedir_aprovacao",
             "kanban_get_board",
             "kanban_get_column",
             "kanban_get_ticket",
@@ -1172,11 +1165,10 @@ mod testes {
             "jira_add_comment",
             "jira_transition_issue",
             "propor_edicao_nota",
-            "sticky_create",
-            "focus_task_create",
-            "create_note_from_template",
             "fill_document",
             "create_email_draft",
+            "git_status",
+            "ecosystem_run_script",
         ] {
             assert!(EXPOSTAS_PADRAO.contains(&id), "{id} fora do padrão");
         }

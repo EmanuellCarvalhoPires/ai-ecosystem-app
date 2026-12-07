@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use crate::protecao::redigir_achado;
+use crate::protecao::{redigir_achado, Redator};
 use crate::texto::texto_seguro;
 
 /// Um resultado de busca, com as chaves na mesma ordem do plugin.
@@ -93,8 +93,17 @@ fn texto_do_campo(achado: &Achado, campo: &str) -> Option<String> {
 
 /// Resposta enxuta da busca: sem consulta e sem campos repetidos por resultado. Com `agrupar`,
 /// os trechos do mesmo arquivo viram um grupo só. Com `detalhe`, nada muda além da redação.
-pub fn enxugar(payload: &Payload, detalhe: bool, agrupar: bool) -> Value {
-    let redigidos: Vec<Achado> = payload.resultados.iter().map(redigir_achado).collect();
+pub fn enxugar(
+    payload: &Payload,
+    detalhe: bool,
+    agrupar: bool,
+    redator: Option<&Redator>,
+) -> Value {
+    let redigidos: Vec<Achado> = payload
+        .resultados
+        .iter()
+        .map(|a| redigir_achado(a, redator))
+        .collect();
     let Value::Object(mut saida) = payload.para_valor() else {
         return Value::Null;
     };
@@ -178,7 +187,7 @@ pub fn compactar(valor: &Value, topo: bool) -> Value {
 }
 
 /// Redige os segredos dos resultados de um payload já em JSON.
-fn redigir_payload(payload: &Value) -> Value {
+fn redigir_payload(payload: &Value, redator: Option<&Redator>) -> Value {
     let Value::Object(obj) = payload else {
         return payload.clone();
     };
@@ -188,7 +197,7 @@ fn redigir_payload(payload: &Value) -> Value {
     let novos: Vec<Value> = resultados
         .iter()
         .map(|r| match r {
-            Value::Object(o) => Value::Object(redigir_achado(o)),
+            Value::Object(o) => Value::Object(redigir_achado(o, redator)),
             outro => outro.clone(),
         })
         .collect();
@@ -202,8 +211,8 @@ fn resultado_texto(texto: String) -> Value {
 }
 
 /// Resultado da tool com o payload uma vez só, como texto JSON compacto e redigido.
-pub fn json_result(payload: &Value) -> Value {
-    let compacto = compactar(&redigir_payload(payload), true);
+pub fn json_result(payload: &Value, redator: Option<&Redator>) -> Value {
+    let compacto = compactar(&redigir_payload(payload, redator), true);
     resultado_texto(serde_json::to_string(&compacto).unwrap_or_default())
 }
 
@@ -220,18 +229,22 @@ fn campo_presente<'a>(achado: &'a Achado, campo: &str) -> Option<&'a Value> {
 /// Formata a leitura de conteúdo (`get_section`) com um cabeçalho curto e o texto cru quando algum
 /// resultado traz `conteudo` (ou quando `resultados` está vazio). Para listagens estruturais
 /// (`cabecalhos_disponiveis`, `simbolos_disponiveis`), volta a `json_result`.
-pub fn section_result(payload: &Payload, compacto: bool) -> Value {
+pub fn section_result(payload: &Payload, compacto: bool, redator: Option<&Redator>) -> Value {
     if !compacto {
-        return json_result(&payload.para_valor());
+        return json_result(&payload.para_valor(), redator);
     }
-    let resultados: Vec<Achado> = payload.resultados.iter().map(redigir_achado).collect();
+    let resultados: Vec<Achado> = payload
+        .resultados
+        .iter()
+        .map(|a| redigir_achado(a, redator))
+        .collect();
     let tem_conteudo = resultados
         .iter()
         .any(|r| matches!(r.get("conteudo"), Some(Value::String(_))));
     if !tem_conteudo && !resultados.is_empty() {
         let mut copia = payload.clone();
         copia.resultados = resultados;
-        return json_result(&copia.para_valor());
+        return json_result(&copia.para_valor(), redator);
     }
     if resultados.is_empty() {
         return resultado_texto(texto_zero_resultados(&payload.dicas));
@@ -280,14 +293,14 @@ fn re_quebras() -> &'static Regex {
 }
 
 /// Resultados no estilo ripgrep: "caminho:linha:trecho" (sem trecho: "caminho:linha" ou "caminho").
-pub fn format_ripgrep(resultados: &[Achado]) -> String {
+pub fn format_ripgrep(resultados: &[Achado], redator: Option<&Redator>) -> String {
     if resultados.is_empty() {
         return String::new();
     }
     resultados
         .iter()
         .map(|bruto| {
-            let r = redigir_achado(bruto);
+            let r = redigir_achado(bruto, redator);
             let caminho = texto_do_campo(&r, "caminho").unwrap_or_default();
             let linha_exibida = campo_presente(&r, "linha")
                 .or_else(|| campo_presente(&r, "secao_linha"))
@@ -316,11 +329,11 @@ pub fn format_ripgrep(resultados: &[Achado]) -> String {
 
 /// Texto compacto da busca. Sem resultados: "0 resultados" com as dicas. Com resultados: as linhas,
 /// "+N" quando há restantes (ou "+" se truncado) e as dicas ao final.
-pub fn ripgrep_result(payload: &Payload) -> Value {
+pub fn ripgrep_result(payload: &Payload, redator: Option<&Redator>) -> Value {
     if payload.resultados.is_empty() {
         return resultado_texto(texto_zero_resultados(&payload.dicas));
     }
-    let mut linhas = vec![format_ripgrep(&payload.resultados)];
+    let mut linhas = vec![format_ripgrep(&payload.resultados, redator)];
     let restantes = payload
         .restantes
         .unwrap_or_else(|| payload.total.saturating_sub(payload.resultados.len()));
@@ -371,7 +384,7 @@ mod testes {
 
     #[test]
     fn enxugar_sem_detalhe_tira_consulta_e_as_5_chaves() {
-        let out = enxugar(&payload_dois(), false, false);
+        let out = enxugar(&payload_dois(), false, false, None);
         assert!(out.get("consulta").is_none());
         assert_eq!(out["total"], 2);
         assert_eq!(out["tempo_ms"], 7);
@@ -386,15 +399,15 @@ mod testes {
     #[test]
     fn enxugar_com_detalhe_sai_igual() {
         let p = payload_dois();
-        assert_eq!(enxugar(&p, true, false), p.para_valor());
+        assert_eq!(enxugar(&p, true, false, None), p.para_valor());
     }
 
     #[test]
     fn enxugar_nao_altera_o_payload() {
         let p = payload_dois();
         let antes = p.clone();
-        enxugar(&p, false, true);
-        enxugar(&p, false, false);
+        enxugar(&p, false, true, None);
+        enxugar(&p, false, false, None);
         assert_eq!(p, antes);
     }
 
@@ -419,7 +432,7 @@ mod testes {
 
     #[test]
     fn agrupar_cria_um_grupo_por_arquivo() {
-        let out = enxugar(&payload_agrupar(), false, true);
+        let out = enxugar(&payload_agrupar(), false, true, None);
         let grupos = out["resultados"].as_array().unwrap();
         assert_eq!(grupos.len(), 2);
         assert_eq!(grupos[0]["caminho"], "a.ts");
@@ -442,7 +455,7 @@ mod testes {
             )],
             ..Payload::default()
         };
-        assert_eq!(enxugar(&p, true, true), p.para_valor());
+        assert_eq!(enxugar(&p, true, true, None), p.para_valor());
     }
 
     #[test]
@@ -479,11 +492,11 @@ mod testes {
     #[test]
     fn ripgrep_sem_trecho_sai_so_o_caminho_ou_caminho_e_linha() {
         assert_eq!(
-            format_ripgrep(&[achado(json!({"caminho": "a.md"}))]),
+            format_ripgrep(&[achado(json!({"caminho": "a.md"}))], None),
             "a.md"
         );
         assert_eq!(
-            format_ripgrep(&[achado(json!({"caminho": "a.md", "linha": 3}))]),
+            format_ripgrep(&[achado(json!({"caminho": "a.md", "linha": 3}))], None),
             "a.md:3"
         );
     }
@@ -491,13 +504,16 @@ mod testes {
     #[test]
     fn ripgrep_troca_quebras_por_espaco() {
         assert_eq!(
-            format_ripgrep(&[achado(
-                json!({"caminho": "a.md", "linha": 3, "trecho": "x\r\ny"})
-            )]),
+            format_ripgrep(
+                &[achado(
+                    json!({"caminho": "a.md", "linha": 3, "trecho": "x\r\ny"})
+                )],
+                None
+            ),
             "a.md:3:x y"
         );
         assert_eq!(
-            format_ripgrep(&[achado(json!({"caminho": "a.md", "trecho": "x"}))]),
+            format_ripgrep(&[achado(json!({"caminho": "a.md", "trecho": "x"}))], None),
             "a.md:1:x"
         );
     }
@@ -508,14 +524,14 @@ mod testes {
             dicas: vec!["tente menos termos".into()],
             ..Payload::default()
         };
-        let res = ripgrep_result(&p);
+        let res = ripgrep_result(&p, None);
         assert_eq!(texto_de(&res), "0 resultados\n- tente menos termos");
         assert!(res.get("structuredContent").is_none());
         let p = Payload {
             dicas: vec!["x".into()],
             ..Payload::default()
         };
-        assert_eq!(texto_de(&ripgrep_result(&p)), "0 resultados\n- x");
+        assert_eq!(texto_de(&ripgrep_result(&p, None)), "0 resultados\n- x");
     }
 
     fn um_resultado(total: usize) -> Payload {
@@ -528,7 +544,10 @@ mod testes {
 
     #[test]
     fn com_mais_resultados_que_os_devolvidos_a_ultima_linha_e_mais_n() {
-        assert_eq!(texto_de(&ripgrep_result(&um_resultado(5))), "a.md\n+4");
+        assert_eq!(
+            texto_de(&ripgrep_result(&um_resultado(5), None)),
+            "a.md\n+4"
+        );
     }
 
     #[test]
@@ -537,7 +556,7 @@ mod testes {
             restantes: Some(7),
             ..um_resultado(5)
         };
-        assert_eq!(texto_de(&ripgrep_result(&p)), "a.md\n+7");
+        assert_eq!(texto_de(&ripgrep_result(&p, None)), "a.md\n+7");
     }
 
     #[test]
@@ -546,7 +565,7 @@ mod testes {
             truncado: Some(true),
             ..um_resultado(1)
         };
-        assert_eq!(texto_de(&ripgrep_result(&p)), "a.md\n+");
+        assert_eq!(texto_de(&ripgrep_result(&p, None)), "a.md\n+");
     }
 
     #[test]
@@ -569,17 +588,20 @@ mod testes {
 
     #[test]
     fn json_result_emite_um_texto_compacto() {
-        let r = json_result(&json!({"total": 1, "resultados": [{"nome": "x"}]}));
+        let r = json_result(&json!({"total": 1, "resultados": [{"nome": "x"}]}), None);
         assert!(r.get("structuredContent").is_none());
         assert_eq!(r["content"].as_array().unwrap().len(), 1);
         assert!(!serde_json::to_string(&r).unwrap().contains("\\n"));
-        let r = json_result(&json!({"total": 0, "resultados": [], "dicas": []}));
+        let r = json_result(&json!({"total": 0, "resultados": [], "dicas": []}), None);
         assert_eq!(texto_de(&r), r#"{"total":0,"resultados":[]}"#);
     }
 
     #[test]
     fn json_result_redige_segredos() {
-        let r = json_result(&json!({"total": 1, "resultados": [{"trecho": "Bearer abc123xyz"}]}));
+        let r = json_result(
+            &json!({"total": 1, "resultados": [{"trecho": "Bearer abc123xyz"}]}),
+            None,
+        );
         assert!(texto_de(&r).contains("Bearer [REDIGIDO]"));
     }
 
@@ -594,11 +616,14 @@ mod testes {
             ..Payload::default()
         };
         assert_eq!(
-            texto_de(&section_result(&p, true)),
+            texto_de(&section_result(&p, true, None)),
             "=== n.md [Passos] L6-7 ===\n## Passos\nx\n\n- d"
         );
         let vazio = Payload::default();
-        assert_eq!(texto_de(&section_result(&vazio, true)), "0 resultados");
+        assert_eq!(
+            texto_de(&section_result(&vazio, true, None)),
+            "0 resultados"
+        );
     }
 
     #[test]

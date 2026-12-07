@@ -1,6 +1,6 @@
 //! Formatação de seções de notas de log: Solicitação e Resposta.
 
-use crate::redator::redigir;
+use crate::redator::{redigir_com_redator, Redator};
 use crate::titulo::{decodificar_uri, nome_base};
 use regex::Regex;
 use std::sync::LazyLock;
@@ -62,6 +62,15 @@ pub fn formatar_solicitacao(dados: &DadosSolicitacao) -> String {
 
 /// Formata a seção "Solicitação" anexando referências `![[...]]` de imagens extraídas.
 pub fn formatar_solicitacao_com_imagens(dados: &DadosSolicitacao, imagens_md: &[String]) -> String {
+    formatar_solicitacao_com_redator(dados, imagens_md, None)
+}
+
+/// Como [`formatar_solicitacao_com_imagens`], aceitando um redator opcional de valores do cofre.
+pub fn formatar_solicitacao_com_redator(
+    dados: &DadosSolicitacao,
+    imagens_md: &[String],
+    redator: Option<&Redator>,
+) -> String {
     let mut parts: Vec<String> = Vec::new();
 
     let texto_base = if !dados.texto_bruto.is_empty() {
@@ -69,7 +78,7 @@ pub fn formatar_solicitacao_com_imagens(dados: &DadosSolicitacao, imagens_md: &[
     } else {
         &dados.texto_usuario
     };
-    let mut source = redigir(texto_base);
+    let mut source = redigir_com_redator(texto_base, redator);
 
     // Filtra linhas que começam com quote ('>')
     let source_filtrado: Vec<&str> = source
@@ -119,7 +128,7 @@ pub fn formatar_solicitacao_com_imagens(dados: &DadosSolicitacao, imagens_md: &[
         &source
     };
 
-    let mut clean = redigir(texto_para_limpar);
+    let mut clean = redigir_com_redator(texto_para_limpar, redator);
     clean = RE_URL.replace_all(&clean, "").into_owned();
     clean = RE_ANEXO.replace_all(&clean, "").into_owned();
     clean = RE_OBSIDIAN_QUALQUER.replace_all(&clean, "").into_owned();
@@ -152,6 +161,15 @@ pub fn formatar_resposta(dados: &DadosResposta) -> String {
 
 /// Formata a seção "Resposta" anexando referências `![[...]]` de imagens geradas/retornadas.
 pub fn formatar_resposta_com_imagens(dados: &DadosResposta, imagens_md: &[String]) -> String {
+    formatar_resposta_com_redator(dados, imagens_md, None)
+}
+
+/// Como [`formatar_resposta_com_imagens`], aceitando um redator opcional de valores do cofre.
+pub fn formatar_resposta_com_redator(
+    dados: &DadosResposta,
+    imagens_md: &[String],
+    redator: Option<&Redator>,
+) -> String {
     let mut acoes = String::new();
     if !dados.arquivos_modificados.is_empty() {
         let arquivos_formatados: Vec<String> = dados
@@ -166,7 +184,7 @@ pub fn formatar_resposta_com_imagens(dados: &DadosResposta, imagens_md: &[String
     }
 
     let texto_completo = dados.textos_assistente.join("\n\n");
-    let full = redigir(texto_completo.trim());
+    let full = redigir_com_redator(texto_completo.trim(), redator);
     let base = if full.is_empty() {
         if !acoes.is_empty() {
             acoes

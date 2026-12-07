@@ -2,7 +2,8 @@
 // cofre travou, destravou ou um agrupamento mudou) e ao voltar o foco para a janela. Só traz
 // nomes, rótulos, sensibilidade e o valor dos campos visíveis, nunca segredos.
 import { useCallback, useEffect, useState } from "react";
-import { aoMudarEstado, mensagemDeErro } from "../../api";
+import { EVENTO_ESTADO, mensagemDeErro } from "../../api";
+import { useEventoTauri } from "../../estado/armazem";
 import { listarAgrupamentos, type AgrupamentoResumo } from "../../telas/segredos/apiAgrupamentos";
 
 export type CargaAgrupamentos =
@@ -37,20 +38,12 @@ export function useAgrupamentos(): { carga: CargaAgrupamentos; recarregar: () =>
     };
   }, [versao]);
 
+  useEventoTauri(EVENTO_ESTADO, recarregar);
+
   useEffect(() => {
-    let parar: (() => void) | null = null;
-    let vivo = true;
-    aoMudarEstado(() => recarregar())
-      .then((p) => {
-        if (vivo) parar = p;
-        else p();
-      })
-      .catch(() => undefined);
     const aoFocar = () => recarregar();
     window.addEventListener("focus", aoFocar);
     return () => {
-      vivo = false;
-      parar?.();
       window.removeEventListener("focus", aoFocar);
     };
   }, [recarregar]);

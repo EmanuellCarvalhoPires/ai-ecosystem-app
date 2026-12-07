@@ -1,44 +1,39 @@
 //! Comandos da tela Kanban: quadros, tickets, movimento de cards, anexos, vínculos e edição.
-//!
-//! Leitura funciona em qualquer rota; gravação só quando o módulo Kanban está na rota
-//! Serviço (o app é o dono dos arquivos).
 
-use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, File};
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError};
-use std::time::UNIX_EPOCH;
 
-use ai_ecosystem_core::rotas::Destino;
-use ai_ecosystem_index::parser::analisar_nota;
+use ai_ecosystem_core::config::ConfigKanban;
+use ai_ecosystem_kanban::anexos::{
+    ler_anexo_no_disco, resolver_anexo_no_disco, LIMITE_ANEXO_BYTES,
+};
 use ai_ecosystem_kanban::chaves::rotulo_do_quadro;
 use ai_ecosystem_kanban::colunas::ColunaNova;
 use ai_ecosystem_kanban::dados_plugin::DadosPlugin;
 use ai_ecosystem_kanban::edicoes::CamposTicket;
 use ai_ecosystem_kanban::jira::{
-    analisar_referencias_jira, carregar_instancias_jira, carregar_prefixos_jira,
-    resolver_referencia_jira, ErroResolucaoJira, InstanciaJira, MapaPrefixos, MotivoEscolhaJira,
-    OrigemResolucaoJira, ResolucaoReferenciaJira,
+    carregar_instancias_jira, carregar_prefixos_jira, resolver_linhas_jira, LinhaReferenciaJira,
+    ResultadoAtualizacaoJira, TicketJiraImportado,
 };
 use ai_ecosystem_kanban::modulo::ModuloKanban;
+use ai_ecosystem_kanban::notas_vinculo::{
+    caminho_eh_quadro, listar_notas_para_vinculo, NotaResumo,
+};
 use ai_ecosystem_kanban::operacoes::{AcaoChecklist, AlvoChecklist};
 use ai_ecosystem_kanban::quadro::montar_link_de_coluna;
 use ai_ecosystem_kanban::servico::{
-    dobrar_texto, eh_conteudo_de_quadro, AlteracoesTicket, OpcoesNovoTicket, ResultadoBuscaTicket,
-    ResumoQuadro, ServicoKanban, TicketCriado,
+    AlteracoesTicket, OpcoesNovoTicket, ResultadoBuscaTicket, ResumoQuadro, ServicoKanban,
+    TicketCriado,
 };
 use ai_ecosystem_kanban::skills::SkillDescoberta;
 use ai_ecosystem_kanban::ticket::Agora;
 use ai_ecosystem_kanban::tipos::{
-    CampoPersonalizado, Card, Quadro, SkillsFavoritas, Ticket, TipoVinculo, PASTA_ANEXOS,
+    CampoPersonalizado, Card, Quadro, SkillsFavoritas, Ticket, TipoVinculo,
 };
 use ai_ecosystem_logs::atividade::{
     agora_ms as atividade_agora_ms, avaliar_log, AtividadeLog, LimitesAtividade,
 };
-use ai_ecosystem_notas::caminho::resolver_no_cofre;
-use serde::Serialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use super::notas::{em_segundo_plano, pasta_do_cofre};
@@ -47,42 +42,73 @@ use super::{texto, EstadoApp};
 /// Erro devolvido quando o módulo Kanban não está aberto.
 const ERRO_MODULO_FECHADO: &str = "O módulo Kanban não está aberto. Destrave o app.";
 
-/// Limite máximo de bytes por anexo lido ou enviado pela interface (50 MB).
-const LIMITE_ANEXO_BYTES: usize = 50 * 1024 * 1024;
-
-/// Quantidade máxima de bytes lidos no cabeçalho para detectar quadros ou extrair trecho.
-const BYTES_CABECALHO_QUADRO: usize = 4096;
-const BYTES_LEITURA_TRECHO: usize = 8192;
-
 /// Módulo Kanban aberto no momento.
 fn modulo(estado: &EstadoApp) -> Result<Arc<ModuloKanban>, String> {
     estado
-        .alca_kanban
+        .alcas
+        .kanban
         .obter()
         .ok_or_else(|| ERRO_MODULO_FECHADO.to_string())
 }
 
-/// O app é o único escritor dos quadros.
-fn verificar_rota(rota: Destino) -> Result<(), String> {
-    let _ = rota;
-    Ok(())
+/// Estado atual do módulo `ai-kanban` exposto para a interface.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct EstadoKanban {
+    pub quadros: usize,
+    pub tools: usize,
+    pub ultimo_erro: Option<String>,
 }
 
-/// Recusa a gravação quando o módulo não está na rota Serviço.
-fn exigir_servico(m: &ModuloKanban) -> Result<(), String> {
-    verificar_rota(m.rota_atual())
-}
-
-/// Nome da rota como a interface o recebe.
-fn nome_rota(destino: Destino) -> &'static str {
-    match destino {
-        Destino::Plugin => "plugin",
-        Destino::Sombra => "sombra",
-        Destino::Servico => "servico",
+pub(crate) fn montar_estado_kanban(alca_kanban: &ai_ecosystem_kanban::AlcaKanban) -> EstadoKanban {
+    let Some(valor) = alca_kanban.estado() else {
+        return EstadoKanban {
+            quadros: 0,
+            tools: 0,
+            ultimo_erro: None,
+        };
+    };
+    let usize_campo = |chave: &str| -> usize {
+        valor
+            .get(chave)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or(0)
+    };
+    EstadoKanban {
+        quadros: usize_campo("quadros"),
+        tools: usize_campo("tools"),
+        ultimo_erro: valor
+            .get("ultimo_erro")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
     }
 }
 
-/// Serviço do módulo, para leitura (qualquer rota).
+#[tauri::command]
+pub async fn estado_kanban(estado: State<'_, EstadoApp>) -> Result<EstadoKanban, String> {
+    let alca = Arc::clone(&estado.alcas.kanban);
+    em_segundo_plano(move || Ok(montar_estado_kanban(&alca))).await
+}
+
+#[tauri::command]
+pub async fn config_kanban(estado: State<'_, EstadoApp>) -> Result<ConfigKanban, String> {
+    estado.servico.lock().await.kanban().map_err(texto)
+}
+
+#[tauri::command]
+pub async fn definir_config_kanban(
+    estado: State<'_, EstadoApp>,
+    config: ConfigKanban,
+) -> Result<ConfigKanban, String> {
+    estado
+        .servico
+        .lock()
+        .await
+        .definir_kanban(config)
+        .map_err(texto)
+}
+
+/// Serviço do módulo, para leitura.
 fn servico_leitura(estado: &EstadoApp) -> Result<Arc<ServicoKanban>, String> {
     let m = modulo(estado)?;
     Ok(m.servico_para_interface().0)
@@ -95,74 +121,9 @@ pub(crate) fn servico_para_busca(estado: &EstadoApp) -> Option<Arc<ServicoKanban
     servico_leitura(estado).ok()
 }
 
-/// Serviço do módulo, para gravação (só na rota Serviço).
+/// Serviço do módulo, para gravação.
 fn servico_gravacao(estado: &EstadoApp) -> Result<Arc<ServicoKanban>, String> {
-    let m = modulo(estado)?;
-    exigir_servico(&m)?;
-    Ok(m.servico_para_interface().0)
-}
-
-/// Lê no máximo `limite` bytes de um arquivo como UTF-8 com substituição de bytes inválidos.
-fn ler_inicio_arquivo(caminho: &Path, limite: usize) -> Result<String, String> {
-    let mut arquivo = File::open(caminho).map_err(texto)?;
-    let mut buf = vec![0u8; limite];
-    let mut total = 0usize;
-    while total < limite {
-        let lidos = arquivo.read(&mut buf[total..]).map_err(texto)?;
-        if lidos == 0 {
-            break;
-        }
-        total += lidos;
-    }
-    Ok(String::from_utf8_lossy(&buf[..total]).into_owned())
-}
-
-/// Valida que o caminho relativo fica estritamente dentro de `.ai-kanban/anexos/`.
-fn validar_caminho_anexo(caminho: &str) -> Result<String, String> {
-    let bruto = caminho.trim();
-    if bruto.is_empty() || bruto.starts_with('/') || bruto.starts_with('\\') {
-        return Err("Caminho de anexo fora da pasta de anexos.".to_string());
-    }
-    let bytes = bruto.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return Err("Caminho de anexo fora da pasta de anexos.".to_string());
-    }
-
-    let mut segmentos: Vec<&str> = Vec::new();
-    for seg in bruto.split(['/', '\\']) {
-        match seg {
-            "" | "." => {}
-            ".." => return Err("Caminho de anexo fora da pasta de anexos.".to_string()),
-            s => segmentos.push(s),
-        }
-    }
-
-    let mut esperado = PASTA_ANEXOS.split('/');
-    let p0 = esperado.next().unwrap_or(".ai-kanban");
-    let p1 = esperado.next().unwrap_or("anexos");
-    if segmentos.len() > 2 && segmentos[0] == p0 && segmentos[1] == p1 {
-        Ok(segmentos.join("/"))
-    } else {
-        Err("Caminho de anexo fora da pasta de anexos.".to_string())
-    }
-}
-
-/// Resolve um anexo já existente no disco e confirma por caminho canônico que está dentro de `.ai-kanban/anexos`.
-fn resolver_anexo_no_disco(raiz_cofre: &Path, caminho: &str) -> Result<PathBuf, String> {
-    let rel = validar_caminho_anexo(caminho)?;
-    let pasta_anexos = raiz_cofre.join(".ai-kanban").join("anexos");
-    let raiz_canonica =
-        fs::canonicalize(&pasta_anexos).map_err(|_| format!("Anexo não encontrado: {caminho}"))?;
-    let mut candidato = raiz_cofre.to_path_buf();
-    for seg in rel.split('/') {
-        candidato.push(seg);
-    }
-    let real =
-        fs::canonicalize(&candidato).map_err(|_| format!("Anexo não encontrado: {caminho}"))?;
-    if !real.starts_with(&raiz_canonica) || !real.is_file() {
-        return Err("Caminho de anexo fora da pasta de anexos.".to_string());
-    }
-    Ok(real)
+    servico_leitura(estado)
 }
 
 /// Decodifica texto percent-encoded (UTF-8) vindo de cabeçalhos HTTP do IPC.
@@ -191,325 +152,24 @@ fn decodificar_cabecalho(bruto: &str) -> Result<String, String> {
     String::from_utf8(saida).map_err(|_| "Cabeçalho com sequência UTF-8 inválida.".to_string())
 }
 
-/// Extrai tags declaradas no frontmatter (`tags` ou `tag`), sem `#`, sem duplicatas.
-fn tags_do_frontmatter(frontmatter: Option<&serde_json::Map<String, Value>>) -> Vec<String> {
-    let Some(fm) = frontmatter else {
-        return Vec::new();
-    };
-    let valor = fm
-        .get("tags")
-        .filter(|v| !v.is_null())
-        .or_else(|| fm.get("tag").filter(|v| !v.is_null()));
-    let Some(valor) = valor else {
-        return Vec::new();
-    };
-
-    let mut brutos: Vec<String> = Vec::new();
-    match valor {
-        Value::Array(itens) => {
-            for item in itens {
-                if let Some(s) = item.as_str() {
-                    brutos.push(s.to_string());
-                }
-            }
-        }
-        Value::String(s) => {
-            for parte in s.split(|c: char| c.is_whitespace() || c == ',') {
-                if !parte.is_empty() {
-                    brutos.push(parte.to_string());
-                }
-            }
-        }
-        _ => {}
-    }
-
-    let mut vistas = HashSet::new();
-    let mut saida = Vec::new();
-    for item in brutos {
-        let limpa = item.trim().trim_start_matches('#');
-        if limpa.is_empty() {
-            continue;
-        }
-        if vistas.insert(limpa.to_lowercase()) {
-            saida.push(limpa.to_string());
-        }
-    }
-    saida
-}
-
-/// Remove a marcação Markdown de uma linha de texto para compor o trecho de resumo da nota.
-fn limpar_marcacao_markdown(linha: &str) -> String {
-    let mut s = linha.trim_start();
-    while let Some(resto) = s.strip_prefix('>') {
-        s = resto.strip_prefix(' ').unwrap_or(resto).trim_start();
-    }
-
-    // Marcador de lista não ordenada (`- `, `* `, `+ `) ou ordenada (`1. `, `1) `).
-    if let Some(resto) = s
-        .strip_prefix("- ")
-        .or_else(|| s.strip_prefix("* "))
-        .or_else(|| s.strip_prefix("+ "))
-    {
-        s = resto;
-    } else {
-        let digitos = s.bytes().take_while(|b| b.is_ascii_digit()).count();
-        if digitos > 0 {
-            let apos = &s[digitos..];
-            if let Some(resto) = apos.strip_prefix(". ").or_else(|| apos.strip_prefix(") ")) {
-                s = resto;
-            }
-        }
-    }
-    if let Some(resto) = s
-        .strip_prefix("[ ] ")
-        .or_else(|| s.strip_prefix("[x] "))
-        .or_else(|| s.strip_prefix("[X] "))
-    {
-        s = resto;
-    }
-
-    // Remove embeds `![[...]]` e imagens `![alt](url)`.
-    let mut sem_embeds = String::with_capacity(s.len());
-    let mut resto = s;
-    while !resto.is_empty() {
-        if resto.starts_with("![[") {
-            if let Some(fim) = resto.find("]]") {
-                resto = &resto[fim + 2..];
-                continue;
-            }
-        }
-        if resto.starts_with("![") {
-            if let Some(meio) = resto[2..].find("](") {
-                let apos_meio = &resto[2 + meio + 2..];
-                if let Some(fim) = apos_meio.find(')') {
-                    resto = &apos_meio[fim + 1..];
-                    continue;
-                }
-            }
-        }
-        if resto.starts_with("[[") {
-            if let Some(fim) = resto[2..].find("]]") {
-                let interno = &resto[2..2 + fim];
-                let exibicao = if let Some((_, alias)) = interno.split_once('|') {
-                    alias.trim().to_string()
-                } else {
-                    let sem_ancora = interno.split('#').next().unwrap_or(interno);
-                    let base = sem_ancora.rsplit('/').next().unwrap_or(sem_ancora);
-                    base.strip_suffix(".md")
-                        .or_else(|| base.strip_suffix(".MD"))
-                        .unwrap_or(base)
-                        .trim()
-                        .to_string()
-                };
-                sem_embeds.push_str(&exibicao);
-                resto = &resto[2 + fim + 2..];
-                continue;
-            }
-        }
-        if resto.starts_with('[') {
-            if let Some(meio) = resto[1..].find("](") {
-                let texto_link = &resto[1..1 + meio];
-                let apos_meio = &resto[1 + meio + 2..];
-                if let Some(fim) = apos_meio.find(')') {
-                    sem_embeds.push_str(texto_link);
-                    resto = &apos_meio[fim + 1..];
-                    continue;
-                }
-            }
-        }
-        let Some(ch) = resto.chars().next() else {
-            break;
-        };
-        sem_embeds.push(ch);
-        resto = &resto[ch.len_utf8()..];
-    }
-
-    // Remove tags HTML simples e marcas de ênfase / código inline.
-    let mut limpo = String::with_capacity(sem_embeds.len());
-    let mut em_tag = false;
-    let chars: Vec<char> = sem_embeds.chars().collect();
-    let mut i = 0usize;
-    while i < chars.len() {
-        let c = chars[i];
-        if em_tag {
-            if c == '>' {
-                em_tag = false;
-            }
-            i += 1;
-            continue;
-        }
-        if c == '<' && chars[i + 1..].contains(&'>') {
-            em_tag = true;
-            i += 1;
-            continue;
-        }
-        if i + 1 < chars.len()
-            && ((c == '*' && chars[i + 1] == '*')
-                || (c == '_' && chars[i + 1] == '_')
-                || (c == '~' && chars[i + 1] == '~')
-                || (c == '=' && chars[i + 1] == '='))
-        {
-            i += 2;
-            continue;
-        }
-        if c == '*' || c == '`' {
-            i += 1;
-            continue;
-        }
-        limpo.push(c);
-        i += 1;
-    }
-
-    limpo.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn eh_cabecalho_markdown(linha: &str) -> bool {
-    let hashes = linha.bytes().take_while(|b| *b == b'#').count();
-    if !(1..=6).contains(&hashes) {
-        return false;
-    }
-    let resto = &linha[hashes..];
-    resto.is_empty() || resto.starts_with(char::is_whitespace)
-}
-
-fn eh_regra_horizontal(linha: &str) -> bool {
-    let sem_espacos: String = linha.chars().filter(|c| !c.is_whitespace()).collect();
-    sem_espacos.chars().count() >= 3
-        && (sem_espacos.chars().all(|c| c == '-')
-            || sem_espacos.chars().all(|c| c == '*')
-            || sem_espacos.chars().all(|c| c == '_'))
-}
-
-fn pular_frontmatter(texto: &str) -> &str {
-    let sem_bom = texto.strip_prefix('\u{feff}').unwrap_or(texto);
-    let apos_abertura = if let Some(r) = sem_bom.strip_prefix("---\r\n") {
-        r
-    } else if let Some(r) = sem_bom.strip_prefix("---\n") {
-        r
-    } else {
-        return sem_bom;
-    };
-
-    if let Some(r) = apos_abertura
-        .strip_prefix("---\r\n")
-        .or_else(|| apos_abertura.strip_prefix("---\n"))
-        .or_else(|| (apos_abertura == "---").then_some(""))
-    {
-        return r;
-    }
-
-    let mut offset = 0usize;
-    for linha in apos_abertura.split_inclusive('\n') {
-        let limpa = linha.trim_end_matches(['\r', '\n']);
-        offset += linha.len();
-        if limpa == "---" {
-            return &apos_abertura[offset..];
-        }
-    }
-    sem_bom
-}
-
-/// Primeira linha de texto útil de uma nota, ignorando frontmatter, títulos, tabelas,
-/// blocos de código e comentários `%%`, limitada a `limite` caracteres e sem marcação Markdown.
-fn trecho_da_nota(conteudo: &str, limite: usize) -> String {
-    let corpo = pular_frontmatter(conteudo);
-    let mut em_bloco_codigo = false;
-    let mut em_comentario_obsidian = false;
-    let mut em_comentario_html = false;
-
-    for bruta in corpo.split('\n') {
-        let linha = bruta.strip_suffix('\r').unwrap_or(bruta).trim();
-        if linha.starts_with("```") || linha.starts_with("~~~") {
-            em_bloco_codigo = !em_bloco_codigo;
-            continue;
-        }
-        if em_bloco_codigo {
-            continue;
-        }
-        if em_comentario_obsidian {
-            if linha.contains("%%") {
-                em_comentario_obsidian = false;
-            }
-            continue;
-        }
-        if let Some(resto) = linha.strip_prefix("%%") {
-            if !resto.contains("%%") {
-                em_comentario_obsidian = true;
-            }
-            continue;
-        }
-        if em_comentario_html {
-            if linha.contains("-->") {
-                em_comentario_html = false;
-            }
-            continue;
-        }
-        if let Some(resto) = linha.strip_prefix("<!--") {
-            if !resto.contains("-->") {
-                em_comentario_html = true;
-            }
-            continue;
-        }
-        if linha.is_empty()
-            || eh_cabecalho_markdown(linha)
-            || eh_regra_horizontal(linha)
-            || linha.starts_with('|')
-        {
-            continue;
-        }
-
-        let limpo = limpar_marcacao_markdown(linha);
-        if limpo.is_empty() {
-            continue;
-        }
-        if limpo.chars().count() <= limite {
-            return limpo;
-        }
-        let mut cortado: String = limpo.chars().take(limite.saturating_sub(1)).collect();
-        cortado = cortado.trim_end().to_string();
-        if limite > 0 {
-            cortado.push('…');
-        }
-        return cortado;
-    }
-
-    String::new()
-}
-
-/// Lista de quadros com a rota do módulo e se a tela pode editar.
+/// Lista de quadros do cofre.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListaQuadros {
-    pub rota: String,
-    pub editavel: bool,
     pub quadros: Vec<ResumoQuadro>,
     pub aviso: Option<String>,
 }
 
-/// Configuração efetiva da tela Kanban: rota, edição, usuário, etiquetas, campos e favoritas.
+/// Configuração efetiva da tela Kanban: usuário, etiquetas, campos e favoritas.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigKanbanTela {
-    pub rota: String,
-    pub editavel: bool,
     pub aviso: Option<String>,
     pub usuario_ativo: String,
     pub cores_etiquetas: BTreeMap<String, String>,
     pub campos_personalizados: Vec<CampoPersonalizado>,
     pub favoritas: SkillsFavoritas,
     pub exibir_badge_descricao: bool,
-}
-
-/// Resumo de nota do cofre para seletores de vínculos (notas e logs).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NotaResumo {
-    pub caminho: String,
-    pub titulo: String,
-    pub pasta: String,
-    pub modificado_ms: i64,
-    pub trecho: String,
-    pub tags: Vec<String>,
 }
 
 /// Alterações que a gaveta do ticket pode pedir.
@@ -534,8 +194,6 @@ pub struct EdicaoTicket {
     pub cor_capa: Option<String>,
 }
 
-use serde::Deserialize;
-
 /// Informa rapidamente se uma nota `.md` do cofre é um quadro Kanban (`kanban-plugin` no frontmatter).
 #[tauri::command]
 pub async fn kanban_eh_quadro(
@@ -545,32 +203,20 @@ pub async fn kanban_eh_quadro(
     let Ok(servico) = servico_leitura(&estado) else {
         return Ok(false);
     };
-    let raiz = servico.cofre().raiz().to_path_buf();
-    let resultado = em_segundo_plano(move || {
-        let Ok(real) = resolver_no_cofre(&raiz, &caminho) else {
-            return Ok(false);
-        };
-        let Ok(cabecalho) = ler_inicio_arquivo(&real, BYTES_CABECALHO_QUADRO) else {
-            return Ok(false);
-        };
-        Ok(eh_conteudo_de_quadro(&cabecalho))
-    })
-    .await
-    .unwrap_or(false);
+    let resultado = em_segundo_plano(move || Ok(caminho_eh_quadro(servico.cofre(), &caminho)))
+        .await
+        .unwrap_or(false);
     Ok(resultado)
 }
 
-/// Configuração efetiva da tela Kanban (rota, usuário ativo, cores, campos e skills favoritas).
+/// Configuração efetiva da tela Kanban (usuário ativo, cores, campos e skills favoritas).
 #[tauri::command]
 pub async fn kanban_config(estado: State<'_, EstadoApp>) -> Result<ConfigKanbanTela, String> {
     let m = modulo(&estado)?;
     em_segundo_plano(move || {
         let (servico, aviso) = m.servico_para_interface();
-        let rota = m.rota_atual();
         let dados = DadosPlugin::carregar(&servico);
         Ok(ConfigKanbanTela {
-            rota: nome_rota(rota).to_string(),
-            editavel: rota == Destino::Servico,
             aviso,
             usuario_ativo: servico.config().usuario_ativo.clone(),
             cores_etiquetas: dados.cores_etiquetas,
@@ -582,16 +228,13 @@ pub async fn kanban_config(estado: State<'_, EstadoApp>) -> Result<ConfigKanbanT
     .await
 }
 
-/// Quadros Kanban do cofre, com a rota atual do módulo.
+/// Quadros Kanban do cofre.
 #[tauri::command]
 pub async fn kanban_quadros(estado: State<'_, EstadoApp>) -> Result<ListaQuadros, String> {
     let m = modulo(&estado)?;
     em_segundo_plano(move || {
         let (servico, aviso) = m.servico_para_interface();
-        let rota = m.rota_atual();
         Ok(ListaQuadros {
-            rota: nome_rota(rota).to_string(),
-            editavel: rota == Destino::Servico,
             quadros: servico.listar_quadros(),
             aviso,
         })
@@ -606,17 +249,14 @@ pub async fn kanban_quadro(
     caminho: String,
 ) -> Result<Quadro, String> {
     let m = modulo(&estado)?;
-    // AIE-94: ao abrir o quadro (só na rota Serviço, em que o app é o dono do arquivo), o que ainda
-    // estiver na seção `## Arquivados` vai para as notas dos tickets e o `.md` fica sem ela.
-    let pode_migrar = m.rota_atual() == Destino::Servico;
+    // AIE-94: ao abrir o quadro, o que ainda estiver na seção `## Arquivados` vai para as notas
+    // dos tickets e o `.md` fica sem ela.
     let servico = m.servico_para_interface().0;
     em_segundo_plano(move || {
         let agora = Agora::agora();
-        if pode_migrar {
-            if let Err(erro) = servico.migrar_arquivados_do_quadro(&caminho, &agora) {
-                // O quadro abre mesmo assim: a seção antiga continua intacta e a migração é refeita.
-                eprintln!("Não foi possível migrar os arquivados de \"{caminho}\": {erro}");
-            }
+        if let Err(erro) = servico.migrar_arquivados_do_quadro(&caminho, &agora) {
+            // O quadro abre mesmo assim: a seção antiga continua intacta e a migração é refeita.
+            eprintln!("Não foi possível migrar os arquivados de \"{caminho}\": {erro}");
         }
         servico
             .obter_quadro_com_agora(&caminho, &agora)
@@ -668,14 +308,6 @@ pub async fn kanban_buscar_tickets(
     em_segundo_plano(move || Ok(servico.buscar_tickets(&consulta, limite))).await
 }
 
-struct CandidataNota {
-    caminho: String,
-    titulo: String,
-    pasta: String,
-    modificado_ms: i64,
-    tags: Vec<String>,
-}
-
 /// Lista notas `.md` do cofre, mais novas primeiro, filtrando por consulta sem acento e tag do frontmatter.
 #[tauri::command]
 pub async fn kanban_listar_notas(
@@ -685,108 +317,15 @@ pub async fn kanban_listar_notas(
     limite: usize,
 ) -> Result<Vec<NotaResumo>, String> {
     let servico = servico_leitura(&estado)?;
-    let alca_busca = Arc::clone(&estado.alca_busca);
+    let alca_busca = Arc::clone(&estado.alcas.busca);
     em_segundo_plano(move || {
-        let raiz = servico.cofre().raiz().to_path_buf();
-        let mut candidatas: Vec<CandidataNota> = if let Some(lista) = alca_busca.ler(|indice| {
-            indice
-                .notas()
-                .map(|nota| {
-                    let caminho = nota.arquivo.caminho.clone();
-                    let pasta = caminho
-                        .rsplit_once('/')
-                        .map(|(p, _)| p.to_string())
-                        .unwrap_or_default();
-                    CandidataNota {
-                        caminho,
-                        titulo: nota.arquivo.nome.clone(),
-                        pasta,
-                        modificado_ms: nota.arquivo.mtime_ms,
-                        tags: tags_do_frontmatter(nota.meta.frontmatter.as_ref()),
-                    }
-                })
-                .collect::<Vec<_>>()
-        }) {
-            lista
-        } else {
-            servico
-                .cofre()
-                .listar_markdown()
-                .into_iter()
-                .map(|caminho| {
-                    let abs = raiz.join(&caminho);
-                    let modificado_ms = fs::metadata(&abs)
-                        .ok()
-                        .and_then(|m| m.modified().ok())
-                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-                    let tags = ler_inicio_arquivo(&abs, BYTES_LEITURA_TRECHO)
-                        .ok()
-                        .map(|txt| tags_do_frontmatter(analisar_nota(&txt).frontmatter.as_ref()))
-                        .unwrap_or_default();
-                    let (pasta, nome_arq) = caminho
-                        .rsplit_once('/')
-                        .map(|(p, n)| (p.to_string(), n))
-                        .unwrap_or((String::new(), caminho.as_str()));
-                    let titulo = nome_arq
-                        .strip_suffix(".md")
-                        .or_else(|| nome_arq.strip_suffix(".MD"))
-                        .unwrap_or(nome_arq)
-                        .to_string();
-                    CandidataNota {
-                        caminho,
-                        titulo,
-                        pasta,
-                        modificado_ms,
-                        tags,
-                    }
-                })
-                .collect()
-        };
-
-        if let Some(ref tag_filtro) = tag {
-            let alvo = tag_filtro.trim().trim_start_matches('#').to_lowercase();
-            if !alvo.is_empty() {
-                candidatas.retain(|c| c.tags.iter().any(|t| t.to_lowercase() == alvo));
-            }
-        }
-
-        let consulta_limpa = dobrar_texto(consulta.trim());
-        if !consulta_limpa.is_empty() {
-            let termos: Vec<&str> = consulta_limpa.split_whitespace().collect();
-            candidatas.retain(|c| {
-                let alvo = format!(
-                    "{} {} {}",
-                    dobrar_texto(&c.titulo),
-                    dobrar_texto(&c.pasta),
-                    dobrar_texto(&c.caminho)
-                );
-                termos.iter().all(|t| alvo.contains(t))
-            });
-        }
-
-        candidatas.sort_by(|a, b| {
-            b.modificado_ms
-                .cmp(&a.modificado_ms)
-                .then_with(|| a.caminho.cmp(&b.caminho))
-        });
-        candidatas.truncate(limite);
-
-        let mut saida = Vec::with_capacity(candidatas.len());
-        for cand in candidatas {
-            let trecho = ler_inicio_arquivo(&raiz.join(&cand.caminho), BYTES_LEITURA_TRECHO)
-                .map(|txt| trecho_da_nota(&txt, 100))
-                .unwrap_or_default();
-            saida.push(NotaResumo {
-                caminho: cand.caminho,
-                titulo: cand.titulo,
-                pasta: cand.pasta,
-                modificado_ms: cand.modificado_ms,
-                trecho,
-                tags: cand.tags,
-            });
-        }
-        Ok(saida)
+        Ok(listar_notas_para_vinculo(
+            servico.cofre(),
+            Some(&alca_busca),
+            &consulta,
+            tag.as_deref(),
+            limite,
+        ))
     })
     .await
 }
@@ -818,12 +357,7 @@ pub async fn kanban_ler_anexo(
     let servico = servico_leitura(&estado)?;
     let raiz = servico.cofre().raiz().to_path_buf();
     em_segundo_plano(move || {
-        let real = resolver_anexo_no_disco(&raiz, &caminho)?;
-        let metadados = fs::metadata(&real).map_err(texto)?;
-        if metadados.len() > LIMITE_ANEXO_BYTES as u64 {
-            return Err("O arquivo tem mais de 50 MB e não pode ser lido.".to_string());
-        }
-        let bytes = fs::read(&real).map_err(texto)?;
+        let bytes = ler_anexo_no_disco(&raiz, &caminho)?;
         Ok(tauri::ipc::Response::new(bytes))
     })
     .await
@@ -1811,118 +1345,6 @@ pub async fn kanban_skills_favoritar(
     .await
 }
 
-/// Linha de referência Jira analisada e resolvida para o diálogo de importação.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LinhaReferenciaJira {
-    pub chave: String,
-    pub instancia: Option<String>,
-    pub origem: Option<String>,
-    pub status: String,
-    pub candidatas: Vec<String>,
-    pub erro: Option<String>,
-}
-
-/// Resultado da importação de uma issue Jira para o quadro.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TicketJiraImportado {
-    pub ticket: Ticket,
-    pub created: bool,
-}
-
-/// Falha individual ao atualizar tickets do Jira no quadro.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FalhaAtualizacaoJira {
-    pub key: String,
-    pub error: String,
-}
-
-/// Resumo da atualização em lote dos tickets do Jira de um quadro.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResultadoAtualizacaoJira {
-    pub updated: usize,
-    pub failed: Vec<FalhaAtualizacaoJira>,
-}
-
-fn resolver_linhas_jira(
-    texto: &str,
-    instancias: &[InstanciaJira],
-    prefixos: &MapaPrefixos,
-) -> Vec<LinhaReferenciaJira> {
-    analisar_referencias_jira(texto)
-        .into_iter()
-        .map(
-            |referencia| match resolver_referencia_jira(&referencia, instancias, prefixos) {
-                ResolucaoReferenciaJira::Resolved {
-                    ref_jira,
-                    instance,
-                    source,
-                } => LinhaReferenciaJira {
-                    chave: ref_jira.key.unwrap_or(ref_jira.raw),
-                    instancia: Some(instance.name),
-                    origem: Some(
-                        match source {
-                            OrigemResolucaoJira::Url => "url",
-                            OrigemResolucaoJira::Prefix => "prefixo",
-                        }
-                        .to_string(),
-                    ),
-                    status: "resolvida".to_string(),
-                    candidatas: Vec::new(),
-                    erro: None,
-                },
-                ResolucaoReferenciaJira::Choose {
-                    ref_jira,
-                    reason,
-                    candidates,
-                } => LinhaReferenciaJira {
-                    chave: ref_jira.key.unwrap_or(ref_jira.raw),
-                    instancia: None,
-                    origem: Some(
-                        match reason {
-                            MotivoEscolhaJira::Ambiguous => "ambigua",
-                            MotivoEscolhaJira::Unknown => "desconhecida",
-                        }
-                        .to_string(),
-                    ),
-                    status: "escolher".to_string(),
-                    candidatas: candidates.into_iter().map(|c| c.name).collect(),
-                    erro: None,
-                },
-                ResolucaoReferenciaJira::Error { ref_jira, error } => {
-                    let msg = match error {
-                    ErroResolucaoJira::UrlWithoutKey => {
-                        "A URL não traz a chave de um ticket.".to_string()
-                    }
-                    ErroResolucaoJira::UnknownHost => format!(
-                        "Nenhuma instância do cofre usa o endereço {}.",
-                        ref_jira.host.as_deref().unwrap_or("")
-                    ),
-                    ErroResolucaoJira::NoInstances => {
-                        "Nenhuma instância do Jira no cofre (notas com a tag atlassian/instance)."
-                            .to_string()
-                    }
-                    ErroResolucaoJira::InvalidToken => {
-                        format!("\"{}\" não parece um ticket do Jira.", ref_jira.raw)
-                    }
-                };
-                    LinhaReferenciaJira {
-                        chave: ref_jira.key.unwrap_or(ref_jira.raw),
-                        instancia: None,
-                        origem: None,
-                        status: "erro".to_string(),
-                        candidatas: Vec::new(),
-                        erro: Some(msg),
-                    }
-                }
-            },
-        )
-        .collect()
-}
-
 /// Analisa texto livre (URLs e chaves Jira) e resolve a instância de cada referência (leitura em qualquer rota).
 #[tauri::command]
 pub async fn kanban_jira_resolver(
@@ -1949,7 +1371,7 @@ pub async fn kanban_jira_importar(
 ) -> Result<TicketJiraImportado, String> {
     let servico = servico_gravacao(&estado)?;
     let agora = Agora::agora();
-    let importado = servico
+    servico
         .adicionar_ticket_do_jira(
             &quadro,
             &coluna,
@@ -1959,11 +1381,7 @@ pub async fn kanban_jira_importar(
             &agora,
         )
         .await
-        .map_err(texto)?;
-    Ok(TicketJiraImportado {
-        ticket: importado.ticket,
-        created: importado.created,
-    })
+        .map_err(texto)
 }
 
 /// Re-lê uma issue do Jira e atualiza somente os campos oriundos do Jira no ticket (só na rota Serviço).
@@ -1988,61 +1406,10 @@ pub async fn kanban_jira_atualizar_todos(
     quadro: String,
 ) -> Result<ResultadoAtualizacaoJira, String> {
     let servico = servico_gravacao(&estado)?;
-    let servico_leitura = Arc::clone(&servico);
-    let caminho_leitura = quadro.clone();
-    let alvos: Vec<(String, String)> = em_segundo_plano(move || {
-        let board = servico_leitura
-            .obter_quadro_com_agora(&caminho_leitura, &Agora::agora())
-            .map_err(texto)?;
-        let mut lista = Vec::new();
-        for col in board.columns {
-            for card in col.cards {
-                if let Some(ticket) = card.ticket_data {
-                    if let Some(jira) = ticket.jira {
-                        lista.push((ticket.file_path, jira.key));
-                    }
-                }
-            }
-        }
-        Ok(lista)
-    })
-    .await?;
-
-    let agora = Agora::agora();
-    let mut updated = 0usize;
-    let mut failed: Vec<FalhaAtualizacaoJira> = Vec::new();
-    let mut atualizados: Vec<Ticket> = Vec::new();
-
-    for (caminho_ticket, chave) in alvos {
-        match servico
-            .atualizar_ticket_do_jira(&caminho_ticket, "", "", &agora)
-            .await
-        {
-            Ok(ticket) => {
-                atualizados.push(ticket);
-                updated += 1;
-            }
-            Err(err) => {
-                failed.push(FalhaAtualizacaoJira {
-                    key: chave,
-                    error: err.to_string(),
-                });
-            }
-        }
-    }
-
-    if !atualizados.is_empty() {
-        let servico_sync = Arc::clone(&servico);
-        let caminho_sync = quadro.clone();
-        em_segundo_plano(move || {
-            servico_sync
-                .sincronizar_titulos_dos_cards(&caminho_sync, &atualizados)
-                .map_err(texto)
-        })
-        .await?;
-    }
-
-    Ok(ResultadoAtualizacaoJira { updated, failed })
+    servico
+        .atualizar_todos_jira(&quadro, "", &Agora::agora())
+        .await
+        .map_err(texto)
 }
 
 /// Esquemas de deep link permitidos para abertura externa de agentes.
@@ -2074,7 +1441,7 @@ pub async fn kanban_pasta_cofre(estado: State<'_, EstadoApp>) -> Result<String, 
         .to_string())
 }
 
-/// Abre um deep link de agente no sistema operacional (somente leitura/lançamento externo, não bloqueia nas rotas plugin ou sombra).
+/// Abre um deep link de agente no sistema operacional.
 #[tauri::command]
 pub async fn kanban_abrir_uri_agente(uri: String) -> Result<(), String> {
     let alvo = validar_uri_agente(&uri)?;
@@ -2136,106 +1503,6 @@ mod testes {
         assert_eq!(edicao.prazo.as_deref(), Some("2026-12-01"));
         assert!(edicao.status.is_none());
         assert!(edicao.etiquetas.is_none());
-    }
-
-    #[test]
-    fn nomes_das_rotas() {
-        assert_eq!(nome_rota(Destino::Plugin), "plugin");
-        assert_eq!(nome_rota(Destino::Sombra), "sombra");
-        assert_eq!(nome_rota(Destino::Servico), "servico");
-    }
-
-    #[test]
-    fn verificar_rota_aceita_destinos_no_app_autonomo() {
-        assert_eq!(verificar_rota(Destino::Plugin), Ok(()));
-        assert_eq!(verificar_rota(Destino::Sombra), Ok(()));
-        assert_eq!(verificar_rota(Destino::Servico), Ok(()));
-    }
-
-    #[test]
-    fn anexo_recusa_caminho_fora_da_pasta_de_anexos() {
-        assert!(validar_caminho_anexo("").is_err());
-        assert!(validar_caminho_anexo("Notas/nota.md").is_err());
-        assert!(validar_caminho_anexo(".ai-kanban/anexos").is_err());
-        assert!(validar_caminho_anexo(".ai-kanban/anexos/").is_err());
-        assert!(validar_caminho_anexo("../.ai-kanban/anexos/a.png").is_err());
-        assert!(validar_caminho_anexo(".ai-kanban/anexos/../segredo.txt").is_err());
-        assert!(validar_caminho_anexo("/etc/passwd").is_err());
-        assert!(validar_caminho_anexo(r"\Windows\win.ini").is_err());
-        assert!(validar_caminho_anexo(r"C:\temp\a.png").is_err());
-        assert!(validar_caminho_anexo(".ai-kanban/arquivados/ticket.md").is_err());
-
-        assert_eq!(
-            validar_caminho_anexo(r".ai-kanban\anexos\Quadro\PRJ-1\foto.png"),
-            Ok(".ai-kanban/anexos/Quadro/PRJ-1/foto.png".to_string())
-        );
-    }
-
-    #[test]
-    fn trecho_da_nota_ignora_titulos_tabelas_e_codigo() {
-        let nota = "\u{feff}---\ntitle: Exemplo\ntags: [projeto, log]\n---\n\n# Título Principal\n## Seção\n\n| Coluna A | Coluna B |\n| --- | --- |\n| 1 | 2 |\n\n```rust\nfn ignorar() {}\n```\n\n%% comentário simples %%\n%%\ncomentário\nmulti-linha\n%%\n<!-- html -->\n---\n\n> - **Primeiro** parágrafo com [[Pasta/Outra Nota|apelido]] e [link](https://exemplo.com)!\n";
-        assert_eq!(
-            trecho_da_nota(nota, 100),
-            "Primeiro parágrafo com apelido e link!"
-        );
-
-        let longa = format!("# Cabeçalho\n\n{}", "a".repeat(120));
-        let resumo = trecho_da_nota(&longa, 100);
-        assert_eq!(resumo.chars().count(), 100);
-        assert!(resumo.ends_with('…'));
-
-        assert_eq!(trecho_da_nota("# Só título\n\n| a | b |\n", 100), "");
-    }
-
-    #[test]
-    fn resolve_linhas_jira_por_url_prefixo_ambiguidade_e_erro() {
-        let instancias = vec![
-            InstanciaJira {
-                name: "Globex".to_string(),
-                url: "https://globex.atlassian.net".to_string(),
-            },
-            InstanciaJira {
-                name: "Empresa B".to_string(),
-                url: "https://empresab.atlassian.net".to_string(),
-            },
-        ];
-        let mut prefixos = MapaPrefixos::new();
-        prefixos.insert("ATL".to_string(), vec!["Globex".to_string()]);
-        prefixos.insert(
-            "DUP".to_string(),
-            vec!["Globex".to_string(), "Empresa B".to_string()],
-        );
-
-        let linhas = resolver_linhas_jira(
-            "atl-10, https://empresab.atlassian.net/browse/EB-2 DUP-3 XYZ-4 lixo",
-            &instancias,
-            &prefixos,
-        );
-        assert_eq!(linhas.len(), 5);
-
-        assert_eq!(linhas[0].chave, "ATL-10");
-        assert_eq!(linhas[0].status, "resolvida");
-        assert_eq!(linhas[0].instancia.as_deref(), Some("Globex"));
-        assert_eq!(linhas[0].origem.as_deref(), Some("prefixo"));
-
-        assert_eq!(linhas[1].chave, "EB-2");
-        assert_eq!(linhas[1].status, "resolvida");
-        assert_eq!(linhas[1].instancia.as_deref(), Some("Empresa B"));
-        assert_eq!(linhas[1].origem.as_deref(), Some("url"));
-
-        assert_eq!(linhas[2].chave, "DUP-3");
-        assert_eq!(linhas[2].status, "escolher");
-        assert_eq!(linhas[2].origem.as_deref(), Some("ambigua"));
-        assert_eq!(linhas[2].candidatas, vec!["Globex", "Empresa B"]);
-
-        assert_eq!(linhas[3].chave, "XYZ-4");
-        assert_eq!(linhas[3].status, "escolher");
-        assert_eq!(linhas[3].origem.as_deref(), Some("desconhecida"));
-        assert_eq!(linhas[3].candidatas, vec!["Globex", "Empresa B"]);
-
-        assert_eq!(linhas[4].chave, "lixo");
-        assert_eq!(linhas[4].status, "erro");
-        assert!(linhas[4].erro.as_deref().unwrap_or("").contains("lixo"));
     }
 
     #[test]

@@ -15,8 +15,7 @@ use crate::cripto::Chave;
 use crate::erros::Resultado;
 use crate::mcp::Futuro;
 use crate::porteiro::Aprovacoes;
-use crate::redacao::Redator;
-use crate::rotas::Destino;
+use crate::protecao::Redator;
 use crate::segredos::CofreSegredos;
 
 /// O que um módulo nativo recebe ao abrir, a cada destravar do app.
@@ -103,18 +102,6 @@ pub trait ModuloNativo: Send + Sync {
         let _ = ctx;
         self.chamar(tool, args)
     }
-    /// True: as tools do módulo substituem no catálogo as entradas do plugin com o mesmo id.
-    fn tools_assumidas(&self) -> bool {
-        false
-    }
-    /// True: enquanto a rota for `Servico`, oculta do catálogo as tools que o plugin deste módulo oferece.
-    fn oculta_tools_do_plugin(&self) -> bool {
-        false
-    }
-    /// Ids de outros módulos do plugin cujas tools ficam ocultas do catálogo enquanto a rota deste módulo for `Servico`.
-    fn modulos_do_plugin_ocultos(&self) -> Vec<String> {
-        Vec::new()
-    }
     /// Redator de segredos que o módulo oferece ao núcleo.
     fn redator(&self) -> Option<Redator> {
         None
@@ -128,18 +115,9 @@ pub trait ModuloNativo: Send + Sync {
         let _ = nova;
         Ok(())
     }
-    /// Avisa o módulo da rota atual (ao abrir) e de cada troca de rota.
-    fn rota_mudou(&self, destino: Destino) {
-        let _ = destino;
-    }
     /// Avisa o módulo que um agente encerrou a sessão MCP (id exibido da sessão).
     fn sessao_encerrada(&self, sessao: &str) {
         let _ = sessao;
-    }
-    /// False: a tool não é comparada na sombra e vai só ao plugin.
-    fn comparar_na_sombra(&self, tool: &str) -> bool {
-        let _ = tool;
-        true
     }
     /// Executor de tools que o módulo oferece a outros módulos (ex.: execução de tools de API).
     fn executor_tools(&self) -> Option<Arc<dyn ExecutorTools>> {
@@ -183,6 +161,8 @@ pub struct PastasProjeto {
     pub pastas: Vec<String>,
     pub pasta_mae: Option<String>,
     pub situacoes: Vec<SituacaoPastaProjeto>,
+    /// Verdadeiro quando o serviço está destravado e as pastas já estão aplicadas em memória.
+    pub aplicado_agora: bool,
 }
 
 #[cfg(test)]

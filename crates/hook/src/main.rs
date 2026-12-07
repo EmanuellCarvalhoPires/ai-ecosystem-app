@@ -21,17 +21,19 @@ mod dicas;
 mod inicio;
 mod log;
 mod modulos;
+mod protocolo;
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ai_ecosystem_core::config::{Config, PORTA_PLUGIN_PADRAO};
+use ai_ecosystem_core::config::Config;
 use ai_ecosystem_core::configuracao_inicial::{self as ci, AlvosConfiguracao};
 use ai_ecosystem_core::{descoberta, integracao, pastas};
 use serde_json::json;
 
 use dicas::Contexto;
+use protocolo::{formatar_decisao, trim_bom, AgenteHook, DecisaoHook, EntradaHook, EventoHook};
 
 /// Monta o contexto real lendo a configuração, o servico.json e testando a porta.
 fn montar_contexto() -> Contexto {
@@ -48,9 +50,8 @@ fn montar_contexto() -> Contexto {
         let endereco = SocketAddr::from((Ipv4Addr::LOCALHOST, p));
         TcpStream::connect_timeout(&endereco, Duration::from_millis(300)).is_ok()
     });
-    let nome_servidor = porta.and_then(|p| {
-        integracao::nome_servidor_claude(&integracao::pasta_pessoal(), p, PORTA_PLUGIN_PADRAO)
-    });
+    let nome_servidor =
+        porta.and_then(|p| integracao::nome_servidor_claude(&integracao::pasta_pessoal(), p));
     Contexto {
         pasta_cofre,
         servico_no_ar,
@@ -59,8 +60,16 @@ fn montar_contexto() -> Contexto {
     }
 }
 
+/// Segundos desde 1970 (0 se o relógio estiver antes disso).
+fn agora_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 /// Avisa (no máximo uma vez a cada 10 min por conversa) que o app está fechado; melhor esforço no registro.
-fn aviso_invocacao(entrada: &serde_json::Value, ctx: &Contexto) {
+fn aviso_invocacao(entrada: &EntradaHook, ctx: &Contexto) -> Option<String> {
     let arquivo = pastas::pasta_dados_leitura().join(dicas::NOME_ARQUIVO_AVISOS);
     let mut registro: serde_json::Map<String, serde_json::Value> = std::fs::read(&arquivo)
         .ok()
@@ -70,18 +79,11 @@ fn aviso_invocacao(entrada: &serde_json::Value, ctx: &Contexto) {
             _ => None,
         })
         .unwrap_or_default();
-    let agora = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let conversa = entrada
-        .get("conversationId")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
+    let agora = agora_unix();
+    let conversa = entrada.sessao.as_deref().unwrap_or("");
     dicas::podar_avisos(&mut registro, agora);
     if !dicas::deve_avisar(&registro, conversa, agora) {
-        println!("{{}}");
-        return;
+        return None;
     }
     registro.insert(conversa.to_string(), json!(agora));
     if arquivo.parent().is_some_and(|p| p.is_dir()) {
@@ -90,39 +92,31 @@ fn aviso_invocacao(entrada: &serde_json::Value, ctx: &Contexto) {
             serde_json::Value::Object(registro).to_string().as_bytes(),
         );
     }
-    let saida = json!({
-        "injectSteps": [{"systemMessage": {"systemMessage": dicas::texto_invocacao(ctx)}}]
-    });
-    println!("{saida}");
+    Some(dicas::texto_invocacao(ctx))
 }
 
-/// Tira o BOM UTF-8 do começo, se houver.
-fn trim_bom(bruto: &[u8]) -> &[u8] {
-    bruto.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bruto)
+fn emitir_saida(agente: AgenteHook, evento: EventoHook, decisao: DecisaoHook) {
+    if let Some(texto) = formatar_decisao(agente, evento, decisao) {
+        // Erro ao escrever (saída fechada) é ignorado: o hook termina sempre com código 0.
+        let _ = writeln!(std::io::stdout(), "{texto}");
+    }
 }
 
 /// Hook de início de sessão: só injeta contexto e nunca falha (qualquer erro termina sem saída).
-fn executar_inicio(agente: &str, bruto: &[u8]) {
-    let saida = std::panic::catch_unwind(|| {
+fn executar_inicio(agente: AgenteHook, bruto: &[u8]) {
+    let decisao = std::panic::catch_unwind(|| {
         let pasta_dados = pastas::pasta_dados_leitura();
-        if agente == "claude" {
-            // O Claude não exige JSON válido no stdin: o hook não usa a entrada.
-            inicio::executar_claude(&pasta_dados)
-        } else if agente == "grok" {
-            serde_json::from_slice::<serde_json::Value>(trim_bom(bruto))
-                .ok()
-                .and_then(|entrada| inicio::executar_grok(&entrada, &pasta_dados))
-        } else {
-            serde_json::from_slice::<serde_json::Value>(trim_bom(bruto))
-                .ok()
-                .map(|entrada| inicio::executar_antigravity(&entrada, &pasta_dados))
+        let entrada = EntradaHook::de_bytes(agente, bruto);
+        // O Claude não exige JSON válido no stdin; Antigravity e Grok exigem.
+        if agente != AgenteHook::Claude && entrada.is_none() {
+            return None;
         }
+        Some(inicio::executar(entrada.as_ref(), agente, &pasta_dados))
     })
     .ok()
     .flatten();
-    if let Some(texto) = saida {
-        // Erro ao escrever (saída fechada) é ignorado: o hook termina sempre com código 0.
-        let _ = writeln!(std::io::stdout(), "{texto}");
+    if let Some(decisao) = decisao {
+        emitir_saida(agente, EventoHook::Inicio, decisao);
     }
 }
 
@@ -140,31 +134,17 @@ fn pasta_cofre_configurada() -> Option<std::path::PathBuf> {
 }
 
 /// Hook de configuração inicial: falha aberta (qualquer erro ou pânico libera o pedido).
-fn executar_configuracao(agente: &str, bruto: &[u8]) {
-    let saida = std::panic::catch_unwind(|| {
-        let entrada = serde_json::from_slice::<serde_json::Value>(trim_bom(bruto)).ok()?;
+fn executar_configuracao(agente: AgenteHook, bruto: &[u8]) {
+    let decisao = std::panic::catch_unwind(|| {
+        let entrada = EntradaHook::de_bytes(agente, bruto)?;
         let cofre = pasta_cofre_configurada()?;
         let exe = exe_atual();
-        if agente == "claude" {
-            configuracao::decidir_claude(&entrada, &cofre, &exe)
-        } else if agente == "grok" {
-            configuracao::decidir_grok(&entrada, &cofre, &exe)
-        } else {
-            Some(configuracao::decidir_antigravity(&entrada, &cofre, &exe))
-        }
+        Some(configuracao::decidir(&entrada, &cofre, &exe))
     })
     .ok()
-    .flatten();
-    match saida {
-        Some(valor) => {
-            let _ = writeln!(std::io::stdout(), "{valor}");
-        }
-        // O Antigravity espera um JSON mesmo quando o hook não age.
-        None if agente == "antigravity" => {
-            let _ = writeln!(std::io::stdout(), "{{}}");
-        }
-        None => {}
-    }
+    .flatten()
+    .unwrap_or(DecisaoHook::Liberar);
+    emitir_saida(agente, EventoHook::Configuracao, decisao);
 }
 
 /// `modulo situacao|concluir|ativar <id>`.
@@ -266,85 +246,12 @@ fn comando_instalar_busca(modelo: &str) -> i32 {
     }
 }
 
-/// Extrai o identificador da sessão/conversa da entrada JSON do hook.
-fn sessao_da_entrada(entrada: &serde_json::Value) -> Option<&str> {
-    entrada
-        .get("session_id")
-        .or_else(|| entrada.get("conversation_id"))
-        .or_else(|| entrada.get("conversationId"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-}
-
-/// Segundos desde 1970 (0 se o relógio estiver antes disso).
-fn agora_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-/// AIE-222: dica da `code_search` para uma busca do Claude Code (`Grep`, `Glob` ou busca no shell)
-/// num repositório com grafo, uma vez por sessão e repositório. Sem dica com o app fechado (a tool
-/// não responderia) nem em chamadas que não são busca.
-fn dica_de_codigo_claude(entrada: &serde_json::Value, ctx: &Contexto) -> Option<String> {
-    if !ctx.servico_no_ar {
-        return None;
-    }
-    let alvo = dicas::alvo_de_busca_claude(entrada)?;
-    codigo::consumir_dica(
-        &pastas::pasta_dados_leitura(),
-        &alvo,
-        sessao_da_entrada(entrada),
-        agora_unix(),
-    )
-    .then(|| dicas::dica_code_search(ctx.nome_servidor.as_deref(), true))
-}
-
-/// AIE-222: o mesmo para o `grep_search` e o `find_by_name` do Antigravity. `dica` é a decisão de
-/// dicas já tomada para a chamada (só existe nas tools de leitura): a dica da `code_search` vai à
-/// frente do motivo, e o `decision` segue "allow".
-fn acrescentar_dica_de_codigo_antigravity(
-    dica: &mut Option<serde_json::Value>,
-    entrada: &serde_json::Value,
-    ctx: &Contexto,
-) {
-    if !ctx.servico_no_ar || dica.is_none() {
-        return;
-    }
-    let Some(alvo) = dicas::alvo_antigravity(entrada) else {
-        return;
-    };
-    if !codigo::consumir_dica(
-        &pastas::pasta_dados_leitura(),
-        &alvo,
-        sessao_da_entrada(entrada),
-        agora_unix(),
-    ) {
-        return;
-    }
-    let texto = dicas::dica_code_search(None, false);
-    if let Some(obj) = dica.as_mut().and_then(serde_json::Value::as_object_mut) {
-        let anterior = obj
-            .get("reason")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default();
-        let combinado = if anterior.is_empty() {
-            texto
-        } else {
-            format!("{texto}\n\n{anterior}")
-        };
-        obj.insert("reason".to_string(), json!(combinado));
-    }
-}
-
 /// Consome mensagens confirmadas do chat lateral do Kanban (AIE-74) destinadas à sessão atual.
-fn consumir_inbox_chat_lateral(agente: &str, entrada: &serde_json::Value) -> Option<String> {
+fn consumir_inbox_chat_lateral(entrada: &EntradaHook) -> Option<String> {
     let entregues = ai_ecosystem_core::chat_lateral::consumir_mensagens_para_sessao(
         &pastas::pasta_dados_leitura(),
-        agente,
-        sessao_da_entrada(entrada),
+        entrada.agente.id_chat_lateral(),
+        entrada.sessao.as_deref(),
     );
     if entregues.is_empty() {
         None
@@ -358,86 +265,101 @@ fn variavel_definida(nome: &str) -> bool {
     std::env::var_os(nome).is_some_and(|v| !v.is_empty())
 }
 
-/// O hook do Claude foi disparado pelo Grok Build (pela entrada ou pelo ambiente)?
-fn claude_pelo_grok(bruto: &[u8]) -> bool {
-    let entrada = serde_json::from_slice::<serde_json::Value>(trim_bom(bruto)).ok();
-    dicas::disparado_pelo_grok(entrada.as_ref(), &variavel_definida)
+/// O hook do Claude foi disparado pelo Grok Build (pela entrada já parseada ou pelo ambiente)?
+fn claude_pelo_grok_entrada(entrada: Option<&EntradaHook>) -> bool {
+    let na_entrada = entrada.is_some_and(|e| e.cursor_version.is_some());
+    na_entrada || (variavel_definida("CURSOR_VERSION") && variavel_definida("CURSOR_PROJECT_DIR"))
 }
 
-/// `grok pretool` e `grok falha`: dica em `additional_context`, nunca `permission` (só avisa).
-/// No `preToolUse` do Grok o contexto chega depois da chamada; vale para as próximas.
-fn executar_dica_grok(evento: &str, entrada: &serde_json::Value) {
+fn juntar_mensagens(partes: impl IntoIterator<Item = Option<String>>) -> Option<String> {
+    let lista: Vec<String> = partes
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    (!lista.is_empty()).then(|| lista.join("\n\n"))
+}
+
+fn executar_evento_contexto(evento: EventoHook, entrada: &EntradaHook) {
     let ctx = montar_contexto();
-    let mut aviso = dicas::decidir_grok(evento, entrada, &ctx);
-    if evento == "pretool" && ctx.servico_no_ar {
-        let dica_codigo = dicas::alvo_de_busca_grok(entrada).filter(|alvo| {
-            codigo::consumir_dica(
-                &pastas::pasta_dados_leitura(),
-                alvo,
-                sessao_da_entrada(entrada),
-                agora_unix(),
-            )
-        });
-        if dica_codigo.is_some() {
-            let dica = dicas::dica_code_search_grok();
-            aviso = Some(match aviso {
-                Some(anterior) => format!("{dica}\n\n{anterior}"),
-                None => dica,
-            });
-        }
+    let inbox = consumir_inbox_chat_lateral(entrada);
+
+    if evento == EventoHook::Invocacao {
+        let aviso = if !ctx.servico_no_ar {
+            aviso_invocacao(entrada, &ctx)
+        } else {
+            None
+        };
+        let decisao = match juntar_mensagens([inbox, aviso]) {
+            Some(texto) => DecisaoHook::InjetarContexto(texto),
+            None => DecisaoHook::Liberar,
+        };
+        emitir_saida(entrada.agente, evento, decisao);
+        return;
     }
-    let inbox = consumir_inbox_chat_lateral("grok", entrada);
-    let combinado = match (inbox, aviso) {
-        (Some(i), Some(a)) => format!("{i}\n\n{a}"),
-        (Some(i), None) => i,
-        (None, Some(a)) => a,
-        (None, None) => return,
+
+    let aviso = dicas::decidir(evento, entrada, &ctx);
+    let dica_codigo = if evento == EventoHook::PreTool && ctx.servico_no_ar {
+        let pode_dicar = entrada.agente != AgenteHook::Antigravity || aviso.is_some();
+        if pode_dicar {
+            dicas::alvo_busca(entrada)
+                .filter(|alvo| {
+                    codigo::consumir_dica(
+                        &pastas::pasta_dados_leitura(),
+                        alvo,
+                        entrada.sessao.as_deref(),
+                        agora_unix(),
+                    )
+                })
+                .map(|_| dicas::dica_code_search(entrada.agente, ctx.nome_servidor.as_deref()))
+        } else {
+            None
+        }
+    } else {
+        None
     };
-    println!("{}", inicio::json_grok(&combinado));
+
+    let decisao = match juntar_mensagens([inbox, dica_codigo, aviso]) {
+        Some(texto) if evento == EventoHook::PreTool => DecisaoHook::DicaPretool(texto),
+        Some(texto) => DecisaoHook::InjetarContexto(texto),
+        None => DecisaoHook::Liberar,
+    };
+    emitir_saida(entrada.agente, evento, decisao);
 }
 
 fn main() {
     let argumentos: Vec<String> = std::env::args().skip(1).collect();
-    let (agente, evento) = match (argumentos.first(), argumentos.get(1)) {
+    let (agente_arg, evento_arg) = match (argumentos.first(), argumentos.get(1)) {
         (Some(a), Some(e)) => (a.as_str(), e.as_str()),
         _ => return,
     };
-    if agente == "modulo" {
+    if agente_arg == "modulo" {
         std::process::exit(comando_modulo(
-            evento,
+            evento_arg,
             argumentos.get(2).map(String::as_str),
         ));
     }
-    if agente == "configuracao" {
-        if matches!(evento, "concluir" | "ativar" | "situacao") {
-            std::process::exit(comando_configuracao(evento));
+    if agente_arg == "configuracao" {
+        if matches!(evento_arg, "concluir" | "ativar" | "situacao") {
+            std::process::exit(comando_configuracao(evento_arg));
         }
-        if evento == "instalar-busca" {
+        if evento_arg == "instalar-busca" {
             let modelo = argumentos.get(2).map(String::as_str).unwrap_or("sugerido");
             std::process::exit(comando_instalar_busca(modelo));
         }
         return;
     }
-    if !matches!(
-        (agente, evento),
-        (
-            "claude",
-            "pretool" | "falha" | "log" | "inicio" | "configuracao"
-        ) | (
-            "antigravity",
-            "pretool" | "invocacao" | "inicio" | "configuracao"
-        ) | (
-            "grok",
-            "pretool" | "falha" | "log" | "inicio" | "configuracao"
-        )
-    ) {
+    let Some(agente) = AgenteHook::de_arg(agente_arg) else {
         return;
-    }
+    };
+    let Some(evento) = EventoHook::de_arg(agente, evento_arg) else {
+        return;
+    };
     // Hook do Claude disparado pelo Grok Build (pelo ambiente): sai calado antes de ler a entrada.
-    if agente == "claude" && dicas::disparado_pelo_grok(None, &variavel_definida) {
+    if agente == AgenteHook::Claude && dicas::disparado_pelo_grok(None, &variavel_definida) {
         return;
     }
-    if evento == "configuracao" {
+    if evento == EventoHook::Configuracao {
         // Nunca trava o agente: em 5 s sem decisão, sai liberando.
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_secs(5));
@@ -445,111 +367,46 @@ fn main() {
         });
         let mut bruto = Vec::new();
         let _ = std::io::stdin().read_to_end(&mut bruto);
-        if agente == "claude" && claude_pelo_grok(&bruto) {
-            return;
+        if agente == AgenteHook::Claude {
+            let entrada = EntradaHook::de_bytes(agente, &bruto);
+            if claude_pelo_grok_entrada(entrada.as_ref()) {
+                return;
+            }
         }
         executar_configuracao(agente, &bruto);
         return;
     }
-    let eh_log = evento == "log";
-    let eh_inicio = evento == "inicio";
-    if eh_log || eh_inicio {
+    if matches!(evento, EventoHook::Log | EventoHook::Inicio) {
         // Garante que o hook de log ou de início nunca trave ou atrase o agente.
-        let limite = Duration::from_secs(if eh_inicio { 8 } else { 2 });
+        let limite = Duration::from_secs(if evento == EventoHook::Inicio { 8 } else { 2 });
         std::thread::spawn(move || {
             std::thread::sleep(limite);
             std::process::exit(0);
         });
     }
     let mut bruto = Vec::new();
-    if std::io::stdin().read_to_end(&mut bruto).is_err() && !eh_inicio {
+    if std::io::stdin().read_to_end(&mut bruto).is_err() && evento != EventoHook::Inicio {
         return;
     }
-    if agente == "claude" && claude_pelo_grok(&bruto) {
-        return;
-    }
-    if eh_inicio {
+    if evento == EventoHook::Inicio {
+        if agente == AgenteHook::Claude {
+            let entrada = EntradaHook::de_bytes(agente, &bruto);
+            if claude_pelo_grok_entrada(entrada.as_ref()) {
+                return;
+            }
+        }
         executar_inicio(agente, &bruto);
         return;
     }
-    let Ok(entrada) = serde_json::from_slice::<serde_json::Value>(trim_bom(&bruto)) else {
+    let Some(entrada) = EntradaHook::de_bytes(agente, &bruto) else {
         return;
     };
-    if eh_log {
-        if agente == "grok" {
-            log::executar_grok(&entrada, &pastas::pasta_dados_leitura());
-        } else {
-            log::executar(&entrada, &pastas::pasta_dados_leitura());
-        }
+    if agente == AgenteHook::Claude && claude_pelo_grok_entrada(Some(&entrada)) {
         return;
     }
-    if agente == "grok" {
-        executar_dica_grok(evento, &entrada);
+    if evento == EventoHook::Log {
+        log::executar(&entrada, &pastas::pasta_dados_leitura());
         return;
     }
-    if agente == "antigravity" {
-        let ctx = montar_contexto();
-        let inbox = consumir_inbox_chat_lateral("antigravity", &entrada);
-        if evento == "pretool" {
-            let mut dica = dicas::decidir_antigravity_pretool(&entrada, &ctx);
-            acrescentar_dica_de_codigo_antigravity(&mut dica, &entrada, &ctx);
-            if let Some(texto_inbox) = inbox {
-                if let Some(obj) = dica.as_mut().and_then(serde_json::Value::as_object_mut) {
-                    let anterior = obj
-                        .get("reason")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default();
-                    let combinado = if anterior.is_empty() {
-                        texto_inbox
-                    } else {
-                        format!("{texto_inbox}\n\n{anterior}")
-                    };
-                    obj.insert("reason".to_string(), json!(combinado));
-                } else {
-                    dica = Some(json!({ "decision": "allow", "reason": texto_inbox }));
-                }
-            }
-            if let Some(valor) = dica {
-                println!("{valor}");
-            }
-        } else if ctx.servico_no_ar {
-            if let Some(texto_inbox) = inbox {
-                println!("{}", json!({ "additionalContext": texto_inbox }));
-            } else {
-                println!("{{}}");
-            }
-        } else {
-            aviso_invocacao(&entrada, &ctx);
-        }
-        return;
-    }
-    let ctx = montar_contexto();
-    let mut aviso = dicas::decidir(evento, &entrada, &ctx);
-    if evento == "pretool" {
-        if let Some(dica) = dica_de_codigo_claude(&entrada, &ctx) {
-            aviso = Some(match aviso {
-                Some(anterior) => format!("{dica}\n\n{anterior}"),
-                None => dica,
-            });
-        }
-    }
-    let inbox = consumir_inbox_chat_lateral("claude", &entrada);
-    let combinado = match (inbox, aviso) {
-        (Some(i), Some(a)) => format!("{i}\n\n{a}"),
-        (Some(i), None) => i,
-        (None, Some(a)) => a,
-        (None, None) => return,
-    };
-    let nome_evento = if evento == "pretool" {
-        "PreToolUse"
-    } else {
-        "PostToolUseFailure"
-    };
-    let saida = json!({
-        "hookSpecificOutput": {
-            "hookEventName": nome_evento,
-            "additionalContext": combinado,
-        }
-    });
-    println!("{saida}");
+    executar_evento_contexto(evento, &entrada);
 }

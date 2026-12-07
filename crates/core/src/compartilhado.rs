@@ -1,12 +1,14 @@
 //! Serviços que o núcleo empresta aos módulos nativos: cofre de segredos, registro no Inspector
 //! e executor de tools entre módulos.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::Value;
 
 use crate::mcp::Futuro;
+use crate::protecao::Redator;
 use crate::registro::RegistradorUso;
 use crate::segredos::CofreSegredos;
 
@@ -36,8 +38,11 @@ pub struct ServicosCompartilhados {
     cofre: RwLock<Option<Arc<dyn CofreSegredos>>>,
     registro: RwLock<Option<RegistradorUso>>,
     executor: RwLock<Option<Arc<dyn ExecutorTools>>>,
+    redator: RwLock<Option<Redator>>,
     /// Limite de resposta trocado em execução (AIE-44). Zero: vale o do contexto de abertura.
     limite_resposta: AtomicUsize,
+    /// Pastas de projeto trocadas em execução (AIE-111). None: vale o do contexto de abertura.
+    pastas_projeto: RwLock<Option<Vec<PathBuf>>>,
 }
 
 impl ServicosCompartilhados {
@@ -76,6 +81,16 @@ impl ServicosCompartilhados {
         ler(&self.executor).clone()
     }
 
+    /// Define (ou tira) o redator de valores do cofre de segredos.
+    pub fn definir_redator(&self, redator: Option<Redator>) {
+        *escrever(&self.redator) = redator;
+    }
+
+    /// Redator de valores do cofre de segredos, se algum módulo o oferece.
+    pub fn redator(&self) -> Option<Redator> {
+        ler(&self.redator).clone()
+    }
+
     /// Troca o limite de resposta dos módulos em execução (AIE-44).
     pub fn definir_limite_resposta(&self, limite: usize) {
         self.limite_resposta.store(limite, Ordering::Relaxed);
@@ -89,11 +104,23 @@ impl ServicosCompartilhados {
         }
     }
 
+    /// Troca as pastas de projeto dos módulos em execução (AIE-111).
+    pub fn definir_pastas_projeto(&self, pastas: Vec<PathBuf>) {
+        *escrever(&self.pastas_projeto) = Some(pastas);
+    }
+
+    /// Pastas de projeto trocadas em execução, se houver; senão valem as do `ContextoModulo`.
+    pub fn pastas_projeto(&self) -> Option<Vec<PathBuf>> {
+        ler(&self.pastas_projeto).clone()
+    }
+
     /// Zera os serviços (por exemplo, ao travar o app).
     pub fn limpar(&self) {
         self.definir_cofre(None);
         self.definir_registro(None);
         self.definir_executor(None);
+        self.definir_redator(None);
+        *escrever(&self.pastas_projeto) = None;
     }
 }
 
@@ -103,6 +130,7 @@ impl std::fmt::Debug for ServicosCompartilhados {
             .field("cofre", &ler(&self.cofre).is_some())
             .field("registro", &ler(&self.registro).is_some())
             .field("executor", &ler(&self.executor).is_some())
+            .field("redator", &ler(&self.redator).is_some())
             .finish()
     }
 }
@@ -201,6 +229,17 @@ mod testes {
     }
 
     #[test]
+    fn pastas_projeto_comecam_sem_troca_e_podem_ser_trocadas_e_limpas() {
+        let servicos = ServicosCompartilhados::novo();
+        assert_eq!(servicos.pastas_projeto(), None);
+        let novas = vec![PathBuf::from("C:/Projetos/app-a")];
+        servicos.definir_pastas_projeto(novas.clone());
+        assert_eq!(servicos.pastas_projeto(), Some(novas));
+        servicos.limpar();
+        assert_eq!(servicos.pastas_projeto(), None);
+    }
+
+    #[test]
     fn definir_e_ler_cada_servico() {
         let servicos = ServicosCompartilhados::novo();
         servicos.definir_cofre(Some(Arc::new(CofreFalso)));
@@ -241,10 +280,12 @@ mod testes {
         servicos.definir_cofre(Some(Arc::new(CofreFalso)));
         servicos.definir_registro(Some(RegistradorUso::descartar()));
         servicos.definir_executor(Some(Arc::new(ExecutorFalso)));
+        servicos.definir_redator(Some(Arc::new(|t: &str| t.to_string())));
         servicos.limpar();
         assert!(servicos.cofre().is_none());
         assert!(servicos.registro().is_none());
         assert!(servicos.executor().is_none());
+        assert!(servicos.redator().is_none());
     }
 
     #[test]
@@ -252,7 +293,7 @@ mod testes {
         let servicos = ServicosCompartilhados::novo();
         assert_eq!(
             format!("{servicos:?}"),
-            "ServicosCompartilhados { cofre: false, registro: false, executor: false }"
+            "ServicosCompartilhados { cofre: false, registro: false, executor: false, redator: false }"
         );
         servicos.definir_registro(Some(RegistradorUso::descartar()));
         assert!(format!("{servicos:?}").contains("registro: true"));

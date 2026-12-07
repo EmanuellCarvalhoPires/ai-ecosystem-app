@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ai_ecosystem_core::compartilhado::ServicosCompartilhados;
 use ai_ecosystem_core::config::{ConfigLogs, ModoLogs};
 use ai_ecosystem_index::cofre::varrer;
 use chrono::SecondsFormat;
@@ -21,16 +22,16 @@ use crate::imagens::{
 use crate::localizador::{InfoSessaoJson, Localizador};
 use crate::nota::{
     acrescentar_entradas, adicionar_a_lista, caminho_unico, definir_propriedade, mesclar_entidades,
-    montar_nota, nome_arquivo, Agente, CabecalhoNota, EntradaNota,
+    montar_nota_com_redator, nome_arquivo, Agente, CabecalhoNota, EntradaNota,
 };
 use crate::projetos::{Projeto, RastreadorProjetos};
-use crate::redator::redigir;
+use crate::redator::{redigir_com_redator, Redator};
 use crate::subnotas::{
     atualizar_nota_atomico, caminho_relativo_com_barra, gravar_nota_nova, ler_carimbo_arquivo,
     montar_entrada_com_imagens, nome_nota_sem_ext, normalizar_barra_str, sincronizar_subagentes,
     ContextoSubagentes,
 };
-use crate::titulo::{gerar_titulo_entrada, normalizar_nome_sessao, DadosTurnoTitulo};
+use crate::titulo::{gerar_titulo_entrada_com_redator, normalizar_nome_sessao, DadosTurnoTitulo};
 use crate::transcript::{analisar_texto_completo, nome_base, OpcoesTranscript, Turno};
 
 const PASTA_LOGS_PADRAO: &str = "Knowledge/Logs";
@@ -134,6 +135,7 @@ struct EstadoMotor {
     localizador: Localizador,
     fila: FilaSessoes,
     observador: Mutex<Option<CallbackObservador>>,
+    servicos: Option<Arc<ServicosCompartilhados>>,
 }
 
 /// Motor central de sincronização de logs em Markdown (clonável e thread-safe).
@@ -216,6 +218,25 @@ impl Motor {
         checkpoints: Checkpoints,
         rastreador: RastreadorProjetos,
     ) -> Self {
+        Self::novo_com_servicos_opcional(cfg, checkpoints, rastreador, None)
+    }
+
+    /// Cria uma instância do motor ligada aos serviços compartilhados (para usar o redator do cofre).
+    pub fn novo_com_servicos(
+        cfg: ConfigMotor,
+        checkpoints: Checkpoints,
+        rastreador: RastreadorProjetos,
+        servicos: Arc<ServicosCompartilhados>,
+    ) -> Self {
+        Self::novo_com_servicos_opcional(cfg, checkpoints, rastreador, Some(servicos))
+    }
+
+    fn novo_com_servicos_opcional(
+        cfg: ConfigMotor,
+        checkpoints: Checkpoints,
+        rastreador: RastreadorProjetos,
+        servicos: Option<Arc<ServicosCompartilhados>>,
+    ) -> Self {
         let localizador = Localizador::novo(cfg.pasta_claude.clone());
         Self {
             estado: Arc::new(EstadoMotor {
@@ -225,8 +246,13 @@ impl Motor {
                 localizador,
                 fila: FilaSessoes::novo(),
                 observador: Mutex::new(None),
+                servicos,
             }),
         }
+    }
+
+    fn redator(&self) -> Option<Redator> {
+        self.estado.servicos.as_ref().and_then(|s| s.redator())
     }
 
     /// Registra um observador chamado ao término de cada sincronização.
@@ -936,6 +962,7 @@ impl Motor {
 
         if let Some((nota_pai_rel, projeto_pai)) = subagentes_nota_pai {
             let pastas_busca = self.pastas_busca_logs(Some(&nota_pai_rel));
+            let redator = self.redator();
             let ctx = ContextoSubagentes {
                 saida: &self.estado.cfg.saida,
                 sessao_id,
@@ -946,6 +973,7 @@ impl Motor {
                 checkpoints: &self.estado.checkpoints,
                 deslocamento_min: self.estado.cfg.deslocamento_min,
                 pastas_busca: &pastas_busca,
+                redator: redator.as_ref(),
             };
             sincronizar_subagentes(&ctx);
         }
@@ -1161,10 +1189,14 @@ impl Motor {
         let projetos_todos = self.estado.rastreador.listar();
         let prefixos_jira = PrefixosJira::carregar(&self.estado.cfg.cofre);
 
+        let redator = self.redator();
         if let Some(nota_rel) = nota_existente {
             // Caminho de atualização de nota existente
             let contexto_entrada = if !dados.nome_sessao_bruto.trim().is_empty() {
-                normalizar_nome_sessao(&redigir(&dados.nome_sessao_bruto))
+                normalizar_nome_sessao(&redigir_com_redator(
+                    &dados.nome_sessao_bruto,
+                    redator.as_ref(),
+                ))
             } else {
                 String::new()
             };
@@ -1370,9 +1402,14 @@ impl Motor {
 
         let titulo_base_bruto = escolhido.unwrap_or_else(|| {
             let fallback_custom = dados.titulo_auto_fallback.as_deref().unwrap_or("");
-            gerar_titulo_entrada(&DadosTurnoTitulo::from(&turnos[0]), fallback_custom)
+            gerar_titulo_entrada_com_redator(
+                &DadosTurnoTitulo::from(&turnos[0]),
+                fallback_custom,
+                redator.as_ref(),
+            )
         });
-        let titulo_limpo = normalizar_nome_sessao(&redigir(&titulo_base_bruto));
+        let titulo_limpo =
+            normalizar_nome_sessao(&redigir_com_redator(&titulo_base_bruto, redator.as_ref()));
         let titulo_base = if titulo_limpo.trim().is_empty() {
             "Sessão sem título".to_string()
         } else {
@@ -1527,7 +1564,8 @@ impl Motor {
                 &format!("Erro ao gravar imagens da nota {nota_alvo_rel}: {err}"),
             ));
         }
-        let conteudo = montar_nota(&titulo_nota, &cab, &[], &entradas);
+        let conteudo =
+            montar_nota_com_redator(&titulo_nota, &cab, &[], &entradas, redator.as_ref());
         if let Err(err) = gravar_nota_nova(&caminho_alvo, &conteudo) {
             return RetornoPipeline::apenas(erro_resultado(
                 dados.chave_cp,
@@ -1681,6 +1719,7 @@ impl Motor {
         let mut entradas = Vec::with_capacity(turnos.len());
         let mut gravacoes = Vec::new();
 
+        let redator = self.redator();
         for (idx, turno) in turnos.iter().enumerate() {
             let imgs = imagens_por_turno.get(idx).map(Vec::as_slice).unwrap_or(&[]);
             let (refs, gravs) = preparar_imagens_turno(
@@ -1695,6 +1734,7 @@ impl Motor {
                 contexto_titulo,
                 self.estado.cfg.deslocamento_min,
                 &refs,
+                redator.as_ref(),
             ));
         }
 

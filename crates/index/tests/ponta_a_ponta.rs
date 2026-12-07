@@ -1,25 +1,18 @@
-//! Ponta a ponta do Vault Search pelo app: serviço destravado com a fábrica do módulo, chamadas
-//! MCP por HTTP, rota "servico" com o Obsidian fechado e rota "plugin" sem o Obsidian.
+//! Ponta a ponta do Vault Search pelo app: serviço destravado com a fábrica do módulo e
+//! chamadas MCP por HTTP pelo serviço nativo.
 //! Tudo em pastas temporárias, com tokens inventados; nunca toca o cofre real.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ai_ecosystem_core::nativos::FabricaModulo;
-use ai_ecosystem_core::rotas::Destino;
 use ai_ecosystem_core::servico::Servico;
 use ai_ecosystem_core::uso::{self, FiltroChamadas};
 use ai_ecosystem_index::servico::{AlcaBusca, FabricaBusca, MODULO};
 use serde_json::{json, Value};
 
 const SENHA: &str = "senha-de-teste-1";
-
-/// Token do plugin inventado; nada escuta na porta dele.
-fn token_plugin() -> String {
-    format!("aie2_{}", "1".repeat(64))
-}
 
 /// Pede uma porta livre ao sistema e a solta em seguida.
 fn porta_livre() -> u16 {
@@ -33,14 +26,9 @@ fn escrever(raiz: &Path, rel: &str, conteudo: &str) {
     std::fs::write(destino, conteudo).unwrap();
 }
 
-/// Cofre temporário com .obsidian, algumas notas e a porta do plugin (fechada) no data.json.
-fn criar_cofre(porta_plugin: u16) -> tempfile::TempDir {
+/// Cofre temporário com algumas notas.
+fn criar_cofre() -> tempfile::TempDir {
     let cofre = tempfile::Builder::new().prefix("cofre-").tempdir().unwrap();
-    escrever(
-        cofre.path(),
-        ".obsidian/plugins/ai-ecosystem/data.json",
-        &json!({ "lastPort": porta_plugin }).to_string(),
-    );
     escrever(
         cofre.path(),
         "Raiz.md",
@@ -72,7 +60,7 @@ struct Ambiente {
 impl Ambiente {
     async fn novo() -> Ambiente {
         let dados = tempfile::tempdir().unwrap();
-        let cofre = criar_cofre(porta_livre());
+        let cofre = criar_cofre();
         let fabricas: Vec<Arc<dyn FabricaModulo>> = vec![Arc::new(FabricaBusca {
             alca: AlcaBusca::nova(),
         })];
@@ -83,11 +71,7 @@ impl Ambiente {
             .unwrap();
         // Configurar já deixa o serviço destravado.
         assert!(servico.esta_destravado());
-        let mut tokens = BTreeMap::new();
-        tokens.insert("AI-Ecosystem".to_string(), token_plugin());
-        let token = servico
-            .emitir_token("Claude Code", "claude-code", &tokens)
-            .unwrap();
+        let token = servico.emitir_token("Claude Code", "claude-code").unwrap();
         let porta = servico.porta_servico().unwrap();
         Ambiente {
             servico,
@@ -187,8 +171,6 @@ fn eh_erro(resposta: &Value) -> bool {
 #[tokio::test]
 async fn vault_search_responde_pelo_app_com_o_obsidian_fechado() {
     let mut amb = Ambiente::novo().await;
-    let porteiro = amb.servico.porteiro().unwrap();
-    porteiro.definir_rota(MODULO, Destino::Servico).unwrap();
     amb.esperar_pronto().await;
 
     // O módulo aparece aberto no estado dos módulos nativos.
@@ -235,12 +217,10 @@ async fn vault_search_responde_pelo_app_com_o_obsidian_fechado() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    // No app autônomo, o serviço continua respondendo normalmente mesmo sem Obsidian.
-    porteiro.definir_rota(MODULO, Destino::Plugin).unwrap();
+    // O serviço responde diretamente às chamadas nativas.
     let resposta = amb.chamar(&sessao, "find", json!({"query": "Filha"})).await;
     assert!(!eh_erro(&resposta), "{resposta}");
     assert!(texto(&resposta).contains("Filha.md"), "{resposta}");
-    drop(porteiro);
 
     // Trava para o registro gravar a fila e confere o destino de cada chamada.
     amb.servico.travar().await.unwrap();

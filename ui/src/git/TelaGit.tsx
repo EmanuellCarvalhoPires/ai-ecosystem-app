@@ -12,42 +12,29 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import {
-  gitCommitUi,
-  gitDiffArquivoUi,
-  gitPullUi,
-  gitPushUi,
-  gitSyncAgora,
-  type PreviaDiffArquivo,
-} from "./apiGit";
+import type { PreviaDiffArquivo } from "./apiGit";
 import { ConfigRepositorio } from "./ConfigRepositorio";
 import { DiffGit } from "./DiffGit";
 import { GerenciarGit } from "./GerenciarGit";
 import {
   abrirDiffGit,
+  carregarDiffArquivoGit,
+  commitarGit,
   definirModalAdicionarGit,
-  definirSincronizandoGit,
   definirSubvisaoGit,
+  enviarGit,
   iniciarMonitorGit,
   instalarGitSeAusente,
+  puxarGit,
   recarregarRepositoriosGit,
-  recarregarStatusGit,
   selecionarArquivoGit,
   useEstadoGit,
 } from "./estadoGit";
+import { classeLetraStatus } from "./formatosGit";
 import { HistoricoGit } from "./HistoricoGit";
 import { ModalAdicionarRepositorio } from "./ModalAdicionarRepositorio";
 import { PainelSync } from "./PainelSync";
-import { avisar } from "../telas/comum/avisos";
-
-function classeLetra(codigo: string): string {
-  if (codigo === "!") return "git-letra-estado git-letra-conflito";
-  if (codigo === "M") return "git-letra-estado git-letra-M";
-  if (codigo === "A" || codigo === "U") return "git-letra-estado git-letra-A";
-  if (codigo === "D") return "git-letra-estado git-letra-D";
-  if (codigo === "R") return "git-letra-estado git-letra-R";
-  return "git-letra-estado";
-}
+import { mensagemDeErro } from "../transporte/ipc";
 
 export function TelaGit() {
   const git = useEstadoGit();
@@ -62,24 +49,21 @@ export function TelaGit() {
   const [previaDiff, setPreviaDiff] = useState<PreviaDiffArquivo | null>(null);
   const [carregandoDiff, setCarregandoDiff] = useState(false);
 
-  useEffect(() => {
-    iniciarMonitorGit();
-  }, []);
+  useEffect(() => iniciarMonitorGit(), []);
 
   const repoAtivo = git.repositorios.find((r) => r.id === git.ativoId) ?? null;
+  const repoAtivoId = repoAtivo?.id ?? null;
+  const arquivoCaminho = git.arquivoSelecionado?.caminho ?? null;
+  const arquivoStaged = git.arquivoSelecionado?.staged ?? false;
 
   useEffect(() => {
-    if (!repoAtivo || !git.arquivoSelecionado) {
+    if (!repoAtivoId || !arquivoCaminho) {
       setPreviaDiff(null);
       return;
     }
     let cancelado = false;
     setCarregandoDiff(true);
-    void gitDiffArquivoUi(
-      repoAtivo.id,
-      git.arquivoSelecionado.caminho,
-      git.arquivoSelecionado.staged,
-    )
+    void carregarDiffArquivoGit(repoAtivoId, arquivoCaminho, arquivoStaged)
       .then((res) => {
         if (!cancelado) setPreviaDiff(res);
       })
@@ -92,41 +76,24 @@ export function TelaGit() {
     return () => {
       cancelado = true;
     };
-  }, [repoAtivo?.id, git.arquivoSelecionado?.caminho, git.arquivoSelecionado?.staged, git.status]);
+  }, [repoAtivoId, arquivoCaminho, arquivoStaged, git.status]);
 
   async function fazerCommit(eSync = false) {
     if (!repoAtivo) return;
     setErroAcao(null);
     setPrecisaUpstream(false);
     setCommitando(true);
-    if (eSync) {
-      setSincronizando(true);
-      definirSincronizandoGit(repoAtivo.id);
-    }
+    if (eSync) setSincronizando(true);
     try {
-      const res = await gitCommitUi(repoAtivo.id, mensagem);
+      await commitarGit(repoAtivo.id, mensagem, { sincronizar: eSync });
       setMensagem("");
       setEstadoBotaoCommit("ok");
       setTimeout(() => setEstadoBotaoCommit("normal"), 1800);
-      avisar(`Commit criado: ${res.hash_curto} (${res.arquivos} arquivo(s)).`, { tipo: "sucesso" });
-      if (res.protegidos_ignorados.length > 0) {
-        avisar(
-          `Credenciais mantidas fora do commit: ${res.protegidos_ignorados.join(", ")}`,
-          { tipo: "aviso", duracaoMs: 6000 },
-        );
-      }
-      if (eSync) {
-        await gitSyncAgora(repoAtivo.id);
-      }
-      await recarregarStatusGit(repoAtivo.id);
     } catch (e) {
-      setErroAcao(typeof e === "string" ? e : "Não foi possível criar o commit.");
+      setErroAcao(mensagemDeErro(e));
     } finally {
       setCommitando(false);
-      if (eSync) {
-        setSincronizando(false);
-        definirSincronizandoGit(null);
-      }
+      if (eSync) setSincronizando(false);
     }
   }
 
@@ -135,15 +102,12 @@ export function TelaGit() {
     setErroAcao(null);
     setPuxando(true);
     try {
-      const res = await gitPullUi(repoAtivo.id);
-      await recarregarStatusGit(repoAtivo.id);
-      if (res.ok) {
-        avisar(res.mensagem, { tipo: "sucesso" });
-      } else {
+      const res = await puxarGit(repoAtivo.id);
+      if (!res.ok) {
         setErroAcao(res.mensagem);
       }
     } catch (e) {
-      setErroAcao(typeof e === "string" ? e : "Falha ao trazer alterações (pull).");
+      setErroAcao(mensagemDeErro(e));
     } finally {
       setPuxando(false);
     }
@@ -155,18 +119,13 @@ export function TelaGit() {
     setPrecisaUpstream(false);
     setEnviando(true);
     try {
-      const res = await gitPushUi(repoAtivo.id, comUpstream);
-      await recarregarStatusGit(repoAtivo.id);
-      if (res.ok) {
-        avisar(res.mensagem, { tipo: "sucesso" });
-      } else if (res.precisa_upstream) {
-        setPrecisaUpstream(true);
-        setErroAcao(res.mensagem);
-      } else {
+      const res = await enviarGit(repoAtivo.id, comUpstream);
+      if (!res.ok) {
+        if (res.precisa_upstream) setPrecisaUpstream(true);
         setErroAcao(res.mensagem);
       }
     } catch (e) {
-      setErroAcao(typeof e === "string" ? e : "Falha ao enviar alterações (push).");
+      setErroAcao(mensagemDeErro(e));
     } finally {
       setEnviando(false);
     }
@@ -508,7 +467,7 @@ export function TelaGit() {
                         className={`git-linha-arquivo${ativo ? " git-linha-arquivo-ativa" : ""}`}
                         onClick={() => selecionarArquivoGit({ caminho: item.caminho, staged: true })}
                       >
-                        <span className={classeLetra(item.codigo)}>{item.codigo}</span>
+                        <span className={classeLetraStatus(item.codigo)}>{item.codigo}</span>
                         <span className="git-linha-nome">{item.caminho}</span>
                         <FileDiff size={13} strokeWidth={1.75} aria-hidden />
                       </button>

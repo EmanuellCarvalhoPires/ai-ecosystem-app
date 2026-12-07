@@ -17,30 +17,66 @@ import {
 /** Identificadores dos módulos que podem aparecer na casca. */
 export type IdModulo = "status" | "grafo" | "git" | "inspector" | "segredos" | "templates" | "sessoes" | "stickynotes" | "relatorio" | "aprovacoes" | "configuracoes" | "aparencia";
 
-/** Definição de um módulo: rótulo, ícone e posição na barra lateral. */
+/** Definição de um módulo: rótulo, ícone, posição na barra e comportamento na casca. */
 export interface DefinicaoModulo {
   id: IdModulo;
   rotulo: string;
   icone: LucideIcon;
   naBarra: boolean;
   posicao: "topo" | "base";
+  /** Id do pacote opcional que controla a visibilidade deste módulo; ausente = sempre visível. */
+  pacoteOpcional?: string;
+  /** Substitui o painel esquerdo pelas próprias seções ou lista em vez das visões de notas. */
+  temPainelProprio: boolean;
+  /** Exibe o painel direito da casca quando este módulo está ativo. */
+  temPainelDireito: boolean;
+  /** Rótulo customizado para o comando de abertura na paleta (padrão: `Abrir ${rotulo}`). */
+  rotuloComando?: string;
 }
 
 /** Registro de todos os módulos da casca. */
 export const MODULOS: readonly DefinicaoModulo[] = [
-  { id: "status", rotulo: "Status", icone: Gauge, naBarra: true, posicao: "topo" },
-  { id: "grafo", rotulo: "Grafo", icone: Network, naBarra: true, posicao: "topo" },
-  { id: "git", rotulo: "Git", icone: GitBranch, naBarra: true, posicao: "topo" },
-  { id: "inspector", rotulo: "Inspector", icone: Activity, naBarra: true, posicao: "topo" },
-  { id: "segredos", rotulo: "Environment Keys", icone: ShieldCheck, naBarra: true, posicao: "topo" },
-  { id: "templates", rotulo: "Templates", icone: LayoutTemplate, naBarra: true, posicao: "topo" },
-  { id: "sessoes", rotulo: "Logs de Sessão", icone: ScrollText, naBarra: true, posicao: "topo" },
-  { id: "stickynotes", rotulo: "Sticky Notes e Foco", icone: StickyNote, naBarra: true, posicao: "topo" },
+  { id: "status", rotulo: "Status", icone: Gauge, naBarra: true, posicao: "topo", temPainelProprio: false, temPainelDireito: false },
+  {
+    id: "grafo",
+    rotulo: "Grafo",
+    icone: Network,
+    naBarra: true,
+    posicao: "topo",
+    pacoteOpcional: "grafo-codigo",
+    temPainelProprio: false,
+    temPainelDireito: false,
+    rotuloComando: "Abrir o grafo",
+  },
+  { id: "git", rotulo: "Git", icone: GitBranch, naBarra: true, posicao: "topo", temPainelProprio: true, temPainelDireito: false },
+  { id: "inspector", rotulo: "Inspector", icone: Activity, naBarra: true, posicao: "topo", temPainelProprio: false, temPainelDireito: false },
+  { id: "segredos", rotulo: "Environment Keys", icone: ShieldCheck, naBarra: true, posicao: "topo", temPainelProprio: true, temPainelDireito: false },
+  {
+    id: "templates",
+    rotulo: "Templates",
+    icone: LayoutTemplate,
+    naBarra: true,
+    posicao: "topo",
+    pacoteOpcional: "moldes",
+    temPainelProprio: true,
+    temPainelDireito: false,
+  },
+  { id: "sessoes", rotulo: "Logs de Sessão", icone: ScrollText, naBarra: true, posicao: "topo", temPainelProprio: true, temPainelDireito: true },
+  {
+    id: "stickynotes",
+    rotulo: "Sticky Notes e Foco",
+    icone: StickyNote,
+    naBarra: true,
+    posicao: "topo",
+    pacoteOpcional: "sticky-foco-ditado",
+    temPainelProprio: true,
+    temPainelDireito: false,
+  },
   // AIE-64: o botão de reportar bug fica logo acima do sino.
-  { id: "relatorio", rotulo: "Reportar bug", icone: Bug, naBarra: true, posicao: "base" },
-  { id: "aprovacoes", rotulo: "Aprovações", icone: Bell, naBarra: true, posicao: "base" },
-  { id: "configuracoes", rotulo: "Configurações", icone: Settings, naBarra: true, posicao: "base" },
-  { id: "aparencia", rotulo: "Aparência", icone: Palette, naBarra: false, posicao: "base" },
+  { id: "relatorio", rotulo: "Reportar bug", icone: Bug, naBarra: true, posicao: "base", temPainelProprio: true, temPainelDireito: false },
+  { id: "aprovacoes", rotulo: "Aprovações", icone: Bell, naBarra: true, posicao: "base", temPainelProprio: false, temPainelDireito: false },
+  { id: "configuracoes", rotulo: "Configurações", icone: Settings, naBarra: true, posicao: "base", temPainelProprio: true, temPainelDireito: false },
+  { id: "aparencia", rotulo: "Aparência", icone: Palette, naBarra: false, posicao: "base", temPainelProprio: true, temPainelDireito: false },
 ];
 
 export const IDS_MODULOS: readonly IdModulo[] = MODULOS.map((m) => m.id);
@@ -51,20 +87,24 @@ export function ehIdModulo(valor: unknown): valor is IdModulo {
 }
 
 /** Módulos que substituem o painel esquerdo pelas suas próprias seções ou lista. */
-export const MODULOS_COM_PAINEL_PROPRIO: readonly IdModulo[] = [
-  "configuracoes",
-  "aparencia",
-  "git",
-  "segredos",
-  "templates",
-  "sessoes",
-  "stickynotes",
-  "relatorio",
-];
+export const MODULOS_COM_PAINEL_PROPRIO: readonly IdModulo[] = MODULOS.filter((m) => m.temPainelProprio).map((m) => m.id);
 
 /** Indica se o painel esquerdo está ocupado por um módulo próprio em vez das visões de notas. */
 export function usaPainelDoModulo(ativo: IdModulo | null): boolean {
-  return ativo !== null && MODULOS_COM_PAINEL_PROPRIO.includes(ativo);
+  return ativo !== null && ehIdModulo(ativo) && definicaoDoModulo(ativo).temPainelProprio;
+}
+
+/** Indica se o módulo ativo usa o painel direito da casca. */
+export function usaPainelDireitoDoModulo(ativo: IdModulo | null): boolean {
+  return ativo !== null && ehIdModulo(ativo) && definicaoDoModulo(ativo).temPainelDireito;
+}
+
+/** Metadados do comando de abertura do módulo na paleta. */
+export function comandoDoModulo(modulo: DefinicaoModulo): { id: string; rotulo: string } {
+  return {
+    id: `abrir-${modulo.id}`,
+    rotulo: modulo.rotuloComando ?? `Abrir ${modulo.rotulo}`,
+  };
 }
 
 /** Devolve a definição do módulo (sempre existe). */

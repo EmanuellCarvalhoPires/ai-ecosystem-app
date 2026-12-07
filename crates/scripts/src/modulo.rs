@@ -1,4 +1,4 @@
-//! Implementação do módulo nativo `ai-ecosystem-scripts` (`ModuloNativo`), rotas, estado e Inspector.
+//! Implementação do módulo nativo `ai-ecosystem-scripts` (`ModuloNativo`), estado e Inspector.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -11,7 +11,6 @@ use ai_ecosystem_core::config::{Config, ConfigScripts};
 use ai_ecosystem_core::erros::Resultado;
 use ai_ecosystem_core::mcp::Futuro;
 use ai_ecosystem_core::nativos::{ContextoModulo, ModuloNativo};
-use ai_ecosystem_core::rotas::Destino;
 use ai_ecosystem_core::uso::Chamada;
 use chrono::{SecondsFormat, Utc};
 use serde_json::{json, Map, Value};
@@ -24,10 +23,9 @@ use crate::observador::ObservadorScripts;
 use crate::servico::ServicoScripts;
 use crate::skills::{self, RelatorioSkills};
 use crate::tools;
-use crate::{MODULO, MODULO_AI_SCRIPTS, TOOL_LISTAR};
+use crate::MODULO;
 
 struct EstadoInterno {
-    rota: Destino,
     ultima_sincronizacao: Option<String>,
     ultimo_relatorio: RelatorioSkills,
     ultimo_erro: Option<String>,
@@ -52,20 +50,18 @@ impl ModuloScripts {
         let (config_efetiva, importado_do_plugin) =
             importacao::efetiva(&config_bruta, &ctx.pasta_cofre);
 
-        let servicos_cofre = Arc::clone(&ctx.servicos);
-        let servico = Arc::new(ServicoScripts::novo(
+        let servico = Arc::new(ServicoScripts::novo_com_servicos(
             ctx.pasta_cofre.clone(),
             config_efetiva.clone(),
-            Arc::new(move || servicos_cofre.cofre()),
+            Arc::clone(&ctx.servicos),
         ));
 
-        Ok(Arc::new(Self {
+        let modulo = Arc::new(Self {
             ctx: ctx.clone(),
             config_efetiva,
             importado_do_plugin,
             servico,
             estado: Arc::new(Mutex::new(EstadoInterno {
-                rota: Destino::Servico,
                 ultima_sincronizacao: None,
                 ultimo_relatorio: RelatorioSkills::default(),
                 ultimo_erro: erro_cfg,
@@ -73,7 +69,9 @@ impl ModuloScripts {
             observador: Mutex::new(None),
             transicao: Mutex::new(()),
             interpretadores_cache: OnceLock::new(),
-        }))
+        });
+        modulo.iniciar_servico();
+        Ok(modulo)
     }
 
     /// Executa uma sincronização imediata de skills em thread própria e devolve o relatório.
@@ -149,17 +147,12 @@ impl ModuloScripts {
         guarda.as_ref().is_some_and(ObservadorScripts::ativo)
     }
 
-    fn subir_rota(&self, destino: Destino) {
+    fn iniciar_servico(&self) {
+        let _transicao = self
+            .transicao
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         self.parar_observador();
-
-        {
-            let mut guarda = self.estado.lock().unwrap_or_else(PoisonError::into_inner);
-            guarda.rota = destino;
-        }
-
-        if destino != Destino::Servico {
-            return;
-        }
 
         if self.config_efetiva.skills_automaticas {
             // A primeira sincronização das skills varre o cofre inteiro: roda em segundo plano
@@ -221,31 +214,14 @@ impl ModuloNativo for ModuloScripts {
         tools::definicoes()
     }
 
-    fn tools_assumidas(&self) -> bool {
-        true
-    }
-
-    fn oculta_tools_do_plugin(&self) -> bool {
-        false
-    }
-
-    fn modulos_do_plugin_ocultos(&self) -> Vec<String> {
-        vec![MODULO_AI_SCRIPTS.to_string()]
-    }
-
     fn chamar<'a>(&'a self, tool: &'a str, args: Value) -> Futuro<'a, Value> {
         Box::pin(async move { self.servico.chamar(tool, args).await })
     }
 
-    fn comparar_na_sombra(&self, tool: &str) -> bool {
-        tool == TOOL_LISTAR
-    }
-
     fn estado(&self) -> Value {
-        let (rota, ultima_sincronizacao, ultimo_relatorio, ultimo_erro) = {
+        let (ultima_sincronizacao, ultimo_relatorio, ultimo_erro) = {
             let guarda = self.estado.lock().unwrap_or_else(PoisonError::into_inner);
             (
-                guarda.rota,
                 guarda.ultima_sincronizacao.clone(),
                 guarda.ultimo_relatorio.clone(),
                 guarda.ultimo_erro.clone(),
@@ -262,7 +238,6 @@ impl ModuloNativo for ModuloScripts {
 
         json!({
             "modulo": MODULO,
-            "rota": nome_rota(rota),
             "restricoes_ligadas": self.config_efetiva.restricoes_ligadas,
             "pastas_permitidas": self.config_efetiva.pastas_permitidas,
             "timeout_maximo_segundos": self.config_efetiva.timeout_maximo_segundos,
@@ -278,29 +253,6 @@ impl ModuloNativo for ModuloScripts {
             "ultimo_erro": ultimo_erro,
             "interpretadores": interpretadores,
         })
-    }
-
-    fn rota_mudou(&self, destino: Destino) {
-        let _transicao = self
-            .transicao
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let rota_atual = {
-            let guarda = self.estado.lock().unwrap_or_else(PoisonError::into_inner);
-            guarda.rota
-        };
-        let obs_ativo = self.observando();
-
-        let precisa_mudar = match destino {
-            Destino::Plugin | Destino::Sombra => rota_atual != destino || obs_ativo,
-            Destino::Servico => rota_atual != Destino::Servico || !obs_ativo,
-        };
-
-        if !precisa_mudar {
-            return;
-        }
-
-        self.subir_rota(destino);
     }
 }
 
@@ -385,13 +337,5 @@ fn carregar_config_scripts(pasta_dados: &Path) -> (ConfigScripts, Option<String>
         Ok(Some(cfg)) => (cfg.scripts, None),
         Ok(None) => (ConfigScripts::default(), None),
         Err(err) => (ConfigScripts::default(), Some(err.to_string())),
-    }
-}
-
-fn nome_rota(destino: Destino) -> &'static str {
-    match destino {
-        Destino::Plugin => "plugin",
-        Destino::Sombra => "sombra",
-        Destino::Servico => "servico",
     }
 }

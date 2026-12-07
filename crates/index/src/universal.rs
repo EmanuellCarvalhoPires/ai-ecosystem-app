@@ -23,7 +23,7 @@ use crate::extensoes::{
 use crate::externas::PastasIndexadas;
 use crate::formato::{Achado, Payload};
 use crate::leitor_docx::Paragrafo;
-use crate::protecao::{eh_caminho_bloqueado, redigir_achado};
+use crate::protecao::{eh_caminho_bloqueado, redigir_achado, Redator};
 use crate::simbolos::{extrair_bloco_simbolo, listar_simbolos, simbolo_envolvente};
 use crate::tabular::{letra_da_coluna, referencia_celula};
 use crate::texto::{aparar_js, data_local, normalizar};
@@ -42,6 +42,8 @@ pub struct ContextoUniversal<'a> {
     /// Pastas indexadas (AIE-9): quando a raiz da busca está numa delas, o percurso usa o índice
     /// em vez de varrer o disco.
     pub indexadas: Option<&'a PastasIndexadas>,
+    /// Redator opcional de valores do cofre de segredos.
+    pub redator: Option<&'a Redator>,
 }
 
 impl ContextoUniversal<'_> {
@@ -1168,7 +1170,10 @@ pub fn search_universal(params: &ParamsSearchUniversal, ctx: &ContextoUniversal)
         consulta,
         total: paginados.len(),
         tempo_ms: ms_desde(inicio),
-        resultados: paginados.iter().map(redigir_achado).collect(),
+        resultados: paginados
+            .iter()
+            .map(|a| redigir_achado(a, ctx.redator))
+            .collect(),
         truncado: if truncado { Some(true) } else { None },
         dicas,
         ..Default::default()
@@ -1773,7 +1778,7 @@ pub fn get_section_universal(params: &ParamsLeituraUniversal, ctx: &ContextoUniv
         consulta,
         total: 1,
         tempo_ms: ms_desde(inicio),
-        resultados: vec![redigir_achado(&achado)],
+        resultados: vec![redigir_achado(&achado, ctx.redator)],
         dicas: saida.dicas.unwrap_or_default(),
         ..Default::default()
     }
@@ -2189,6 +2194,7 @@ mod testes {
             extrator: &extrator,
             config_dir: ".obsidian",
             indexadas: None,
+            redator: None,
         };
         find_universal(
             &ParamsFindUniversal {
@@ -2513,6 +2519,7 @@ mod testes {
             extrator: &extrator,
             config_dir: ".obsidian",
             indexadas: None,
+            redator: None,
         };
         search_universal(
             &ParamsSearchUniversal {
@@ -2985,6 +2992,7 @@ mod testes {
             extrator: &extrator,
             config_dir: ".obsidian",
             indexadas: None,
+            redator: None,
         };
         get_section_universal(&params, &ctx)
     }

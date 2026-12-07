@@ -344,6 +344,73 @@ export type BlocoConversa =
   | { tipo: "usuario" | "assistente"; momento: string; texto: string; imagens?: ImagemSessao[] }
   | { tipo: "atividade"; momento: string; comandos: string[]; arquivos: string[] };
 
+/** Bloco de atividade (comandos e arquivos alterados). */
+export type AtividadeVisual = Extract<BlocoConversa, { tipo: "atividade" }>;
+
+/** Turno visual exibido na conversa: usuário ou assistente com atividades agrupadas. */
+export type TurnoVisual =
+  | { tipo: "usuario"; momento: string; texto: string; imagens?: ImagemSessao[] }
+  | {
+      tipo: "assistente";
+      momento: string;
+      texto: string;
+      imagens?: ImagemSessao[];
+      atividades: AtividadeVisual[];
+    };
+
+/**
+ * Agrupa atividades (comandos e arquivos alterados) dentro do cartão do assistente seguinte,
+ * mantendo todas as falas e atividades na ordem original sem deixar blocos soltos fora de cartões.
+ */
+export function agruparTurnosVisuais(blocos: BlocoConversa[]): TurnoVisual[] {
+  const turnos: TurnoVisual[] = [];
+  let pendentes: AtividadeVisual[] = [];
+
+  for (const bloco of blocos) {
+    if (bloco.tipo === "atividade") {
+      pendentes.push(bloco);
+      continue;
+    }
+    if (bloco.tipo === "usuario") {
+      if (pendentes.length > 0) {
+        turnos.push({
+          tipo: "assistente",
+          momento: pendentes[0].momento,
+          texto: "",
+          atividades: pendentes,
+        });
+        pendentes = [];
+      }
+      turnos.push({
+        tipo: "usuario",
+        momento: bloco.momento,
+        texto: bloco.texto,
+        imagens: bloco.imagens,
+      });
+      continue;
+    }
+    turnos.push({
+      tipo: "assistente",
+      momento: bloco.momento,
+      texto: bloco.texto,
+      imagens: bloco.imagens,
+      atividades: pendentes,
+    });
+    pendentes = [];
+  }
+
+  if (pendentes.length > 0) {
+    turnos.push({
+      tipo: "assistente",
+      momento: pendentes[0].momento,
+      texto: "",
+      atividades: pendentes,
+    });
+  }
+
+  return turnos;
+}
+
 /**
  * Junta os eventos em blocos: comandos e arquivos seguidos viram uma única atividade, que a
  * tela mostra recolhida; falas do usuário e respostas continuam uma a uma.

@@ -80,6 +80,65 @@ export function dicaSenha(senha: string): string | null {
   return faltam === 1 ? "Falta 1 caractere." : `Faltam ${faltam} caracteres.`;
 }
 
+export type NivelForcaSenha = "vazia" | "curta" | "minima" | "boa" | "forte";
+
+export interface ResultadoForcaSenha {
+  nivel: NivelForcaSenha;
+  proporcao: number;
+  rotulo: string;
+  texto: string;
+}
+
+/** Avalia comprimento e variedade da senha para o indicador visual + textual. */
+export function avaliarForcaSenha(senha: string): ResultadoForcaSenha {
+  const tamanho = [...senha].length;
+  if (tamanho === 0) {
+    return {
+      nivel: "vazia",
+      proporcao: 0,
+      rotulo: "Mínimo de 8 caracteres",
+      texto: "Pelo menos 8 caracteres.",
+    };
+  }
+  const dica = dicaSenha(senha);
+  if (dica !== null) {
+    return {
+      nivel: "curta",
+      proporcao: Math.min(0.32, tamanho / (TAMANHO_MINIMO_SENHA * 2.5)),
+      rotulo: "Muito curta",
+      texto: `Pelo menos 8 caracteres. ${dica}`,
+    };
+  }
+  let pontos = 0;
+  if (tamanho >= 12) pontos += 1;
+  if (tamanho >= 16) pontos += 1;
+  if (/[a-z]/.test(senha) && /[A-Z]/.test(senha)) pontos += 1;
+  if (/\d/.test(senha) || /[^A-Za-z0-9]/.test(senha)) pontos += 1;
+
+  if (pontos === 0) {
+    return {
+      nivel: "minima",
+      proporcao: 0.5,
+      rotulo: "Mínimo atingido",
+      texto: "Mínimo atingido. Use mais caracteres ou misture letras e números para fortalecer.",
+    };
+  }
+  if (pontos <= 2) {
+    return {
+      nivel: "boa",
+      proporcao: 0.78,
+      rotulo: "Senha boa",
+      texto: "Senha boa.",
+    };
+  }
+  return {
+    nivel: "forte",
+    proporcao: 1,
+    rotulo: "Senha forte",
+    texto: "Senha forte.",
+  };
+}
+
 /** Valida os dois campos de senha e indica qual campo deve receber o foco em caso de erro. */
 export function validarSenhasComCampo(
   senha: string,

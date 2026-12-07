@@ -19,6 +19,7 @@ import { PopoverAgentes } from "../kanban/PopoverAgentes";
 import { cofreCaminho } from "../../navegacao/apiNavegacao";
 import { sessaoCaminho, sessaoNotaLog, type ResumoSessao } from "./apiSessoes";
 import { SeloIaLocalLista } from "./SeloIaLocal";
+import "./sessoes.css";
 import {
   carregarListaSessoes,
   carregarMaisSessoes,
@@ -138,12 +139,15 @@ function ItemSessaoPrincipal({
         >
           <span className="sessao-arvore-selo">
             <AgentBadge agente={sessao.agente} tamanho={24} decorativo />
-            {andamento && <span className="sessao-ponto-vivo" aria-hidden />}
+            {andamento && <span className="sessao-ponto-vivo" aria-hidden="true" />}
           </span>
           <span className="texto-item">
-            <strong className="item-sessao-titulo">{sessao.titulo}</strong>
+            <span className="item-sessao-topo">
+              <strong className="item-sessao-titulo">{sessao.titulo}</strong>
+              {andamento && <span className="sessao-rotulo-vivo">Ao vivo</span>}
+            </span>
             <span className="sessao-arvore-meta">
-              <span>{andamento ? `Ao vivo · ${momento}` : momento}</span>
+              <span className="sessao-momento">{momento}</span>
               {sessao.agente === "ia-local" ? (
                 sessao.ia_local && <SeloIaLocalLista info={sessao.ia_local} />
               ) : (
@@ -334,7 +338,7 @@ export function ListaSessoesPainel() {
             disabled={atualizando}
             onClick={() => carregarListaSessoes()}
           >
-            <RefreshCw className={atualizando ? "icone-sm sessoes-girando" : "icone-sm"} aria-hidden />
+            <RefreshCw className={atualizando ? "icone-sm sessoes-girando" : "icone-sm"} strokeWidth={1.75} aria-hidden />
           </button>
         </div>
 
@@ -423,7 +427,16 @@ export function ListaSessoesPainel() {
         )}
         {lista && lista.length === 0 && <p className="legenda">Nenhuma sessão nos últimos 30 dias.</p>}
         {lista && lista.length > 0 && arvore.length === 0 && (
-          <p className="legenda">Nenhuma sessão corresponde aos filtros.</p>
+          <div className="sessoes-vazio-filtrado">
+            <p className="legenda">Nenhuma sessão corresponde aos filtros.</p>
+            <button
+              type="button"
+              className="botao"
+              onClick={() => definirFiltroSessoes(FILTRO_SESSOES_VAZIO)}
+            >
+              Limpar filtros
+            </button>
+          </div>
         )}
       </div>
 

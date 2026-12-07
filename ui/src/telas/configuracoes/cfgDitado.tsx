@@ -13,7 +13,7 @@ import {
 } from "../../ditado/apiDitado";
 import { avisar } from "../comum/avisos";
 
-/** Seção "Ditado por voz" das Configurações (AIE-67): botões nos campos, Handy e ditado do Windows. */
+/** Seção "Ditado por voz" das Configurações (AIE-67, AIE-84, AIE-145): botão único de microfone em campos de texto longos, Handy e ditado do Windows. */
 export function SecaoDitado() {
   const id = useId();
   const [estado, setEstado] = useState<EstadoDitado | null>(null);
@@ -88,16 +88,16 @@ export function SecaoDitado() {
   return (
     <section className="secao-config" id="cfg-ditado">
       <div className="cartao cartao-agente">
-        <h3>Microfone nas seções de texto</h3>
+        <h3>Microfone nos campos de texto longos</h3>
         <CampoOpcao
           id={`${id}-botoes`}
-          rotulo="Mostrar o botão de microfone nas seções de texto"
-          ajuda="Um único botão de microfone no canto das seções de texto (descrições e comentários de tickets, notas, notas adesivas e demais áreas de texto). Com o Handy no computador, o app transcreve com ele; sem o Handy, usa o ditado padrão do Windows."
+          rotulo="Mostrar o botão de microfone nos campos de texto longos"
+          ajuda="Um único botão de microfone nos campos de texto longos ou livres (descrições e comentários de tickets, notas, notas adesivas, busca com IA e áreas equivalentes). Com o Handy encontrado no computador, o app transcreve automaticamente com ele; sem o Handy, usa o ditado padrão do Windows (Win+H)."
           marcado={estado.botoes_visiveis}
           desabilitado={ocupado}
           aoMudar={(m) => void mudar({ botoesVisiveis: m }, m ? "Microfones ligados." : "Microfones desligados.")}
         />
-        <p className="legenda">Clique no microfone para começar e clique de novo para parar. Esc cancela a gravação.</p>
+        <p className="legenda">Clique no microfone para começar e clique de novo para parar. Esc cancela a gravação em andamento.</p>
       </div>
 
       <div className="cartao cartao-agente">

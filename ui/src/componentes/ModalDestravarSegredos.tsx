@@ -7,12 +7,12 @@ import {
   type EstadoServico,
 } from "../api";
 import { BotaoMostrarSenha } from "./BotaoMostrarSenha";
+import { IndicadorForcaSenha } from "./IndicadorForcaSenha";
 import { Modal } from "./Modal";
 import {
   AVISO_TOKENS_PLUGIN_ANTES,
   aplicarErroRecuperacao,
   avisoTokensDescartadosDepois,
-  dicaSenha,
   validarFormularioRecuperacao,
   type CampoRecuperacao,
 } from "../telas/entrada";
@@ -63,7 +63,7 @@ export function ModalDestravarSegredos({
 
   async function enviarDestravar(e: FormEvent) {
     e.preventDefault();
-    if (!senha.trim() || enviando) return;
+    if (enviando || senha.length === 0) return;
     setErro(null);
     setEnviando(true);
     try {
@@ -103,13 +103,27 @@ export function ModalDestravarSegredos({
     try {
       const descartados = await recuperarSenha(codigoAtual, senhaAtual);
       setCodigo("");
-      const novo = await destravarSegredos(senhaAtual);
-      if (descartados > 0) {
-        setEstadoLiberado(novo);
-        setAvisoFinal(avisoTokensDescartadosDepois(descartados));
-      } else {
-        aoDestravar(novo);
-        aoFechar();
+      try {
+        const novo = await destravarSegredos(senhaAtual);
+        if (descartados > 0) {
+          setEstadoLiberado(novo);
+          setAvisoFinal(avisoTokensDescartadosDepois(descartados));
+        } else {
+          aoDestravar(novo);
+          aoFechar();
+        }
+      } catch (errDestravar) {
+        setModoRecuperacao(false);
+        setCampoInvalido(null);
+        setSenha("");
+        setMostrarSenha(false);
+        const detalhe = mensagemDeErro(errDestravar);
+        const mensagemBase = `A senha já foi redefinida, mas não foi possível liberar os segredos automaticamente (${detalhe}). Digite a nova senha para liberar.`;
+        setErro(
+          descartados > 0
+            ? `${mensagemBase} ${avisoTokensDescartadosDepois(descartados)}`
+            : mensagemBase,
+        );
       }
     } catch (err) {
       const proximo = aplicarErroRecuperacao({ codigo }, mensagemDeErro(err));
@@ -138,11 +152,15 @@ export function ModalDestravarSegredos({
     aoFechar();
   }
 
-  const dica = dicaSenha(novaSenha);
   const tipoNovaSenha = mostrarNovaSenha ? "text" : "password";
 
   return (
-    <Modal idTitulo={idTitulo} aoFechar={aoFechar} fecharNoFundo={!avisoFinal} classeModal="modal-segredos-destravar">
+    <Modal
+      idTitulo={idTitulo}
+      aoFechar={aoFechar}
+      fecharNoFundo={!avisoFinal && !modoRecuperacao}
+      classeModal="modal-segredos-destravar"
+    >
       {avisoFinal ? (
         <div className="grupo-campo">
           <div className="modal-segredos-topo">
@@ -317,9 +335,7 @@ export function ModalDestravarSegredos({
               onChange={(e) => setConfirmacao(e.target.value)}
             />
           </div>
-          <p id="modal-dica-nova-senha" className="legenda">
-            {dica ? `Pelo menos 8 caracteres. ${dica}` : "Pelo menos 8 caracteres. Tamanho bom."}
-          </p>
+          <IndicadorForcaSenha senha={novaSenha} idTexto="modal-dica-nova-senha" />
 
           <div className="linha-erro" aria-live="polite">
             {erro && (

@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { mensagemDeErro } from "../../../api";
 import { avisar } from "../../comum/avisos";
-import { camposTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import type { Ticket } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import { CORES_CAPA } from "../paletas";
@@ -28,7 +28,7 @@ export function PopoverCapa({
     if (salvando) return;
     setSalvando(true);
     try {
-      const salvo = await camposTicketComHistorico(ticket, caminhoQuadro, { capa: cor });
+      const salvo = await atualizarTicketComHistorico(ticket, caminhoQuadro, { capa: cor });
       aoAdotarTicket(salvo);
       await recarregar();
       aoFechar();

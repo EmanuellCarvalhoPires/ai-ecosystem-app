@@ -1,7 +1,11 @@
 // Lógica do card de desbloqueio do cofre de segredos no chat de busca (AIE-81), sem React.
 // A senha só existe no estado do card enquanto a pessoa digita: ela nunca entra nestas listas,
 // em log, comentário ou histórico da conversa, e o campo é limpo depois de cada tentativa.
-import type { PedidoDesbloqueio } from "./apiBusca";
+export interface PedidoDesbloqueio {
+  id: string;
+  id_conversa: string;
+  tool: string;
+}
 
 /** Junta os pedidos novos aos atuais sem repetir o mesmo id. */
 export function juntarPedidosDesbloqueio(

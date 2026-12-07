@@ -1,7 +1,7 @@
 // Estado compartilhado entre a lista de bugs (painel esquerdo) e a tela do relatório. Fica em
 // memória: o rascunho sobrevive à troca de aba, mas não ao fechamento do app.
-import { useSyncExternalStore } from "react";
-import { mensagemDeErro } from "../../api";
+import { criarArmazem, useArmazem } from "../../estado/armazem";
+import { mensagemDeErro } from "../../transporte/ipc";
 import { relatorioBugsListar, type Bug } from "./apiRelatorio";
 import type { ArquivoRascunho } from "./pacoteBug";
 
@@ -25,7 +25,7 @@ export interface EstadoTelaRelatorio {
 
 export const RASCUNHO_VAZIO: RascunhoBug = { titulo: "", texto: "", arquivos: [] };
 
-let estado: EstadoTelaRelatorio = {
+const armazem = criarArmazem<EstadoTelaRelatorio>({
   bugs: null,
   erroLista: null,
   carregando: false,
@@ -33,27 +33,18 @@ let estado: EstadoTelaRelatorio = {
   idEscolhido: null,
   idNovo: null,
   rascunho: RASCUNHO_VAZIO,
-};
-
-const ouvintes = new Set<() => void>();
+});
 
 function atualizar(parcial: Partial<EstadoTelaRelatorio>) {
-  estado = { ...estado, ...parcial };
-  for (const fn of ouvintes) fn();
+  armazem.definir((atual) => ({ ...atual, ...parcial }));
 }
 
 export function useEstadoRelatorio(): EstadoTelaRelatorio {
-  return useSyncExternalStore(
-    (cb) => {
-      ouvintes.add(cb);
-      return () => ouvintes.delete(cb);
-    },
-    () => estado,
-  );
+  return useArmazem(armazem);
 }
 
 export function carregarBugs() {
-  if (estado.carregando) return;
+  if (armazem.ler().carregando) return;
   atualizar({ carregando: true });
   relatorioBugsListar()
     .then((bugs) => atualizar({ bugs, erroLista: null, carregando: false }))
@@ -69,22 +60,23 @@ export function definirBuscaBugs(busca: string) {
 }
 
 export function mudarRascunho(parcial: Partial<RascunhoBug>) {
-  atualizar({ rascunho: { ...estado.rascunho, ...parcial } });
+  armazem.definir((atual) => ({ ...atual, rascunho: { ...atual.rascunho, ...parcial } }));
 }
 
 export function lerRascunho(): RascunhoBug {
-  return estado.rascunho;
+  return armazem.ler().rascunho;
 }
 
 /** Depois do envio: limpa o rascunho, põe o bug no topo da lista e o destaca por um instante. */
 export function bugEnviado(bug: Bug) {
-  atualizar({
+  armazem.definir((atual) => ({
+    ...atual,
     rascunho: RASCUNHO_VAZIO,
-    bugs: [bug, ...(estado.bugs ?? []).filter((b) => b.id !== bug.id)],
+    bugs: [bug, ...(atual.bugs ?? []).filter((b) => b.id !== bug.id)],
     idNovo: bug.id,
-  });
-  window.setTimeout(() => {
-    if (estado.idNovo === bug.id) atualizar({ idNovo: null });
+  }));
+  setTimeout(() => {
+    if (armazem.ler().idNovo === bug.id) atualizar({ idNovo: null });
   }, 2400);
 }
 

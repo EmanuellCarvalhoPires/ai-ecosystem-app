@@ -1,73 +1,75 @@
-//! Hook de logs do Claude Code: registra eventos `Stop` e `SessionEnd` no spool sem atrasar o agente.
+//! Hook de logs (Claude Code e Grok Build): registra eventos `Stop` e `SessionEnd` no spool sem atrasar o agente.
 
 use std::path::Path;
 
 use ai_ecosystem_core::{pastas, spool};
 use serde_json::Value;
 
-/// Eventos do Claude Code que disparam gravação no spool de logs.
-const EVENTOS_ACEITOS: [&str; 2] = ["Stop", "SessionEnd"];
+use crate::protocolo::{AgenteHook, EntradaHook};
 
-/// Extrai o evento da entrada JSON e grava no spool quando for `Stop` ou `SessionEnd`.
-///
-/// Falhas de leitura, campos ausentes ou erro de disco são ignorados silenciosamente.
-pub fn executar(entrada: &Value, pasta_dados: &Path) {
-    let Some(evento) = spool::de_entrada_do_hook(entrada) else {
-        return;
-    };
-    if !EVENTOS_ACEITOS.contains(&evento.evento.as_str()) {
-        return;
-    }
-    let _ = spool::gravar_evento(&pastas::pasta_spool(pasta_dados), &evento);
-}
-
-/// Eventos do Grok Build que disparam gravação no spool, com o nome equivalente do Claude Code.
+/// Eventos equivalentes do Claude Code que disparam gravação no spool.
+const EVENTOS_CLAUDE: [&str; 2] = ["Stop", "SessionEnd"];
+/// Eventos do Grok Build que disparam gravação no spool e seus equivalentes canônicos.
 const EVENTOS_GROK: [(&str, &str); 2] = [("stop", "Stop"), ("sessionEnd", "SessionEnd")];
 
-/// Log do Grok Build: grava `stop` e `sessionEnd` no spool como `Stop` e `SessionEnd`, com o
-/// agente `grok`, a conversa (`conversation_id` ou `session_id`), o `transcript_path` e a primeira
-/// pasta do workspace como `cwd`. Nunca copia o prompt.
-pub fn executar_grok(entrada: &Value, pasta_dados: &Path) {
-    let Some(nome) = entrada.get("hook_event_name").and_then(Value::as_str) else {
-        return;
+/// Normaliza e grava no spool eventos de fim de turno/sessão, sem nunca copiar o prompt.
+pub fn executar(entrada: &EntradaHook, pasta_dados: &Path) {
+    let nome = match entrada.hook_event_name.as_deref() {
+        Some(n) => n,
+        None => return,
     };
-    let Some((_, evento)) = EVENTOS_GROK.iter().find(|(grok, _)| *grok == nome) else {
-        return;
-    };
-    let sessao = entrada
-        .get("conversation_id")
-        .or_else(|| entrada.get("session_id"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty());
-    let Some(sessao) = sessao else {
-        return;
-    };
-    let cwd = entrada
-        .get("workspace_roots")
-        .and_then(|w| w.get(0))
-        .and_then(Value::as_str)
-        .or_else(|| entrada.get("cwd").and_then(Value::as_str));
-    let mut normalizada = serde_json::json!({
-        "evento": evento,
-        "sessao": sessao,
-        "agente": "grok",
-    });
-    if let Some(obj) = normalizada.as_object_mut() {
-        if let Some(cwd) = cwd {
-            obj.insert("cwd".into(), Value::String(cwd.to_string()));
+
+    let (evento, agente_spool, payload_normalizado) = match entrada.agente {
+        AgenteHook::Claude => {
+            if !EVENTOS_CLAUDE.contains(&nome) {
+                return;
+            }
+            let Some(ev) = spool::de_entrada_do_hook(&entrada.bruto) else {
+                return;
+            };
+            let _ = spool::gravar_evento(&pastas::pasta_spool(pasta_dados), &ev);
+            return;
         }
-        if let Some(t) = entrada.get("transcript_path").and_then(Value::as_str) {
-            obj.insert("transcript_path".into(), Value::String(t.to_string()));
+        AgenteHook::Grok => {
+            let Some((_, canonico)) = EVENTOS_GROK.iter().find(|(g, _)| *g == nome) else {
+                return;
+            };
+            let Some(sessao) = entrada.sessao.as_deref() else {
+                return;
+            };
+            // O transcript do Grok Build não traz tokens: o `stop` traz, e fica guardado para o relatório.
+            if nome == "stop" {
+                let _ = spool::registrar_uso_grok(pasta_dados, &entrada.bruto);
+            }
+            let cwd = entrada
+                .bruto
+                .get("workspace_roots")
+                .and_then(|w| w.get(0))
+                .and_then(Value::as_str)
+                .or_else(|| entrada.bruto.get("cwd").and_then(Value::as_str));
+            let mut obj = serde_json::json!({
+                "evento": canonico,
+                "sessao": sessao,
+                "agente": "grok",
+            });
+            if let Some(mapa) = obj.as_object_mut() {
+                if let Some(c) = cwd {
+                    mapa.insert("cwd".into(), Value::String(c.to_string()));
+                }
+                if let Some(t) = &entrada.transcript_path {
+                    mapa.insert("transcript_path".into(), Value::String(t.clone()));
+                }
+            }
+            (*canonico, "grok", obj)
         }
-    }
-    // O transcript do Grok Build não traz tokens: o `stop` traz, e fica guardado para o relatório.
-    if nome == "stop" {
-        let _ = spool::registrar_uso_grok(pasta_dados, entrada);
-    }
-    let Some(evento) = spool::de_entrada_do_hook(&normalizada) else {
+        AgenteHook::Antigravity => return,
+    };
+
+    let _ = (evento, agente_spool);
+    let Some(ev) = spool::de_entrada_do_hook(&payload_normalizado) else {
         return;
     };
-    let _ = spool::gravar_evento(&pastas::pasta_spool(pasta_dados), &evento);
+    let _ = spool::gravar_evento(&pastas::pasta_spool(pasta_dados), &ev);
 }
 
 #[cfg(test)]
@@ -79,8 +81,9 @@ mod testes {
     #[test]
     fn grok_grava_stop_e_session_end_com_o_agente() {
         let pasta = tempfile::tempdir().unwrap();
-        executar_grok(
-            &json!({
+        let grok = |v: Value| EntradaHook::de_json(AgenteHook::Grok, v);
+        executar(
+            &grok(json!({
                 "hook_event_name": "stop",
                 "conversation_id": "c1",
                 "workspace_roots": ["/c:/Users/Pessoa/Documents/Cofre"],
@@ -89,18 +92,18 @@ mod testes {
                 "input_tokens": 12,
                 "output_tokens": 3,
                 "prompt": "nao deve ir"
-            }),
+            })),
             pasta.path(),
         );
-        executar_grok(
-            &json!({"hook_event_name": "sessionEnd", "session_id": "c2"}),
+        executar(
+            &grok(json!({"hook_event_name": "sessionEnd", "session_id": "c2"})),
             pasta.path(),
         );
-        executar_grok(
-            &json!({"hook_event_name": "preToolUse", "conversation_id": "c3"}),
+        executar(
+            &grok(json!({"hook_event_name": "preToolUse", "conversation_id": "c3"})),
             pasta.path(),
         );
-        executar_grok(&json!({"hook_event_name": "stop"}), pasta.path());
+        executar(&grok(json!({"hook_event_name": "stop"})), pasta.path());
         let spool = pastas::pasta_spool(pasta.path());
         let mut eventos: Vec<spool::EventoSpool> = fs::read_dir(&spool)
             .unwrap()
@@ -129,21 +132,22 @@ mod testes {
     #[test]
     fn grava_stop_e_session_end_sem_prompt() {
         let pasta = tempfile::tempdir().unwrap();
+        let claude = |v: Value| EntradaHook::de_json(AgenteHook::Claude, v);
         executar(
-            &json!({
+            &claude(json!({
                 "hook_event_name": "Stop",
                 "session_id": "s1",
                 "cwd": "C:/Dev/app",
                 "transcript_path": "C:/Dev/s1.jsonl",
                 "prompt": "nao deve ir para o spool"
-            }),
+            })),
             pasta.path(),
         );
         executar(
-            &json!({
+            &claude(json!({
                 "hook_event_name": "SessionEnd",
                 "session_id": "s2"
-            }),
+            })),
             pasta.path(),
         );
 
@@ -168,6 +172,7 @@ mod testes {
     #[test]
     fn ignora_outros_eventos_e_entradas_incompletas() {
         let pasta = tempfile::tempdir().unwrap();
+        let claude = |v: Value| EntradaHook::de_json(AgenteHook::Claude, v);
         for evento in [
             "SessionStart",
             "UserPromptSubmit",
@@ -175,15 +180,15 @@ mod testes {
             "PostToolUse",
         ] {
             executar(
-                &json!({
+                &claude(json!({
                     "hook_event_name": evento,
                     "session_id": "s1"
-                }),
+                })),
                 pasta.path(),
             );
         }
-        executar(&json!({ "hook_event_name": "Stop" }), pasta.path());
-        executar(&json!("lixo"), pasta.path());
+        executar(&claude(json!({ "hook_event_name": "Stop" })), pasta.path());
+        executar(&claude(json!("lixo")), pasta.path());
 
         assert!(!pastas::pasta_spool(pasta.path()).exists());
     }

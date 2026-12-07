@@ -165,7 +165,7 @@
   word-break: normal;
 }
 
-/* Prazo até a recusa automática. */
+/* Prazo até a recusa automática (GPU-only via scaleX). */
 .prazo {
   display: flex;
   flex-direction: column;
@@ -173,19 +173,34 @@
 }
 
 .prazo-texto {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   color: var(--text-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.prazo-urgente .prazo-texto {
+.prazo-numero {
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
-.prazo-urgente .prazo-texto svg {
+.prazo-urgente .prazo-texto,
+.prazo-texto-urgente {
   color: var(--danger);
+}
+
+.prazo-urgente .prazo-texto svg,
+.prazo-texto-urgente svg,
+.prazo-texto-urgente .prazo-numero {
+  color: var(--danger);
+}
+
+.prazo-barra-envolve {
+  display: flex;
+  flex-direction: column;
 }
 
 .prazo-barra {
@@ -199,9 +214,11 @@
 .prazo-barra > span {
   display: block;
   height: 100%;
-  width: calc(var(--prazo-fracao, 1) * 100%);
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(var(--prazo-fracao, 1));
   background: var(--accent);
-  transition: width 1s linear;
+  transition: transform 1s linear;
 }
 
 .prazo-urgente .prazo-barra > span {

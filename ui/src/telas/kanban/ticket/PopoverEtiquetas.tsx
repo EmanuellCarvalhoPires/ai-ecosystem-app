@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
 import { Check } from "lucide-react";
 import { mensagemDeErro } from "../../../api";
 import { avisar } from "../../comum/avisos";
-import { camposTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import type { Ticket } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import { ETIQUETAS_PADRAO } from "../paletas";
@@ -48,7 +48,7 @@ export function PopoverEtiquetas({
     setEtiquetas(proximas);
     setSalvando(true);
     try {
-      const salvo = await camposTicketComHistorico(ticket, caminhoQuadro, {
+      const salvo = await atualizarTicketComHistorico(ticket, caminhoQuadro, {
         etiquetas: proximas,
       });
       aoAdotarTicket(salvo);

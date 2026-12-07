@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CircleAlert, Cpu, Download, LoaderCircle, RotateCcw, Star, Trash2, TriangleAlert, X } from "lucide-react";
 import { mensagemDeErro } from "../../api";
+import { useEventoTauri } from "../../estado/armazem";
 import { confirmar } from "../comum/Modal";
 import { avisar } from "../comum/avisos";
 import {
@@ -9,7 +10,7 @@ import {
   buscaEstado,
   buscaInstalar,
   buscaRemoverModelo,
-  ouvirInstalacao,
+  EVENTO_INSTALACAO,
   type EstadoBusca,
   type ModeloResumo,
   type ProgressoInstalacao,
@@ -49,29 +50,25 @@ export function InstalacaoBusca({
   const [progresso, setProgresso] = useState<ProgressoInstalacao | null>(estado.instalacao);
   const [ocupado, setOcupado] = useState(false);
 
+  const montadoRef = useRef(true);
   useEffect(() => {
-    let ativo = true;
-    let soltar: (() => void) | null = null;
-    void ouvirInstalacao((p) => {
-      if (!ativo) return;
-      setProgresso(p);
-      if (p.etapa === "concluido" || p.etapa === "erro" || p.etapa === "cancelado") {
-        void buscaEstado()
-          .then((e) => {
-            if (ativo) aoAtualizar(e);
-          })
-          .catch(() => undefined);
-        if (p.etapa === "concluido") avisar("IA local instalada.", { tipo: "sucesso" });
-      }
-    }).then((f) => {
-      if (ativo) soltar = f;
-      else f();
-    });
+    montadoRef.current = true;
     return () => {
-      ativo = false;
-      soltar?.();
+      montadoRef.current = false;
     };
-  }, [aoAtualizar]);
+  }, []);
+
+  useEventoTauri<ProgressoInstalacao>(EVENTO_INSTALACAO, (p) => {
+    setProgresso(p);
+    if (p.etapa === "concluido" || p.etapa === "erro" || p.etapa === "cancelado") {
+      void buscaEstado()
+        .then((e) => {
+          if (montadoRef.current) aoAtualizar(e);
+        })
+        .catch(() => undefined);
+      if (p.etapa === "concluido") avisar("IA local instalada.", { tipo: "sucesso" });
+    }
+  });
 
   const andamento = instalacaoEmAndamento(progresso);
   const modelo = estado.catalogo.find((m) => m.id === escolhido) ?? null;

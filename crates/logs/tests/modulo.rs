@@ -1,6 +1,5 @@
-//! Testes de integração do módulo nativo `ai-log-manager`, observadores, rotas e Inspector.
+//! Testes de integração do módulo nativo `ai-log-manager`, observadores e Inspector.
 
-use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,17 +13,15 @@ use ai_ecosystem_core::config::{
 use ai_ecosystem_core::nativos::{ContextoModulo, FabricaModulo, ModuloNativo};
 use ai_ecosystem_core::pastas::pasta_spool;
 use ai_ecosystem_core::registro::RegistroUso;
-use ai_ecosystem_core::rotas::Destino;
 use ai_ecosystem_core::spool::{gravar_evento, EventoSpool};
-use ai_ecosystem_core::uso::{BancoUso, FiltroChamadas, FiltroDiferencas};
+use ai_ecosystem_core::uso::{BancoUso, FiltroChamadas};
 use ai_ecosystem_logs::checkpoints::{Checkpoint, Checkpoints};
 use ai_ecosystem_logs::observador::{classificar_caminho, AlvosObservador, Mensagem};
-use ai_ecosystem_logs::sombra::comparar_com_cofre;
 use ai_ecosystem_logs::{
-    AlcaLogs, FabricaLogs, ModuloLogs, ARQUIVO_CHECKPOINTS, ARQUIVO_CHECKPOINTS_SOMBRA,
-    CAMINHO_CHECKPOINTS_PLUGIN, MODULO, PASTA_LOGS, PASTA_SOMBRA,
+    AlcaLogs, FabricaLogs, ModuloLogs, ARQUIVO_CHECKPOINTS, CAMINHO_CHECKPOINTS_PLUGIN, MODULO,
+    PASTA_LOGS,
 };
-use chrono::{Local, SecondsFormat, Utc};
+use chrono::{SecondsFormat, Utc};
 use rusqlite::{params, Connection};
 use serde_json::json;
 use tempfile::TempDir;
@@ -81,7 +78,6 @@ impl Ambiente {
             senha_hash: String::from("teste"),
             retencao_dias: 7,
             limite_resposta: 20_000,
-            porta_plugin: None,
             pastas_projeto: None,
             pastas_indexadas: Vec::new(),
             logs: ConfigLogs {
@@ -168,16 +164,6 @@ impl Ambiente {
     fn caminho_cp_servico(&self) -> PathBuf {
         self.pasta_dados.join(PASTA_LOGS).join(ARQUIVO_CHECKPOINTS)
     }
-
-    fn caminho_cp_sombra(&self) -> PathBuf {
-        self.pasta_dados
-            .join(PASTA_LOGS)
-            .join(ARQUIVO_CHECKPOINTS_SOMBRA)
-    }
-
-    fn pasta_sombra(&self) -> PathBuf {
-        self.pasta_dados.join(PASTA_SOMBRA)
-    }
 }
 
 fn agora_iso() -> String {
@@ -263,29 +249,6 @@ fn coletar_md(raiz: &Path, atual: &Path, saida: &mut Vec<String>) {
     }
 }
 
-fn snapshot_arvore(raiz: &Path) -> BTreeMap<String, Vec<u8>> {
-    let mut mapa = BTreeMap::new();
-    coletar_arvore(raiz, raiz, &mut mapa);
-    mapa
-}
-
-fn coletar_arvore(raiz: &Path, atual: &Path, mapa: &mut BTreeMap<String, Vec<u8>>) {
-    let Ok(entradas) = fs::read_dir(atual) else {
-        return;
-    };
-    for ent in entradas.flatten() {
-        let p = ent.path();
-        if p.is_dir() {
-            coletar_arvore(raiz, &p, mapa);
-        } else if p.is_file() {
-            if let Ok(rel) = p.strip_prefix(raiz) {
-                let chave = rel.to_string_lossy().replace('\\', "/");
-                mapa.insert(chave, fs::read(&p).expect("ler arquivo"));
-            }
-        }
-    }
-}
-
 fn caminho_para_uri(p: &Path) -> String {
     let bruto = p.to_string_lossy().replace('\\', "/");
     let sem_unc = bruto.strip_prefix("//?/").unwrap_or(&bruto);
@@ -335,82 +298,33 @@ fn modulo_sem_tools_e_estado() {
         .expect("abrir via FabricaModulo");
     assert_eq!(modulo_dyn.modulo(), "ai-log-manager");
     assert!(modulo_dyn.tools().is_empty());
-    assert!(modulo_dyn.oculta_tools_do_plugin());
 
     let rt = tokio::runtime::Runtime::new().expect("runtime tokio");
     let resp = rt.block_on(modulo_dyn.chamar("logs_qualquer", json!({})));
     assert_eq!(resp["isError"], json!(true));
 
+    esperar(Duration::from_secs(10), || {
+        modulo_dyn.estado()["ultima_reconciliacao"].is_string()
+    });
+
     let estado = modulo_dyn.estado();
-    assert_eq!(estado["rota"], json!("servico"));
-    assert_eq!(estado["ativo"], json!(false));
+    assert!(estado.get("rota").is_none());
+    assert_eq!(estado["ativo"], json!(true));
     assert_eq!(estado["modo"], json!("ativo"));
-    assert_eq!(estado["observando"], json!(false));
+    assert_eq!(estado["observando"], json!(true));
     assert_eq!(estado["rastreadas"], json!(0));
     assert_eq!(estado["ignoradas"], json!(0));
-    assert!(estado["ultima_reconciliacao"].is_null());
+    assert!(estado["ultima_reconciliacao"].is_string());
     assert!(estado["ultimo_erro"].is_null());
-    assert!(estado["pasta_saida"].is_null());
-    assert_eq!(alca.estado(), Some(estado));
+    assert_eq!(estado["pasta_saida"], json!(env.cofre.to_string_lossy()));
+    assert!(alca.estado().is_some());
 
     fabrica.fechar();
     assert!(alca.obter().is_none());
 }
 
 #[test]
-fn rota_plugin_nao_escreve() {
-    let env = Ambiente::novo();
-    env.escrever_transcript("ses-plugin.jsonl", "ses-plugin", "Pergunta", "Resposta");
-    let (_alca, _fabrica, modulo) = env.abrir();
-
-    modulo.rota_mudou(Destino::Plugin);
-    thread::sleep(Duration::from_millis(200));
-
-    assert!(listar_md(&env.cofre).is_empty());
-    assert!(listar_md(&env.pasta_sombra()).is_empty());
-    assert!(!env.caminho_cp_servico().exists());
-    assert!(!env.caminho_cp_sombra().exists());
-
-    let estado = modulo.estado();
-    assert_eq!(estado["rota"], json!("plugin"));
-    assert_eq!(estado["ativo"], json!(false));
-    assert_eq!(estado["observando"], json!(false));
-    assert!(estado["pasta_saida"].is_null());
-}
-
-#[test]
-fn rota_sombra_escreve_so_na_pasta_sombra() {
-    let env = Ambiente::novo();
-    let antes_cofre = snapshot_arvore(&env.cofre);
-    env.escrever_transcript(
-        "ses-sombra.jsonl",
-        "ses-sombra",
-        "Pergunta sombra",
-        "Resposta sombra",
-    );
-
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Sombra);
-
-    esperar(Duration::from_secs(10), || {
-        !listar_md(&env.pasta_sombra()).is_empty() && env.caminho_cp_sombra().exists()
-    });
-
-    assert_eq!(snapshot_arvore(&env.cofre), antes_cofre);
-    assert!(!env.caminho_cp_servico().exists());
-
-    let estado = modulo.estado();
-    assert_eq!(estado["rota"], json!("sombra"));
-    assert_eq!(estado["ativo"], json!(true));
-    assert_eq!(estado["observando"], json!(true));
-    assert_eq!(
-        estado["pasta_saida"],
-        json!(env.pasta_sombra().to_string_lossy())
-    );
-}
-
-#[test]
-fn rota_servico_escreve_no_cofre() {
+fn servico_escreve_no_cofre() {
     let env = Ambiente::novo();
     env.escrever_transcript(
         "ses-srv.jsonl",
@@ -420,7 +334,6 @@ fn rota_servico_escreve_no_cofre() {
     );
 
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
 
     esperar(Duration::from_secs(10), || {
         listar_md(&env.cofre)
@@ -430,55 +343,16 @@ fn rota_servico_escreve_no_cofre() {
             && modulo.estado()["ultima_reconciliacao"].is_string()
     });
 
-    assert!(!env.pasta_sombra().exists());
-    assert!(!env.caminho_cp_sombra().exists());
-
     let estado = modulo.estado();
-    assert_eq!(estado["rota"], json!("servico"));
     assert_eq!(estado["ativo"], json!(true));
     assert_eq!(estado["observando"], json!(true));
     assert_eq!(estado["pasta_saida"], json!(env.cofre.to_string_lossy()));
 }
 
 #[test]
-fn troca_de_rota_para_o_motor() {
-    let env = Ambiente::novo();
-    env.escrever_transcript("ses-1.jsonl", "ses-1", "Primeira", "Ok 1");
-
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
-
-    esperar(Duration::from_secs(10), || {
-        listar_md(&env.cofre)
-            .iter()
-            .any(|p| p.starts_with("Knowledge/Logs/") && p != "Knowledge/Logs/Memória Claude.md")
-    });
-
-    modulo.rota_mudou(Destino::Plugin);
-    let estado_plugin = modulo.estado();
-    assert_eq!(estado_plugin["rota"], json!("plugin"));
-    assert_eq!(estado_plugin["ativo"], json!(false));
-    assert_eq!(estado_plugin["observando"], json!(false));
-    assert!(estado_plugin["pasta_saida"].is_null());
-    assert!(env.caminho_cp_servico().exists());
-
-    let snapshot_pos_plugin = snapshot_arvore(&env.cofre);
-    env.escrever_transcript("ses-2.jsonl", "ses-2", "Segunda", "Ok 2");
-    thread::sleep(Duration::from_millis(250));
-    assert_eq!(snapshot_arvore(&env.cofre), snapshot_pos_plugin);
-
-    modulo.rota_mudou(Destino::Sombra);
-    esperar(Duration::from_secs(10), || {
-        listar_md(&env.pasta_sombra()).len() >= 2 && env.caminho_cp_sombra().exists()
-    });
-    assert_eq!(snapshot_arvore(&env.cofre), snapshot_pos_plugin);
-}
-
-#[test]
 fn spool_e_consumido_com_app_aberto() {
     let env = Ambiente::novo();
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
 
     esperar(Duration::from_secs(10), || {
         modulo.estado()["observando"] == json!(true)
@@ -542,8 +416,7 @@ fn spool_acumulado_e_consumido_ao_abrir() {
     )
     .expect("gravar evento spool acumulado");
 
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
+    let (_alca, _fabrica, _modulo) = env.abrir();
 
     esperar(Duration::from_secs(10), || {
         let sem_json = fs::read_dir(&spool)
@@ -563,7 +436,6 @@ fn spool_acumulado_e_consumido_ao_abrir() {
 fn observador_detecta_jsonl_novo() {
     let env = Ambiente::novo();
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
 
     esperar(Duration::from_secs(10), || {
         modulo.estado()["observando"] == json!(true)
@@ -598,7 +470,6 @@ fn observador_detecta_antigravity() {
     criar_resumo_antigravity(&env.home_antigravity, id, &env.cofre);
 
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
 
     esperar(Duration::from_secs(10), || {
         modulo.estado()["observando"] == json!(true)
@@ -748,21 +619,6 @@ fn importa_checkpoints_na_primeira_abertura_em_servico() {
     .expect("escrever nota legada");
 
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Sombra);
-    esperar(Duration::from_secs(10), || env.caminho_cp_sombra().exists());
-
-    let (cp_sombra, _) = Checkpoints::carregar(env.caminho_cp_sombra());
-    let imported_in_sombra = cp_sombra
-        .obter("ses-legada")
-        .and_then(|c| c.nota_log.as_deref())
-        == Some("Knowledge/Logs/NotaLegada.md");
-    assert!(
-        !imported_in_sombra,
-        "modo sombra não deve importar checkpoints do plugin"
-    );
-    assert!(!env.caminho_cp_servico().exists());
-
-    modulo.rota_mudou(Destino::Servico);
     esperar(Duration::from_secs(10), || {
         modulo.estado()["ultima_reconciliacao"].is_string() && env.caminho_cp_servico().exists()
     });
@@ -770,7 +626,7 @@ fn importa_checkpoints_na_primeira_abertura_em_servico() {
     let (cp_servico, _) = Checkpoints::carregar(env.caminho_cp_servico());
     let cp = cp_servico
         .obter("ses-legada")
-        .expect("checkpoint legado importado em servico");
+        .expect("checkpoint legado importado na primeira abertura");
     assert_eq!(cp.nota_log.as_deref(), Some("Knowledge/Logs/NotaLegada.md"));
 
     let notas_criadas: Vec<String> = listar_md(&env.cofre)
@@ -785,119 +641,6 @@ fn importa_checkpoints_na_primeira_abertura_em_servico() {
         notas_criadas.is_empty(),
         "não deve duplicar nota já apontada pelo checkpoint importado: {notas_criadas:?}"
     );
-}
-
-#[test]
-fn sombra_registra_diferenca_no_inspector() {
-    let env = Ambiente::novo();
-    let (_reg, uso_db) = env.ativar_inspector();
-
-    let t1_dt = Utc::now() - chrono::Duration::seconds(60);
-    let t2_dt = Utc::now() - chrono::Duration::seconds(30);
-    let t1 = t1_dt.to_rfc3339_opts(SecondsFormat::Millis, true);
-    let t2 = t2_dt.to_rfc3339_opts(SecondsFormat::Millis, true);
-    let carimbo = t1_dt
-        .with_timezone(&Local)
-        .format("%d/%m/%Y - %H:%M")
-        .to_string();
-
-    fs::write(
-        env.cofre.join("Knowledge/Logs/SessaoDiff.md"),
-        format!(
-            "---\nsessao: ses-diff-1\n---\n\n# Sessao Diff\n\n## {carimbo} - Entrada antiga\n\n**Solicitação:** Pergunta igual\n\n**Resposta:** Resposta antiga do plugin\n"
-        ),
-    )
-    .expect("escrever nota no cofre");
-
-    let caminho_t = env.pasta_claude.join("projects/proj/ses-diff-1.jsonl");
-    fs::write(
-        &caminho_t,
-        montar_transcript_com_datas(
-            "ses-diff-1",
-            &env.cofre,
-            "Pergunta igual",
-            "Resposta nova do app",
-            &t1,
-            &t2,
-        ),
-    )
-    .expect("escrever transcript diff");
-
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Sombra);
-
-    esperar(Duration::from_secs(10), || {
-        let Ok(banco) = BancoUso::abrir(&uso_db) else {
-            return false;
-        };
-        let Ok(difs) = banco.listar_diferencas(&FiltroDiferencas::default()) else {
-            return false;
-        };
-        difs.iter().any(|d| d.tool == "logs:nota")
-    });
-
-    let banco = BancoUso::abrir(&uso_db).expect("abrir uso.db");
-    let difs = banco
-        .listar_diferencas(&FiltroDiferencas::default())
-        .expect("listar diferenças");
-    let dif = difs
-        .iter()
-        .find(|d| d.tool == "logs:nota")
-        .expect("diferença registrada");
-    assert_eq!(dif.agente.as_deref(), Some("claude"));
-    assert_eq!(dif.sessao.as_deref(), Some("ses-diff-1"));
-    assert!(dif.resumo.contains("1 de 1"));
-    assert!(dif.plugin.contains("Resposta antiga do plugin"));
-    assert!(dif.servico.contains("Resposta nova do app"));
-}
-
-#[test]
-fn comparar_com_cofre_so_entradas_em_comum() {
-    let dir = TempDir::new().expect("tempdir");
-    let cofre = dir.path().join("cofre");
-    let sombra = dir.path().join("sombra");
-    let rel = "Knowledge/Logs/TesteComum.md";
-    fs::create_dir_all(cofre.join("Knowledge/Logs")).expect("criar cofre");
-    fs::create_dir_all(sombra.join("Knowledge/Logs")).expect("criar sombra");
-
-    let entrada_a =
-        "## 21/10/2026 - 10:00 - Só no cofre\n\n**Solicitação:** p0\n\n**Resposta:** r0\n";
-    let entrada_b =
-        "## 21/10/2026 - 11:00 - Em comum 1\n\n**Solicitação:** p1\n\n**Resposta:** r1\n";
-    let entrada_c =
-        "## 21/10/2026 - 12:00 - Em comum 2\n\n**Solicitação:** p2\n\n**Resposta:** r2\n";
-    let entrada_d =
-        "## 21/10/2026 - 13:00 - Só na sombra\n\n**Solicitação:** p3\n\n**Resposta:** r3\n";
-
-    fs::write(
-        cofre.join(rel),
-        format!("---\nsessao: ses-comum\n---\n\n{entrada_a}\n{entrada_b}\n{entrada_c}"),
-    )
-    .expect("escrever nota cofre");
-    fs::write(
-        sombra.join(rel),
-        format!("---\nsessao: ses-comum\n---\n\n{entrada_b}\n{entrada_c}\n{entrada_d}"),
-    )
-    .expect("escrever nota sombra igual");
-
-    assert_eq!(comparar_com_cofre(&cofre, &sombra, rel), None);
-
-    let entrada_b_dif =
-        "## 21/10/2026 - 11:00 - Em comum 1\n\n**Solicitação:** p1\n\n**Resposta:** r1 alterada\n";
-    fs::write(
-        sombra.join(rel),
-        format!("---\nsessao: ses-comum\n---\n\n{entrada_b_dif}\n{entrada_c}\n{entrada_d}"),
-    )
-    .expect("escrever nota sombra diferente");
-
-    let dif = comparar_com_cofre(&cofre, &sombra, rel).expect("deve acusar diferença comum");
-    assert!(dif.resumo.contains("1 de 2"));
-    assert!(dif.resumo.contains("só no cofre: 1"));
-    assert!(dif.resumo.contains("só na sombra: 1"));
-    assert!(dif.cofre.contains("r1"));
-    assert!(dif.sombra.contains("r1 alterada"));
-    assert!(!dif.cofre.contains("r0"));
-    assert!(!dif.sombra.contains("r3"));
 }
 
 #[test]
@@ -918,7 +661,6 @@ fn reconcilia_so_ultimos_dias() {
     drop(arq);
 
     let (alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
 
     let rel = alca.reconciliar_agora(false);
     assert!(rel.erros.is_empty());
@@ -948,8 +690,7 @@ fn inspector_registra_sincronizacao() {
         "Resposta inspector",
     );
 
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
+    let (_alca, _fabrica, _modulo) = env.abrir();
 
     esperar(Duration::from_secs(10), || {
         let Ok(banco) = BancoUso::abrir(&uso_db) else {

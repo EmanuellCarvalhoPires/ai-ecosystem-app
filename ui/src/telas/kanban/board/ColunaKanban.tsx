@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   CloudDownload,
   Link as LinkIcon,
@@ -40,9 +42,30 @@ import { BotaoAgents } from "../BotaoAgents";
 import { AgentBadge } from "../../../componentes/AgentBadge";
 import { useKanban } from "../ContextoKanban";
 import { corCssDoAgente } from "../identidadeAgente";
-import { calcularSolturaNaColuna, indiceDestinoDeColuna } from "./arrastar";
+import {
+  calcularPassoAutoScroll,
+  calcularSolturaNaColuna,
+  indiceDestinoDeColuna,
+} from "./arrastar";
 import { BarraRolagem } from "./BarraRolagem";
+import { normalizarTexto } from "./filtroBoard";
 import { ModalEscolherQuadro } from "./ModalEscolherQuadro";
+
+export type StatusVisualColuna = "backlog" | "andamento" | "revisao" | "concluido";
+
+/** Classifica o status visual da coluna pelo marcador `done` ou pelo nome normalizado. */
+export function statusVisualDaColuna(
+  coluna: Pick<Coluna, "name" | "done">,
+): StatusVisualColuna {
+  if (coluna.done) return "concluido";
+  const nome = normalizarTexto(coluna.name).trim();
+  if (/(conclu|done|fechad|pront|finaliz|entreg)/.test(nome)) return "concluido";
+  if (/(revis|review|homolog|valid|teste|\bqa\b|aprov)/.test(nome)) return "revisao";
+  if (/(andamento|progresso|doing|progress|desenvolv|fazendo|execu|ativ)/.test(nome)) {
+    return "andamento";
+  }
+  return "backlog";
+}
 
 export interface EstadoArrastoCard {
   colunaOrigem: string;
@@ -312,6 +335,14 @@ export function ColunaKanban({
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = "move";
+    const lista = listaRef.current;
+    if (lista) {
+      const rectLista = lista.getBoundingClientRect();
+      const passoY = calcularPassoAutoScroll(e.clientY, rectLista.top, rectLista.bottom, 56, 16);
+      if (passoY !== 0) {
+        lista.scrollTop += passoY;
+      }
+    }
     const { posicaoVisual } = calcularSolturaCard(e.clientY);
     setPosicaoPlaceholder(posicaoVisual);
   }
@@ -353,6 +384,9 @@ export function ColunaKanban({
     );
   }
 
+  const primeiraColuna = indiceColuna <= 0;
+  const ultimaColuna = indiceColuna >= quadro.columns.length - 1;
+
   const itensMenu = useMemo<ItemMenu[]>(
     () => [
       {
@@ -380,6 +414,24 @@ export function ColunaKanban({
         aoClicar: iniciarRenomear,
       },
       {
+        id: "mover-esquerda",
+        rotulo: "Mover coluna para esquerda",
+        icone: ArrowLeft,
+        desabilitado: primeiraColuna,
+        aoClicar: () => {
+          if (!primeiraColuna) void aoMoverColuna(indiceColuna, indiceColuna - 1);
+        },
+      },
+      {
+        id: "mover-direita",
+        rotulo: "Mover coluna para direita",
+        icone: ArrowRight,
+        desabilitado: ultimaColuna,
+        aoClicar: () => {
+          if (!ultimaColuna) void aoMoverColuna(indiceColuna, indiceColuna + 1);
+        },
+      },
+      {
         id: "copiar-link",
         rotulo: "Copiar link da coluna",
         icone: LinkIcon,
@@ -402,7 +454,17 @@ export function ColunaKanban({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [coluna.name, coluna.done, caminho, composerAberto, editavel],
+    [
+      coluna.name,
+      coluna.done,
+      caminho,
+      composerAberto,
+      editavel,
+      indiceColuna,
+      primeiraColuna,
+      ultimaColuna,
+      aoMoverColuna,
+    ],
   );
 
   const qtdVisiveis = filtrando
@@ -438,6 +500,8 @@ export function ColunaKanban({
       ? colunaAgenteAtiva
       : null;
 
+  const statusColuna = statusVisualDaColuna(coluna);
+
   return (
     <div
       ref={laneRef}
@@ -456,6 +520,7 @@ export function ColunaKanban({
             ? ({ "--kanban-agente-cor": corCssDoAgente(agenteColuna.agente) } as React.CSSProperties)
             : undefined
         }
+        data-status={statusColuna}
         data-column-name={coluna.name}
         data-column-index={indiceColuna}
       >
@@ -466,6 +531,7 @@ export function ColunaKanban({
           onDragEnd={aoDragEndCabecalho}
         >
           <div className="ai-kanban-column-title-wrap">
+            <span className="ai-kanban-column-dot" data-status={statusColuna} aria-hidden />
             {renomeando && editavel ? (
               <input
                 ref={inputRenomearRef}
@@ -510,6 +576,19 @@ export function ColunaKanban({
             <span className="ai-kanban-column-badge" data-total={coluna.cards.length}>
               {textoBadge}
             </span>
+            {coluna.done && (
+              <span
+                className="ai-kanban-column-done-icon"
+                role="img"
+                aria-label="Coluna de conclusão: os tickets daqui podem ser arquivados"
+                title="Coluna de conclusão: os tickets daqui podem ser arquivados"
+              >
+                <CheckCircle2 size={13} strokeWidth={1.75} aria-hidden />
+              </span>
+            )}
+          </div>
+
+          <div className="ai-kanban-column-header-actions">
             <BotaoAgents
               variante="coluna"
               rotuloAcessivel={`Enviar coluna ${coluna.name} para Agents`}
@@ -526,35 +605,25 @@ export function ColunaKanban({
                 )
               }
             />
-            {coluna.done && (
-              <span
-                className="ai-kanban-column-done-icon"
-                role="img"
-                aria-label="Coluna de conclusão: os tickets daqui podem ser arquivados"
-                title="Coluna de conclusão: os tickets daqui podem ser arquivados"
+
+            {editavel && (
+              <button
+                ref={menuBtnRef}
+                type="button"
+                className="ai-kanban-column-menu-btn"
+                aria-label="Ações da lista"
+                title="Ações da lista"
+                aria-expanded={menuAberto}
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenuAberto((v) => !v);
+                }}
               >
-                <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden />
-              </span>
+                <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden />
+              </button>
             )}
           </div>
-
-          {editavel && (
-            <button
-              ref={menuBtnRef}
-              type="button"
-              className="ai-kanban-column-menu-btn"
-              aria-label="Ações da lista"
-              title="Ações da lista"
-              aria-expanded={menuAberto}
-              aria-haspopup="menu"
-              onClick={(e) => {
-                e.stopPropagation();
-                setMenuAberto((v) => !v);
-              }}
-            >
-              <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden />
-            </button>
-          )}
         </div>
 
         {agenteColuna && (
@@ -611,33 +680,33 @@ export function ColunaKanban({
                 <span>Adicionar card</span>
               </button>
 
-              <button
-                type="button"
-                className="ai-kanban-add-card-btn ai-kanban-add-jira-btn"
-                aria-label="Adicionar ticket do Jira"
-                title="Adicionar ticket do Jira"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  abrirImportarJira(coluna.name);
-                }}
-              >
-                <CloudDownload size={14} strokeWidth={1.75} aria-hidden />
-                <span>Jira</span>
-              </button>
+              <div className="ai-kanban-footer-secondary">
+                <button
+                  type="button"
+                  className="ai-kanban-footer-action-btn ai-kanban-add-jira-btn"
+                  aria-label="Importar do Jira"
+                  title="Importar do Jira"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    abrirImportarJira(coluna.name);
+                  }}
+                >
+                  <CloudDownload size={14} strokeWidth={1.75} aria-hidden />
+                </button>
 
-              <button
-                type="button"
-                className="ai-kanban-add-card-btn ai-kanban-add-jira-btn ai-kanban-add-kanban-btn"
-                aria-label="Criar card a partir de outro Kanban"
-                title="Criar card a partir de outro Kanban"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setModalKanbanAberto(true);
-                }}
-              >
-                <SquareKanban size={14} strokeWidth={1.75} aria-hidden />
-                <span>Kanban</span>
-              </button>
+                <button
+                  type="button"
+                  className="ai-kanban-footer-action-btn ai-kanban-add-jira-btn ai-kanban-add-kanban-btn"
+                  aria-label="Copiar de outro Kanban"
+                  title="Copiar de outro Kanban"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setModalKanbanAberto(true);
+                  }}
+                >
+                  <SquareKanban size={14} strokeWidth={1.75} aria-hidden />
+                </button>
+              </div>
             </div>
 
             <div className={`ai-kanban-composer ${composerAberto ? "" : "is-hidden"}`}>

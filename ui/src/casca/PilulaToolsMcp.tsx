@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   AlertCircle,
   Check,
@@ -10,13 +10,14 @@ import {
   Terminal,
 } from "lucide-react";
 import {
-  aoMudarConfigAnimacoes,
-  aoReceberEventoToolMcp,
+  EVENTO_ANIMACOES_CONFIG,
+  EVENTO_TOOL_MCP,
   lerConfigAnimacoes,
   type CategoriaToolMcp,
   type ConfigAnimacoes,
   type EventoToolMcp,
 } from "../api";
+import { useEventoTauri } from "../estado/armazem";
 import { AgentBadge } from "../componentes/AgentBadge";
 import { corCssDoAgente, nomeExibicaoAgente } from "../telas/kanban/identidadeAgente";
 
@@ -160,19 +161,15 @@ export function PilulaToolsMcp() {
   configRef.current = config;
   const timersRef = useRef<Map<string, number[]>>(new Map());
 
-  useEffect(() => {
-    let ativo = true;
-    const removers: Array<() => void> = [];
-    const timersMap = timersRef.current;
+  const limparTimers = useCallback((id: string) => {
+    const lista = timersRef.current.get(id);
+    if (!lista) return;
+    for (const t of lista) window.clearTimeout(t);
+    timersRef.current.delete(id);
+  }, []);
 
-    function limparTimers(id: string) {
-      const lista = timersMap.get(id);
-      if (!lista) return;
-      for (const t of lista) window.clearTimeout(t);
-      timersMap.delete(id);
-    }
-
-    function agendarSaida(id: string) {
+  const agendarSaida = useCallback(
+    (id: string) => {
       limparTimers(id);
       const t1 = window.setTimeout(() => {
         setPilulas((atual) =>
@@ -180,12 +177,18 @@ export function PilulaToolsMcp() {
         );
         const t2 = window.setTimeout(() => {
           setPilulas((atual) => atual.filter((p) => p.id !== id));
-          timersMap.delete(id);
+          timersRef.current.delete(id);
         }, TEMPO_SAIDA_MS);
-        timersMap.set(id, [t2]);
+        timersRef.current.set(id, [t2]);
       }, TEMPO_CONCLUSAO_MS);
-      timersMap.set(id, [t1]);
-    }
+      timersRef.current.set(id, [t1]);
+    },
+    [limparTimers],
+  );
+
+  useEffect(() => {
+    let ativo = true;
+    const timersMap = timersRef.current;
 
     lerConfigAnimacoes()
       .then((cfg) => {
@@ -193,79 +196,66 @@ export function PilulaToolsMcp() {
       })
       .catch(() => undefined);
 
-    aoMudarConfigAnimacoes((nova) => {
-      if (!ativo) return;
-      setConfig(nova);
-      if (!nova.global) {
-        setPilulas([]);
-      }
-    })
-      .then((un) => {
-        if (ativo) removers.push(un);
-        else un();
-      })
-      .catch(() => undefined);
-
-    aoReceberEventoToolMcp((evento) => {
-      if (!ativo) return;
-      if (!categoriaPilulaAtiva(configRef.current, evento.categoria)) return;
-
-      const texto = descreverEventoPilula(evento);
-      const nomeAgente = nomeExibicaoAgente(evento.agente || evento.agenteId);
-
-      if (evento.fase === "inicio") {
-        limparTimers(evento.id);
-        setPilulas((atual) => {
-          const filtradas = atual.filter((p) => p.id !== evento.id);
-          const proxima: EstadoPilula = {
-            id: evento.id,
-            agente: nomeAgente,
-            categoria: evento.categoria,
-            titulo: texto.executando,
-            detalhe: texto.detalhe,
-            estado: "executando",
-          };
-          return [...filtradas.slice(-(MAX_PILULAS - 1)), proxima];
-        });
-        return;
-      }
-
-      const novoEstado: EstadoPilula["estado"] = evento.sucesso === false ? "erro" : "concluido";
-      const novoTitulo = evento.sucesso === false ? texto.erro : texto.concluido;
-      setPilulas((atual) => {
-        const existe = atual.some((p) => p.id === evento.id);
-        if (!existe) {
-          const proxima: EstadoPilula = {
-            id: evento.id,
-            agente: nomeAgente,
-            categoria: evento.categoria,
-            titulo: novoTitulo,
-            detalhe: texto.detalhe,
-            estado: novoEstado,
-          };
-          return [...atual.slice(-(MAX_PILULAS - 1)), proxima];
-        }
-        return atual.map((p) =>
-          p.id === evento.id ? { ...p, titulo: novoTitulo, estado: novoEstado } : p,
-        );
-      });
-      agendarSaida(evento.id);
-    })
-      .then((un) => {
-        if (ativo) removers.push(un);
-        else un();
-      })
-      .catch(() => undefined);
-
     return () => {
       ativo = false;
-      for (const un of removers) un();
       for (const lista of timersMap.values()) {
         for (const t of lista) window.clearTimeout(t);
       }
       timersMap.clear();
     };
   }, []);
+
+  useEventoTauri<ConfigAnimacoes>(EVENTO_ANIMACOES_CONFIG, (nova) => {
+    setConfig(nova);
+    if (!nova.global) {
+      setPilulas([]);
+    }
+  });
+
+  useEventoTauri<EventoToolMcp>(EVENTO_TOOL_MCP, (evento) => {
+    if (!categoriaPilulaAtiva(configRef.current, evento.categoria)) return;
+
+    const texto = descreverEventoPilula(evento);
+    const nomeAgente = nomeExibicaoAgente(evento.agente || evento.agenteId);
+
+    if (evento.fase === "inicio") {
+      limparTimers(evento.id);
+      setPilulas((atual) => {
+        const filtradas = atual.filter((p) => p.id !== evento.id);
+        const proxima: EstadoPilula = {
+          id: evento.id,
+          agente: nomeAgente,
+          categoria: evento.categoria,
+          titulo: texto.executando,
+          detalhe: texto.detalhe,
+          estado: "executando",
+        };
+        return [...filtradas.slice(-(MAX_PILULAS - 1)), proxima];
+      });
+      return;
+    }
+
+    const novoEstado: EstadoPilula["estado"] = evento.sucesso === false ? "erro" : "concluido";
+    const novoTitulo = evento.sucesso === false ? texto.erro : texto.concluido;
+    setPilulas((atual) => {
+      const existe = atual.some((p) => p.id === evento.id);
+      if (!existe) {
+        const proxima: EstadoPilula = {
+          id: evento.id,
+          agente: nomeAgente,
+          categoria: evento.categoria,
+          titulo: novoTitulo,
+          detalhe: texto.detalhe,
+          estado: novoEstado,
+        };
+        return [...atual.slice(-(MAX_PILULAS - 1)), proxima];
+      }
+      return atual.map((p) =>
+        p.id === evento.id ? { ...p, titulo: novoTitulo, estado: novoEstado } : p,
+      );
+    });
+    agendarSaida(evento.id);
+  });
 
   if (!config.global || pilulas.length === 0) {
     return null;

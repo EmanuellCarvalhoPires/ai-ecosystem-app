@@ -2,10 +2,11 @@ import { useEffect, useSyncExternalStore } from "react";
 import {
   catalogoApiDesatualizado,
   catalogoApiResumo,
-  mensagemDeErro,
   recarregarCatalogoApi,
   type CatalogoApiResumo,
 } from "../../api";
+import { criarArmazem } from "../../estado/armazem";
+import { mensagemDeErro } from "../../transporte/ipc";
 
 /**
  * Cache do catálogo de API (instâncias, tools e requests) na interface (AIE-52).
@@ -50,15 +51,13 @@ const ESTADO_INICIAL: EstadoCatalogo = {
 };
 
 export function criarCacheCatalogo(fontes: FontesCatalogo): CacheCatalogo {
-  let estado: EstadoCatalogo = ESTADO_INICIAL;
-  const ouvintes = new Set<() => void>();
+  const armazem = criarArmazem<EstadoCatalogo>(ESTADO_INICIAL);
   let emVoo: Promise<void> | null = null;
   // Cada troca de dados ganha uma geração: uma resposta antiga não sobrescreve uma mais nova.
   let geracao = 0;
 
   function mudar(parcial: Partial<EstadoCatalogo>) {
-    estado = { ...estado, ...parcial };
-    for (const ouvinte of ouvintes) ouvinte();
+    armazem.definir((atual) => ({ ...atual, ...parcial }));
   }
 
   /** Recarga visível em segundo plano: os dados antigos continuam na tela. */
@@ -70,7 +69,7 @@ export function criarCacheCatalogo(fontes: FontesCatalogo): CacheCatalogo {
   function executar(tarefa: () => Promise<CatalogoApiResumo | null>): Promise<void> {
     if (emVoo) return emVoo;
     const minha = ++geracao;
-    mudar(estado.dados ? { erro: null } : { carregando: true, erro: null });
+    mudar(armazem.ler().dados ? { erro: null } : { carregando: true, erro: null });
     emVoo = tarefa()
       .then((dados) => {
         if (minha !== geracao) return;
@@ -87,24 +86,21 @@ export function criarCacheCatalogo(fontes: FontesCatalogo): CacheCatalogo {
   }
 
   return {
-    estado: () => estado,
-    assinar(ouvinte) {
-      ouvintes.add(ouvinte);
-      return () => {
-        ouvintes.delete(ouvinte);
-      };
-    },
+    estado: armazem.ler,
+    assinar: armazem.assinar,
     garantir() {
-      if (!estado.dados) return executar(fontes.ler);
+      if (!armazem.ler().dados) return executar(fontes.ler);
       return executar(async () =>
         (await fontes.desatualizado()) ? emSegundoPlano(fontes.recarregar) : null,
       );
     },
     recarregar() {
-      return executar(() => (estado.dados ? emSegundoPlano(fontes.recarregar) : fontes.recarregar()));
+      return executar(() =>
+        armazem.ler().dados ? emSegundoPlano(fontes.recarregar) : fontes.recarregar(),
+      );
     },
     invalidar() {
-      if (estado.dados) void executar(fontes.ler);
+      if (armazem.ler().dados) void executar(fontes.ler);
     },
     limpar() {
       geracao++;

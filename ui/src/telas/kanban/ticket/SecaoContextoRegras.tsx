@@ -6,7 +6,7 @@ import { mensagemDeErro } from "../../../api";
 import { LinkExterno } from "../../../links/ChipLink";
 import { ehUrlExterna } from "../../../links/urls";
 import { avisar } from "../../comum/avisos";
-import { camposTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import type { Ticket } from "../apiKanban";
 import { useKanban } from "../ContextoKanban";
 import { LEGENDA_CONTEXTO_REGRAS, contextoAlterado, normalizarContexto } from "./contextoRegras";
@@ -59,7 +59,7 @@ export function SecaoContextoRegras({ ticket, caminhoQuadro, aoAdotarTicket }: P
     }
     setSalvando(true);
     try {
-      const atualizado = await camposTicketComHistorico(ticket, caminhoQuadro, { contextoRegras: novo });
+      const atualizado = await atualizarTicketComHistorico(ticket, caminhoQuadro, { contextoRegras: novo });
       setRascunho(null);
       aoAdotarTicket(atualizado);
       setSalvoRecente(true);

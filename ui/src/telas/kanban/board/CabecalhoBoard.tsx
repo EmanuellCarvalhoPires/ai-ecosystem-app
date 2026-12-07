@@ -22,6 +22,7 @@ import { ModalChaveQuadro } from "./ModalChaveQuadro";
 export interface PropsCabecalhoBoard {
   filtro: FiltroBoard;
   totalVisiveis: number;
+  totalCards?: number;
   buscaRef: RefObject<HTMLInputElement | null>;
   aoMudarConsulta: (consulta: string) => void;
   aoAlternarEtiqueta: (etiqueta: string) => void;
@@ -45,6 +46,7 @@ const OPCOES_PRAZO: ReadonlyArray<[FiltroPrazo, string]> = [
 export function CabecalhoBoard({
   filtro,
   totalVisiveis,
+  totalCards = totalVisiveis,
   buscaRef,
   aoMudarConsulta,
   aoAlternarEtiqueta,
@@ -281,7 +283,11 @@ export function CabecalhoBoard({
         )}
 
         <div className="ai-kanban-filter-status" aria-live="polite">
-          {filtrando && totalVisiveis === 0 ? "Nenhum card corresponde aos filtros." : ""}
+          {filtrando
+            ? totalVisiveis === 0
+              ? "Nenhum card corresponde aos filtros."
+              : `${totalVisiveis} de ${totalCards} ${totalCards === 1 ? "card" : "cards"}`
+            : ""}
         </div>
 
         <BotaoAgents

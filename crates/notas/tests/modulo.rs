@@ -120,9 +120,6 @@ fn catalogo_tem_so_a_tool_propor_edicao_nota() {
     let (_, modulo) = ambiente.abrir();
     assert_eq!(modulo.modulo(), MODULO);
     assert_eq!(modulo.tools().len(), 1);
-    assert!(!modulo.tools_assumidas());
-    assert!(!modulo.oculta_tools_do_plugin());
-    assert!(!modulo.comparar_na_sombra("propor_edicao_nota"));
 }
 
 #[tokio::test]

@@ -1,4 +1,4 @@
-//! Implementação do módulo nativo `ai-kanban` (`ModuloNativo`), estado, sombra e despacho de tools.
+//! Implementação do módulo nativo `ai-kanban` (`ModuloNativo`), estado e despacho de tools.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,7 +9,6 @@ use ai_ecosystem_core::contrato::resultado_texto;
 use ai_ecosystem_core::erros::Resultado;
 use ai_ecosystem_core::mcp::Futuro;
 use ai_ecosystem_core::nativos::{ContextoChamadaNativa, ContextoModulo, ModuloNativo};
-use ai_ecosystem_core::rotas::Destino;
 use serde_json::{json, Value};
 
 use crate::cofre::CofreNotas;
@@ -23,7 +22,6 @@ use crate::MODULO;
 /// Módulo nativo de quadros e tickets Kanban (`ai-kanban`).
 pub struct ModuloKanban {
     ctx: ContextoModulo,
-    rota: Mutex<Destino>,
     ultimo_erro: Mutex<Option<String>>,
     /// AIE-208: um único `CofreNotas` por módulo aberto, para que o índice de arquivos guardado nele
     /// sirva a todas as ações (cada comando antes abria um cofre novo e varria o disco inteiro).
@@ -36,7 +34,6 @@ impl ModuloKanban {
         let (_, erro_cfg) = carregar_config_kanban(&ctx.pasta_dados);
         Ok(Arc::new(Self {
             ctx: ctx.clone(),
-            rota: Mutex::new(Destino::Servico),
             ultimo_erro: Mutex::new(erro_cfg),
             cofre: Arc::new(CofreNotas::abrir(ctx.pasta_cofre.clone())),
         }))
@@ -60,11 +57,6 @@ impl ModuloKanban {
     /// Serviço montado com a configuração atual, para os comandos da interface do app.
     pub fn servico_para_interface(&self) -> (Arc<ServicoKanban>, Option<String>) {
         self.construir_servico()
-    }
-
-    /// Rota atual do módulo (plugin, sombra ou serviço).
-    pub fn rota_atual(&self) -> Destino {
-        *self.rota.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn registrar_erro(&self, msg: Option<String>) {
@@ -138,7 +130,6 @@ impl ModuloNativo for ModuloKanban {
     }
 
     fn estado(&self) -> Value {
-        let rota = *self.rota.lock().unwrap_or_else(PoisonError::into_inner);
         let (servico, erro_cfg) = self.construir_servico();
         let quadros = servico.listar_quadros().len();
         let ultimo_erro = self
@@ -149,28 +140,10 @@ impl ModuloNativo for ModuloKanban {
             .or(erro_cfg);
 
         json!({
-            "rota": nome_rota(rota),
             "quadros": quadros,
             "tools": ferramentas::catalogo().len(),
             "ultimo_erro": ultimo_erro,
         })
-    }
-
-    fn tools_assumidas(&self) -> bool {
-        true
-    }
-
-    fn oculta_tools_do_plugin(&self) -> bool {
-        false
-    }
-
-    fn rota_mudou(&self, destino: Destino) {
-        let mut guarda = self.rota.lock().unwrap_or_else(PoisonError::into_inner);
-        *guarda = destino;
-    }
-
-    fn comparar_na_sombra(&self, tool: &str) -> bool {
-        tool != "kanban_get_ticket"
     }
 }
 
@@ -179,13 +152,5 @@ fn carregar_config_kanban(pasta_dados: &Path) -> (ConfigKanban, Option<String>) 
         Ok(Some(cfg)) => (cfg.kanban, None),
         Ok(None) => (ConfigKanban::default(), None),
         Err(err) => (ConfigKanban::default(), Some(err.to_string())),
-    }
-}
-
-fn nome_rota(destino: Destino) -> &'static str {
-    match destino {
-        Destino::Plugin => "plugin",
-        Destino::Sombra => "sombra",
-        Destino::Servico => "servico",
     }
 }

@@ -14,19 +14,20 @@ use chrono::SecondsFormat;
 use crate::adocao;
 use crate::checkpoints::{Checkpoint, Checkpoints};
 use crate::formato::{
-    formatar_resposta_com_imagens, formatar_solicitacao_com_imagens, truncar_prompt_subagente,
+    formatar_resposta_com_redator, formatar_solicitacao_com_redator, truncar_prompt_subagente,
     DadosResposta, DadosSolicitacao,
 };
 use crate::imagens::{gravar_imagens_pendentes, preparar_imagens_turno, ImagensTurnoMd};
 use crate::localizador::Localizador;
 use crate::nota::{
-    acrescentar_entradas, adicionar_a_lista, caminho_unico, montar_nota, nome_arquivo, Agente,
-    CabecalhoNota, EntradaNota,
+    acrescentar_entradas, adicionar_a_lista, caminho_unico, montar_nota_com_redator, nome_arquivo,
+    Agente, CabecalhoNota, EntradaNota,
 };
-use crate::redator::redigir;
+use crate::redator::{redigir_com_redator, Redator};
 use crate::tempo::carimbo_entrada;
 use crate::titulo::{
-    gerar_titulo_entrada, limpar_titulo_cabecalho, normalizar_nome_sessao, DadosTurnoTitulo,
+    gerar_titulo_entrada_com_redator, limpar_titulo_cabecalho, normalizar_nome_sessao,
+    DadosTurnoTitulo,
 };
 use crate::transcript::{analisar_texto_completo, nome_base, OpcoesTranscript, Turno};
 
@@ -111,32 +112,41 @@ pub(crate) fn montar_entrada_com_imagens(
     contexto_titulo: &str,
     deslocamento_min: Option<i32>,
     imagens_md: &ImagensTurnoMd,
+    redator: Option<&Redator>,
 ) -> EntradaNota {
     let carimbo = carimbo_entrada(turno.inicio, deslocamento_min);
     let dados_titulo = DadosTurnoTitulo::from(turno);
-    let bruto_titulo = gerar_titulo_entrada(&dados_titulo, contexto_titulo);
-    let limpo = redigir(&limpar_titulo_cabecalho(&bruto_titulo));
+    let bruto_titulo = gerar_titulo_entrada_com_redator(&dados_titulo, contexto_titulo, redator);
+    let limpo = redigir_com_redator(&limpar_titulo_cabecalho(&bruto_titulo), redator);
     let titulo = if limpo.trim().is_empty() {
         "Solicitação do usuário".to_string()
     } else {
         limpo
     };
 
-    let solicitacao = redigir(&formatar_solicitacao_com_imagens(
-        &DadosSolicitacao {
-            texto_usuario: turno.texto_usuario.clone(),
-            texto_bruto: turno.texto_usuario.clone(),
-            imagens: turno.imagens,
-        },
-        &imagens_md.usuario,
-    ));
-    let resposta = redigir(&formatar_resposta_com_imagens(
-        &DadosResposta {
-            textos_assistente: turno.textos_assistente.clone(),
-            arquivos_modificados: turno.arquivos_modificados.clone(),
-        },
-        &imagens_md.assistente,
-    ));
+    let solicitacao = redigir_com_redator(
+        &formatar_solicitacao_com_redator(
+            &DadosSolicitacao {
+                texto_usuario: turno.texto_usuario.clone(),
+                texto_bruto: turno.texto_usuario.clone(),
+                imagens: turno.imagens,
+            },
+            &imagens_md.usuario,
+            redator,
+        ),
+        redator,
+    );
+    let resposta = redigir_com_redator(
+        &formatar_resposta_com_redator(
+            &DadosResposta {
+                textos_assistente: turno.textos_assistente.clone(),
+                arquivos_modificados: turno.arquivos_modificados.clone(),
+            },
+            &imagens_md.assistente,
+            redator,
+        ),
+        redator,
+    );
 
     EntradaNota {
         carimbo,
@@ -174,6 +184,7 @@ pub struct ContextoSubagentes<'a> {
     pub checkpoints: &'a Mutex<Checkpoints>,
     pub deslocamento_min: Option<i32>,
     pub pastas_busca: &'a [PathBuf],
+    pub redator: Option<&'a Redator>,
 }
 
 /// Sincroniza as subnotas de todos os subagentes concluídos vinculados à sessão pai.
@@ -263,7 +274,8 @@ pub fn sincronizar_subagentes(ctx: &ContextoSubagentes<'_>) {
             .or(sub.tipo.as_deref())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("Subagente");
-        let titulo_base_norm = normalizar_nome_sessao(&redigir(titulo_bruto));
+        let titulo_base_norm =
+            normalizar_nome_sessao(&redigir_com_redator(titulo_bruto, ctx.redator));
         let titulo_curto = if titulo_base_norm.trim().is_empty() {
             "Subagente".to_string()
         } else {
@@ -284,6 +296,7 @@ pub fn sincronizar_subagentes(ctx: &ContextoSubagentes<'_>) {
                 &titulo_curto,
                 ctx.deslocamento_min,
                 &refs,
+                ctx.redator,
             ));
         }
         let ultimo = &turnos[turnos.len() - 1];
@@ -357,7 +370,8 @@ pub fn sincronizar_subagentes(ctx: &ContextoSubagentes<'_>) {
                 if gravar_imagens_pendentes(&gravacoes).is_err() {
                     continue;
                 }
-                let conteudo = montar_nota(&titulo_nota, &cab, &[], &entradas);
+                let conteudo =
+                    montar_nota_com_redator(&titulo_nota, &cab, &[], &entradas, ctx.redator);
                 if gravar_nota_nova(&caminho_alvo, &conteudo).is_err() {
                     continue;
                 }

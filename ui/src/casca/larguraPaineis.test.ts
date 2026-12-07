@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { LARGURA_MINIMA } from "./estadoCasca";
-import { LARGURA_BARRA_MODULOS, LARGURA_MINIMA_CENTRAL, larguraEfetivaPaineis } from "./larguraPaineis";
+import {
+  LARGURA_BARRA_MODULOS,
+  LARGURA_LIMITE_PAINEL_DIREITO,
+  LARGURA_MINIMA_CENTRAL,
+  larguraEfetivaPaineis,
+} from "./larguraPaineis";
 
 describe("larguraEfetivaPaineis", () => {
   it("mantém as larguras pedidas numa janela larga", () => {
@@ -11,6 +16,15 @@ describe("larguraEfetivaPaineis", () => {
     const r = larguraEfetivaPaineis({ esquerda: 322, direita: 300 }, 720);
     expect(r.direita).toBe(0);
     expect(720 - LARGURA_BARRA_MODULOS - r.esquerda - r.direita).toBeGreaterThanOrEqual(LARGURA_MINIMA_CENTRAL);
+  });
+
+  it("qualquer janela com largura <= 860 retorna direita === 0, mesmo com o painel esquerdo fechado", () => {
+    for (const largura of [320, 640, 720, 800, LARGURA_LIMITE_PAINEL_DIREITO]) {
+      const r = larguraEfetivaPaineis({ esquerda: 0, direita: 320 }, largura);
+      expect(r.direita).toBe(0);
+    }
+    const acima = larguraEfetivaPaineis({ esquerda: 0, direita: 320 }, LARGURA_LIMITE_PAINEL_DIREITO + 1);
+    expect(acima.direita).toBe(320);
   });
 
   it("encolhe o direito até o mínimo antes de escondê-lo", () => {

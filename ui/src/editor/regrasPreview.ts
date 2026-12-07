@@ -214,6 +214,26 @@ function chaveDaMarca(marca: MarcaPreview): string {
   return partes.join("\u0000");
 }
 
+/** Alguma faixa da lista toca o intervalo `[de, ate]` (inclusive nas bordas). */
+export function faixaTocada(de: number, ate: number, faixas: readonly Faixa[]): boolean {
+  return faixas.some((f) => f.from <= ate && f.to >= de);
+}
+
+/**
+ * Decide se uma tabela em `[tabela.from, tabela.to]` deve aparecer em texto
+ * bruto (sem widget) por ser tocada por alguma proposta ou seleção.
+ */
+export function tabelaDeveFicarBruta(
+  tabela: Faixa,
+  propostas: readonly Faixa[],
+  selecoes: readonly Faixa[] = [],
+): boolean {
+  return (
+    faixaTocada(tabela.from, tabela.to, propostas) ||
+    faixaTocada(tabela.from, tabela.to, selecoes)
+  );
+}
+
 /**
  * Calcula as marcas do live preview.
  *

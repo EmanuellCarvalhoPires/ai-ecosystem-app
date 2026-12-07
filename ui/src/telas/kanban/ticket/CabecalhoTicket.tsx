@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   Copy,
   FileText,
@@ -13,7 +14,7 @@ import { mensagemDeErro } from "../../../api";
 import { avisar } from "../../comum/avisos";
 import { Menu, type ItemMenu } from "../../comum/Menu";
 import { confirmar } from "../../comum/Modal";
-import { editarTicketComHistorico } from "../acoesKanban";
+import { atualizarTicketComHistorico } from "../acoesKanban";
 import {
   kanbanExcluirCard,
   type Card,
@@ -46,6 +47,7 @@ export interface PropsCabecalhoTicket {
   vista: VistaTicket;
   colunas: readonly string[];
   podeVoltar: boolean;
+  salvoRecente?: boolean;
   aoVoltar: () => void;
   aoFechar: () => void;
   aoAdotarTicket: (ticket: Ticket) => void;
@@ -58,6 +60,7 @@ export function CabecalhoTicket({
   vista,
   colunas,
   podeVoltar,
+  salvoRecente = false,
   aoVoltar,
   aoFechar,
   aoAdotarTicket,
@@ -82,7 +85,7 @@ export function CabecalhoTicket({
   async function moverParaColuna(col: string) {
     if (!ticket || !podeMover || col === status) return;
     try {
-      const atualizado = await editarTicketComHistorico(ticket, vista.caminhoQuadro, {
+      const atualizado = await atualizarTicketComHistorico(ticket, vista.caminhoQuadro, {
         status: col,
       });
       aoAdotarTicket(atualizado);
@@ -304,6 +307,12 @@ export function CabecalhoTicket({
       </div>
 
       <div className="ai-kanban-modal-topbar-actions">
+        {salvoRecente && (
+          <span className="ai-kanban-modal-saved-badge" role="status" aria-live="polite">
+            <Check size={12} strokeWidth={1.75} aria-hidden />
+            <span>Salvo</span>
+          </span>
+        )}
         {ticket && (
           <>
             <button

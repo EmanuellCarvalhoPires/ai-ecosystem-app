@@ -16,7 +16,7 @@ use ai_ecosystem_core::nativos::{
     ContextoChamadaNativa, ContextoModulo, FabricaModulo, ModuloNativo,
 };
 use ai_ecosystem_core::porteiro::{Aprovacoes, DecisaoAprovacao, PedidoAprovacao};
-use ai_ecosystem_core::redacao::Redator as RedatorCore;
+use ai_ecosystem_core::protecao::Redator as RedatorCore;
 use ai_ecosystem_core::segredos::{
     CofreSegredos, MetadadosSegredo, PedidoHttpInterno, RespostaHttpInterna,
 };
@@ -1406,10 +1406,6 @@ impl ModuloNativo for ServicoSegredos {
 
     fn estado(&self) -> Value {
         serde_json::to_value(self.estado_segredos()).unwrap_or(Value::Null)
-    }
-
-    fn tools_assumidas(&self) -> bool {
-        true
     }
 
     fn redator(&self) -> Option<RedatorCore> {

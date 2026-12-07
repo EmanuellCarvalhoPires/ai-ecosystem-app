@@ -1,8 +1,24 @@
 # AI Ecosystem App
 
-App desktop que abre e indexa o cofre de notas e expõe tools aos agentes de IA. Este glossário define os termos da busca de contexto sobre código.
+App desktop que abre e indexa o cofre de notas e expõe tools aos agentes de IA.
 
 ## Language
+
+### Proteção e segredos
+
+**Arquivo sensível**:
+Qualquer arquivo ou pasta de credenciais, chaves privadas ou cofre cifrado (como `.env*`, `segredos.enc`, `.ssh`, `*.pem`, `*.key` ou `plugins/*/data.json`) que fica fora de toda busca, índice, leitura por **Módulos opcionais** e stage automático do Git.
+_Avoid_: Arquivo bloqueado, credencial (quando se fala do arquivo no disco)
+
+### Arquitetura do app
+
+**Módulo nativo**:
+Um módulo integral compilado dentro do app principal que implementa `ModuloNativo` e responde diretamente às suas tools no servidor MCP.
+_Avoid_: Plugin interno, serviço nativo
+
+**Módulo opcional**:
+Um pacote `.zip` instalável pelo Catálogo (executável Rust em processo filho JSON-RPC sobre `stdio`, manifesto `modulo.json` e skill de entrevista obrigatória quando expõe tools de IA) que conversa com o Core apenas pelas capacidades declaradas, sem acesso direto a segredos.
+_Avoid_: Plugin, extensão, add-on
 
 ### Busca de contexto sobre código
 

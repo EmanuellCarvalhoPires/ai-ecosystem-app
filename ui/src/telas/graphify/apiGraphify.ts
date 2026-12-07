@@ -113,8 +113,10 @@ export function graphifyReapontar(caminho: string, novoRepo: string): Promise<Es
   return invoke<EstadoGraphifyDto>("graphify_reapontar", { caminho, novoRepo });
 }
 
+export const EVENTO_GRAPHIFY_MUDOU = "graphify-mudou";
+
 export function aoMudarGraphify(ouvir: (caminhos: string[]) => void): Promise<UnlistenFn> {
-  return listen<string[]>("graphify-mudou", (evento) => ouvir(evento.payload));
+  return listen<string[]>(EVENTO_GRAPHIFY_MUDOU, (evento) => ouvir(evento.payload));
 }
 
 /** Filtra artefatos do Graphify pela situação selecionada. */

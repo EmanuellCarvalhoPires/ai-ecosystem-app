@@ -7,6 +7,7 @@ import {
   caminhoRenomeado,
   destinoDeMover,
   erroDeNome,
+  filtrarPastasDestino,
   LIMITE_EXPANDIDAS,
   comPastaExpandida,
   lerExpandidas,
@@ -199,5 +200,31 @@ describe("arvore", () => {
     expect([...depois].sort()).toEqual(["z", "z/a", "z/a/sub"]);
     expect(visivelNaArvore("z/a/x.md", depois)).toBe(true);
     expect(visivelNaArvore("q/x.md", depois)).toBe(false);
+  });
+
+  it("filtrarPastasDestino prioriza a raiz sem filtro e pastas filtradas antes da raiz com filtro", () => {
+    const pastas = ["Anexos", "Cofre/Notas", "Projetos", "Projetos/RaizLocal"];
+
+    expect(filtrarPastasDestino(pastas, "")).toEqual(["", "Anexos", "Cofre/Notas", "Projetos", "Projetos/RaizLocal"]);
+    expect(filtrarPastasDestino(pastas, "   ")).toEqual([
+      "",
+      "Anexos",
+      "Cofre/Notas",
+      "Projetos",
+      "Projetos/RaizLocal",
+    ]);
+
+    expect(filtrarPastasDestino(pastas, "proj")).toEqual(["Projetos", "Projetos/RaizLocal"]);
+    expect(filtrarPastasDestino(pastas, "  ANEX ")).toEqual(["Anexos"]);
+
+    // Quando o termo casa com "(raiz do cofre)" e também com pastas, pastas vêm antes da raiz.
+    expect(filtrarPastasDestino(pastas, "raiz")).toEqual(["Projetos/RaizLocal", ""]);
+    expect(filtrarPastasDestino(pastas, "COFRE")).toEqual(["Cofre/Notas", ""]);
+
+    // Quando o termo casa só com "(raiz do cofre)", devolve apenas a raiz.
+    expect(filtrarPastasDestino(["Anexos", "Projetos"], "raiz")).toEqual([""]);
+
+    // Sem correspondência em nenhuma pasta nem na raiz, devolve vazio.
+    expect(filtrarPastasDestino(pastas, "inexistente")).toEqual([]);
   });
 });

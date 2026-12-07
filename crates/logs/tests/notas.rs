@@ -7,7 +7,7 @@ use ai_ecosystem_logs::nota::{
     mesclar_entidades, montar_nota, nome_arquivo, renomear_titulo, Agente, CabecalhoNota,
     EntradaNota,
 };
-use ai_ecosystem_logs::redator::{redigir, MASCARA_REDIGIDA};
+use ai_ecosystem_logs::redator::{redigir, redigir_com_redator, Redator, MASCARA_REDIGIDA};
 use ai_ecosystem_logs::tempo::{carimbo_arquivo, carimbo_entrada};
 use ai_ecosystem_logs::titulo::{
     gerar_titulo_entrada, limpar_titulo_cabecalho, normalizar_nome_sessao, DadosTurnoTitulo,
@@ -15,9 +15,7 @@ use ai_ecosystem_logs::titulo::{
 use chrono::{TimeZone, Utc};
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-
-static TRINCO_TESTE_REDATOR: Mutex<()> = Mutex::new(());
+use std::sync::Arc;
 
 #[test]
 fn titulo_regras_1_a_8() {
@@ -263,19 +261,13 @@ fn redacao_preserva_placeholders() {
 
 #[test]
 fn redacao_usa_redator_externo() {
-    let _g = TRINCO_TESTE_REDATOR
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    ai_ecosystem_core::redacao::definir_redator_externo(Some(Arc::new(|t: &str| {
-        t.replace("palavra-secreta-externa", "[REDACTED_EXT]")
-    })));
+    let redator: Redator =
+        Arc::new(|t: &str| t.replace("palavra-secreta-externa", "[REDIGIDO_EXT]"));
 
     let entrada = "Usando palavra-secreta-externa e Bearer tokenSecreto12345678";
-    let saida = redigir(entrada);
-    assert!(saida.contains("[REDACTED_EXT]"));
+    let saida = redigir_com_redator(entrada, Some(&redator));
+    assert!(saida.contains("[REDIGIDO_EXT]"));
     assert!(saida.contains(&format!("Bearer {MASCARA_REDIGIDA}")));
-
-    ai_ecosystem_core::redacao::definir_redator_externo(None);
 }
 
 #[test]

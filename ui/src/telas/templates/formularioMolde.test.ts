@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   camposFaltando,
+  formatarDestinoCalculado,
   formularioMoldeModificado,
   mensagemCamposObrigatoriosPrevia,
   montarDados,
+  nomeTipoCampoPtBr,
+  resumoObrigatorios,
   rotuloCampoMolde,
+  rotuloRegraColisao,
   separarFrontmatterPrevia,
+  tituloMolde,
+  validarCamposFormulario,
   valoresIniciais,
   type EspecDeCampo,
   type SchemaDeMolde,
@@ -142,5 +148,74 @@ describe("formularioMolde", () => {
       propriedades: [],
       corpo: "# Apenas corpo",
     });
+  });
+
+  it("gera título legível para identificadores de moldes", () => {
+    expect(tituloMolde("nota_reuniao")).toBe("Nota Reunião");
+    expect(tituloMolde("registro_de_decisao")).toBe("Registro de Decisão");
+    expect(tituloMolde("briefing_de_ia")).toBe("Briefing de IA");
+  });
+
+  it("calcula progresso de campos obrigatórios", () => {
+    const schema = schemaCom([
+      { name: "titulo", type: "string", required: true },
+      { name: "data", type: "date", required: true },
+      { name: "notas", type: "string", required: false },
+    ]);
+    expect(resumoObrigatorios(schema, { titulo: "Ata", data: "", notas: "" })).toEqual({
+      preenchidos: 1,
+      total: 2,
+      faltando: ["data"],
+    });
+    expect(resumoObrigatorios(schema, { titulo: "Ata", data: "2026-12-06", notas: "" })).toEqual({
+      preenchidos: 2,
+      total: 2,
+      faltando: [],
+    });
+  });
+
+  it("valida erros de formato por campo sem acusar campos vazios", () => {
+    const schema = schemaCom([
+      { name: "valor", type: "number", required: false },
+      { name: "extra", type: "object", required: false },
+    ]);
+    expect(validarCamposFormulario(schema, { valor: "", extra: "" })).toEqual({});
+    const erros = validarCamposFormulario(schema, { valor: "abc", extra: "{x" });
+    expect(erros.valor).toContain("precisa ser um número");
+    expect(erros.extra).toContain("JSON válido");
+  });
+
+  it("formata destino calculado sem expor Liquid cru", () => {
+    expect(
+      formatarDestinoCalculado(
+        "Reuniões/{{ data }}-{{ titulo | slug }}.md",
+        "Reuniões/2026-12-06-alinhamento.md",
+        {},
+      ),
+    ).toBe("Reuniões/2026-12-06-alinhamento.md");
+
+    const calculado = formatarDestinoCalculado(
+      "Reuniões/{{ data }}-{{ titulo | slug }}.md",
+      null,
+      { data: "2026-12-06", titulo: "Alinhamento Onda 3" },
+    );
+    expect(calculado).toBe("Reuniões/2026-12-06-alinhamento-onda-3.md");
+    expect(calculado).not.toContain("{{");
+
+    const parcial = formatarDestinoCalculado(
+      "{% if x %}Notas/{{ titulo }}.md{% endif %}",
+      null,
+      { titulo: "" },
+    );
+    expect(parcial).toBe("Notas/<título>.md");
+    expect(parcial).not.toContain("{%");
+  });
+
+  it("traduz regra de colisão e tipos de campo para PT-BR", () => {
+    expect(rotuloRegraColisao("rename")).toEqual({ texto: "Se existir, cria (2)", tom: "info" });
+    expect(rotuloRegraColisao("overwrite")).toEqual({ texto: "Sobrescreve se existir", tom: "aviso" });
+    expect(rotuloRegraColisao("error")).toEqual({ texto: "Não sobrescreve", tom: "neutro" });
+    expect(nomeTipoCampoPtBr("table")).toBe("Tabela");
+    expect(nomeTipoCampoPtBr("boolean")).toBe("Sim/Não");
   });
 });

@@ -1,19 +1,23 @@
 import { useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Brain, ChevronRight, CircleSlash, FileText, Globe, RotateCcw, TriangleAlert, Wrench } from "lucide-react";
+import { Brain, ChevronRight, CircleSlash, ExternalLink, FileText, Globe, RotateCcw, TriangleAlert, Wrench } from "lucide-react";
 import { mensagemDeErro } from "../../api";
 import { AgentBadge } from "../../componentes/AgentBadge";
 import { formatarMomento } from "../../formatos";
 import { avisar } from "../comum/avisos";
-import { iaLocalLogRegravar } from "../busca/apiBusca";
+import { buscaAbrirArquivo, iaLocalLogRegravar } from "../busca/apiBusca";
 import { consultaDaChamada, textoSemExecucao } from "../busca/passosBusca";
 import {
+  deduplicarArquivosTurno,
+  ehCaminhoAbsoluto,
   ehLimiteIlimitado,
+  ehNotaDoCofre,
   formatarDuracao,
   formatarTamanho,
   formatarTokens,
   montarTurnos,
+  rotuloAcaoArquivo,
   textoLimite,
   type DetalheIaLocal,
   type LinhaFerramenta,
@@ -210,12 +214,17 @@ function SecaoFerramentas({ turno }: { turno: TurnoIaLocal }) {
 
 function SecaoArquivos({ turno, aoAbrirNota }: { turno: TurnoIaLocal; aoAbrirNota: (caminho: string) => void }) {
   // O mesmo caminho pode aparecer como "proposto" e depois "criado": vale o último.
-  const arquivos = useMemo(() => {
-    const mapa = new Map<string, TurnoIaLocal["arquivos"][number]>();
-    for (const a of turno.arquivos) mapa.set(a.caminho, a);
-    return [...mapa.values()];
-  }, [turno.arquivos]);
+  const arquivos = useMemo(() => deduplicarArquivosTurno(turno.arquivos), [turno.arquivos]);
   if (arquivos.length === 0) return null;
+
+  async function abrirExterno(caminho: string) {
+    try {
+      await buscaAbrirArquivo(caminho);
+    } catch (e: unknown) {
+      avisar(mensagemDeErro(e), { tipo: "erro" });
+    }
+  }
+
   return (
     <Secao
       icone={<FileText size={14} strokeWidth={1.75} aria-hidden />}
@@ -228,12 +237,17 @@ function SecaoArquivos({ turno, aoAbrirNota }: { turno: TurnoIaLocal; aoAbrirNot
           <li key={a.caminho} className="ia-arquivo">
             <span className="mono ia-arquivo-caminho">{a.caminho}</span>
             <span className="legenda">
-              {a.acao === "proposto" ? "Proposto, esperando aprovação" : a.acao === "editado" ? "Nota editada" : "Nota criada"}
+              {rotuloAcaoArquivo(a.acao, a.caminho)}
               {a.tamanho !== null ? ` · ${formatarTamanho(a.tamanho)}` : ""} · {formatarMomento(a.momento)}
             </span>
-            {a.acao !== "proposto" && a.caminho.toLowerCase().endsWith(".md") && (
+            {a.acao !== "proposto" && ehNotaDoCofre(a.caminho) && (
               <button type="button" className="botao botao-compacto" onClick={() => aoAbrirNota(a.caminho)}>
                 <FileText className="icone-sm" strokeWidth={1.75} aria-hidden /> Abrir nota
+              </button>
+            )}
+            {a.acao !== "proposto" && !ehNotaDoCofre(a.caminho) && ehCaminhoAbsoluto(a.caminho) && (
+              <button type="button" className="botao botao-compacto" onClick={() => void abrirExterno(a.caminho)}>
+                <ExternalLink className="icone-sm" strokeWidth={1.75} aria-hidden /> Abrir arquivo
               </button>
             )}
           </li>
@@ -258,7 +272,10 @@ function TurnoConversa({
     <>
       {turno.pergunta !== null && (
         <li className="log-chat-item log-chat-usuario">
-          <span className="log-meta-usuario">{formatarMomento(turno.pergunta.momento)}</span>
+          <div className="log-meta-usuario">
+            <strong className="log-usuario-nome">Você</strong>
+            <span className="log-usuario-hora">{formatarMomento(turno.pergunta.momento)}</span>
+          </div>
           <div className="log-bolha-usuario">{turno.pergunta.texto}</div>
         </li>
       )}

@@ -33,7 +33,7 @@ use crate::formato::{Achado, Payload};
 use crate::indice::{OpcoesPontuacao, TermoConsulta};
 use crate::invalidados::{extrair_chaves, linha_invalidada, status_substituido};
 use crate::parser::{Cabecalho, MetadadosNota};
-use crate::protecao::{redigir_achado, redigir_segredos};
+use crate::protecao::{redigir_achado, redigir_segredos, Redator};
 use crate::texto::{
     aparar_js, comparar_locale, data_local, escapar_regex, mais_parecidos, normalizar,
     normalizar_limite, texto_seguro, tokenizar, MAX_PARECIDOS_PADRAO,
@@ -114,6 +114,7 @@ pub struct MotorNotas<'a> {
     pub indice: &'a IndiceCofre,
     /// Pastas fora do índice, relativas ao cofre (já normalizadas).
     pub excluidas: &'a [String],
+    pub redator: Option<&'a Redator>,
 }
 
 // ---------------------------------------------------------------------------
@@ -570,7 +571,19 @@ struct SecaoLida {
 
 impl<'a> MotorNotas<'a> {
     pub fn novo(indice: &'a IndiceCofre, excluidas: &'a [String]) -> MotorNotas<'a> {
-        MotorNotas { indice, excluidas }
+        Self::com_redator(indice, excluidas, None)
+    }
+
+    pub fn com_redator(
+        indice: &'a IndiceCofre,
+        excluidas: &'a [String],
+        redator: Option<&'a Redator>,
+    ) -> MotorNotas<'a> {
+        MotorNotas {
+            indice,
+            excluidas,
+            redator,
+        }
     }
 
     /// Pasta de sistema (ignorada sempre) ou excluída nas configurações.
@@ -1295,7 +1308,7 @@ impl<'a> MotorNotas<'a> {
             ]),
             1,
             inicio,
-            vec![redigir_achado(&resultado)],
+            vec![redigir_achado(&resultado, self.redator)],
             0,
             resolucao.dicas,
         )
@@ -1747,7 +1760,10 @@ impl<'a> MotorNotas<'a> {
                     ("caminho", json!(arq.caminho())),
                     ("nome", json!(arq.nome())),
                     ("linha", json!(comeco + 1)),
-                    ("conteudo", json!(redigir_segredos(&fatia.join("\n")))),
+                    (
+                        "conteudo",
+                        json!(redigir_segredos(&fatia.join("\n"), self.redator)),
+                    ),
                 ])],
                 0,
                 resolucao.dicas,
@@ -1819,7 +1835,10 @@ impl<'a> MotorNotas<'a> {
                 ("secao_linha", json!(h.linha + 1)),
                 (
                     "conteudo",
-                    json!(redigir_segredos(&linhas[comeco..fim].join("\n"))),
+                    json!(redigir_segredos(
+                        &linhas[comeco..fim].join("\n"),
+                        self.redator
+                    )),
                 ),
             ])],
             0,
@@ -2185,7 +2204,7 @@ impl<'a> MotorNotas<'a> {
             .into_iter()
             .map(|(_, mut item)| {
                 item.retain(|_, v| !v.is_null());
-                redigir_achado(&item)
+                redigir_achado(&item, self.redator)
             })
             .collect();
 

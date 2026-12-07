@@ -1,25 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type PointerEvent } from "react";
 import {
-  aoNavegar,
-  aoReceberNotificacaoApp,
-  aprovacoesPendentes,
   definirAparencia,
-  EVENTO_APROVACAO,
+  ehTelaValida,
+  EVENTO_NAVEGAR,
+  EVENTO_NOTIFICACAO_APP,
   lerAparencia,
   lerOrdemModulos,
-  lerPreferenciasSistema,
   mensagemDeErro,
   salvarOrdemModulos,
   type EstadoServico,
   type ModoTema,
+  type NotificacaoApp,
 } from "../api";
 import { caminhoAbsoluto, type PedidoDestaqueArvore } from "../arquivos/arvore";
-import { ouvirAcoesInterface, proximoNumeroDePedido, VISOES_DO_PAINEL, type AcaoInterfaceIa } from "../interfaceIa/apiInterface";
+import {
+  criarEntradaOtimistaNota,
+  inserirEntradaOtimista,
+  sincronizarCacheArvore,
+} from "../arquivos/cacheArvore";
+import { useEventoTauri } from "../estado/armazem";
+import {
+  EVENTO_INTERFACE_IA,
+  lerAcaoInterface,
+  proximoNumeroDePedido,
+  VISOES_DO_PAINEL,
+} from "../interfaceIa/apiInterface";
 import { pedirKanban } from "../interfaceIa/pedidoKanban";
 import "../arquivos/registro";
 import { visualizadorPara } from "../arquivos/visualizadores";
-import { aoPedirProposta, EVENTO_PROPOSTAS_MUDARAM, notaNova, propostasListar } from "../editor/apiNotas";
+import { EVENTO_PROPOSTA, notaNova, semearNotaInicial, type Proposta } from "../editor/apiNotas";
 import { EditorNota } from "../editor/EditorNota";
 import { ContextoTelaCheia, type TelaCheiaDaCasca } from "../editor/barraEdicao";
 import { obterEditor, pedirDestino, salvarAntesDeFechar, salvarTodos, type DestinoNota } from "../editor/registroEditores";
@@ -55,16 +64,11 @@ import { TelaSessoes } from "../telas/sessoes/TelaSessoes";
 import { TelaSticky } from "../telas/sticky-notes/TelaSticky";
 import { Status } from "../telas/Status";
 import { TelaAprovacoes } from "../telas/TelaAprovacoes";
-import {
-  EVENTO_ATUALIZACOES_MUDARAM,
-  totalAtualizacoesDisponiveis,
-  verificarAtualizacoesOficiais,
-} from "../telas/configuracoes/atualizacaoOficial";
 import { TelaTemplates } from "../telas/templates/TelaTemplates";
 import { AbrirNota } from "./AbrirNota";
-import { aoPedirSaida, cancelarSaida, decidirSaida, sairDoApp } from "./apiSaida";
+import { useAgregadorSino } from "./agregadorSino";
+import { cancelarSaida, decidirSaida, EVENTO_SALVAR_ANTES_DE_SAIR, sairDoApp } from "./apiSaida";
 import { BarraAbas } from "./BarraAbas";
-import { EVENTO_APROVACOES_MUDARAM } from "../componentes/pedidoAprovacao";
 import { BarraModulos } from "./BarraModulos";
 import { BarraStatus } from "./BarraStatus";
 import { tratarAtalhoHistorico } from "../historico/atalhoHistorico";
@@ -72,6 +76,7 @@ import { avisar } from "../telas/comum/avisos";
 import { atalhoDoComando, comandoDoEventoTeclado } from "./atalhos";
 import { listarComandos, registrarComandos, type Comando } from "./comandos";
 import {
+  abaAtivaProtegida,
   abasParaFecharADireita,
   abasParaFecharOutras,
   abrir,
@@ -84,9 +89,12 @@ import {
   anterior,
   ativar,
   ativarNotas,
+  avancarAba,
   carregar,
   CHAVE_ARMAZENAMENTO,
   fechar,
+  fecharAbaComFlush,
+  HISTORICO_ABAS_INICIAL,
   LARGURA_MAXIMA,
   LARGURA_MINIMA,
   moverAba,
@@ -94,13 +102,21 @@ import {
   mudarVisaoEsquerda,
   painelDireitoVisivel,
   painelEsquerdoVisivel,
+  podeAvancarAba,
+  podeVoltarAba,
   proxima,
+  reabrirUltimaAbaFechada,
   redimensionar,
   registrarRecente,
+  registrarVisitaAba,
   removerCaminho,
   renomearCaminho,
+  rotearAberturaNota,
+  salvarTodasAntesDeSair,
   serializar,
+  voltarAba,
   type EstadoCasca,
+  type HistoricoAbas,
   type VisaoPainel,
 } from "./estadoCasca";
 import {
@@ -109,6 +125,7 @@ import {
   caminhoDeNotaValido,
   caminhoDoArquivo,
   caminhoDoQuadro,
+  comandoDoModulo,
   ehIdArquivo,
   ehIdModulo,
   ehIdNota,
@@ -118,18 +135,17 @@ import {
   idDoQuadro,
   MODULOS,
   rotuloDaAba,
+  usaPainelDireitoDoModulo,
   type IdAba,
   type IdModulo,
 } from "./modulos";
 import { BarraNavegacao } from "./BarraNavegacao";
-import { larguraEfetivaPaineis } from "./larguraPaineis";
+import { LARGURA_LIMITE_PAINEL_DIREITO, larguraEfetivaPaineis } from "./larguraPaineis";
 import { ControlesJanela } from "./ControlesJanela";
 import { PainelEsquerdo } from "./PainelEsquerdo";
 import { PaletaComandos } from "./PaletaComandos";
 import { PilulaToolsMcp } from "./PilulaToolsMcp";
 
-/** Intervalo da consulta periódica de aprovações pendentes. */
-const INTERVALO_APROVACOES_MS = 30_000;
 /** Passo do redimensionamento pelo teclado. */
 const PASSO_TECLADO_PX = 16;
 
@@ -201,17 +217,14 @@ function Divisor({
   );
 }
 
-/** Situações que impedem substituir a aba ativa sem perder ou sobrescrever o estado. */
-const SITUACOES_PROTEGIDAS: readonly Situacao[] = ["sujo", "salvando", "conflito", "erro", "apagada"];
-
-/** Indica se a aba ativa é uma nota/arquivo com alterações não salvas ou problema. */
-function abaAtivaProtegida(c: EstadoCasca, situacoes: Record<string, Situacao>): boolean {
-  if (c.ativa === null) return false;
-  const caminho = caminhoDaAba(c.ativa);
-  if (caminho === null) return false;
-  const situacaoAtual = obterEditor(caminho)?.situacao() ?? situacoes[caminho];
-  return situacaoAtual !== undefined && SITUACOES_PROTEGIDAS.includes(situacaoAtual);
-}
+const TELAS_MODULOS_SIMPLES: Partial<Record<IdModulo, ComponentType>> = {
+  git: TelaGit,
+  inspector: Inspector,
+  segredos: Segredos,
+  relatorio: TelaRelatorio,
+  configuracoes: Configuracoes,
+  aparencia: Aparencia,
+};
 
 /** Conteúdo de uma aba: a tela do módulo, o editor da nota ou o visualizador do arquivo. */
 function TelaDaAba({
@@ -291,6 +304,10 @@ function TelaDaAba({
       />
     );
   }
+  const TelaSimples = TELAS_MODULOS_SIMPLES[id];
+  if (TelaSimples !== undefined) {
+    return <TelaSimples />;
+  }
   switch (id) {
     case "status":
       return <Status estado={estado} aoTravar={aoMudar} />;
@@ -303,12 +320,6 @@ function TelaDaAba({
           aoAbrirArquivo={aoAbrirArquivo}
         />
       );
-    case "git":
-      return <TelaGit />;
-    case "inspector":
-      return <Inspector />;
-    case "segredos":
-      return <Segredos />;
     case "templates":
       return <TelaTemplates aoAbrirNota={aoAbrirNota} />;
     case "sessoes":
@@ -322,14 +333,10 @@ function TelaDaAba({
       );
     case "stickynotes":
       return <TelaSticky ativo={id === ativa} aoAbrirNota={aoAbrirNota} />;
-    case "relatorio":
-      return <TelaRelatorio />;
     case "aprovacoes":
       return <TelaAprovacoes aoRevisarProposta={(caminho) => aoAbrirNotaNoEditor(caminho, undefined, true)} />;
-    case "configuracoes":
-      return <Configuracoes />;
-    case "aparencia":
-      return <Aparencia />;
+    default:
+      return null;
   }
 }
 
@@ -357,11 +364,7 @@ export function Casca({
 }) {
   const [casca, setCasca] = useState<EstadoCasca>(estadoSalvo);
   const pacotesInstalados = usePacotesInstalados();
-  const [pendentes, setPendentes] = useState(0);
-  // Edições propostas por agentes ainda sem aceitar ou recusar (AIE-57): fazem o sino tocar.
-  const [propostasPendentes, setPropostasPendentes] = useState(0);
-  // Atualizações oficiais do app ou módulos opcionais disponíveis (LANC-10).
-  const [atualizacoesPendentes, setAtualizacoesPendentes] = useState(() => totalAtualizacoesDisponiveis());
+  const sino = useAgregadorSino();
   // Ordem dos ícones da barra de módulos, guardada nas configurações do app (AIE-50).
   const [ordemModulos, setOrdemModulos] = useState<string[]>([]);
   const ordemModulosRef = useRef<string[]>([]);
@@ -390,11 +393,10 @@ export function Casca({
   const cascaRef = useRef(casca);
   // Elemento da área central, alvo da tela cheia do modo foco.
   const areaCentralRef = useRef<HTMLElement | null>(null);
-  // Histórico de abas visitadas (voltar e avançar). O contador só força a releitura.
-  const historicoAbas = useRef<{ pilha: string[]; indice: number }>({ pilha: [], indice: -1 });
-  const [, setVersaoHistorico] = useState(0);
-  // Largura da janela: com pouca largura os painéis laterais cedem lugar à área central.
-  // Abas fechadas por último (a mais recente no fim), para "Reabrir aba fechada".
+  // Histórico de abas visitadas (voltar e avançar) e pilha de abas fechadas para reabertura.
+  const [historicoAbas, setHistoricoAbas] = useState<HistoricoAbas>(HISTORICO_ABAS_INICIAL);
+  const historicoAbasRef = useRef(historicoAbas);
+  historicoAbasRef.current = historicoAbas;
   const fechadasRef = useRef<IdAba[]>([]);
   const [larguraJanela, setLarguraJanela] = useState(() => window.innerWidth);
 
@@ -408,13 +410,7 @@ export function Casca({
 
   // Registra cada aba que passa a ficar ativa, descartando o "avançar" anterior.
   useEffect(() => {
-    const id = casca.ativa;
-    if (id === null) return;
-    const h = historicoAbas.current;
-    if (h.pilha[h.indice] === id) return;
-    h.pilha = [...h.pilha.slice(0, h.indice + 1), id].slice(-100);
-    h.indice = h.pilha.length - 1;
-    setVersaoHistorico((n) => n + 1);
+    setHistoricoAbas((h) => registrarVisitaAba(h, casca.ativa));
   }, [casca.ativa]);
 
   // Relatório de uso (AIE-64): conta o módulo ou o tipo de aba que fica ativo (nunca o caminho).
@@ -440,23 +436,15 @@ export function Casca({
     return () => window.clearInterval(intervalo);
   }, []);
 
-  /** Índice da aba ainda aberta mais próxima na direção `delta` do histórico, ou -1. */
-  function destinoDoHistorico(delta: 1 | -1): number {
-    const h = historicoAbas.current;
-    for (let i = h.indice + delta; i >= 0 && i < h.pilha.length; i += delta) {
-      if (casca.abas.includes(h.pilha[i] as IdAba)) return i;
-    }
-    return -1;
-  }
-
-  function irNoHistorico(delta: 1 | -1) {
-    const i = destinoDoHistorico(delta);
-    if (i < 0) return;
-    const h = historicoAbas.current;
-    h.indice = i;
-    const id = h.pilha[i] as IdAba;
-    setCasca((c) => ativar(c, id));
-    setVersaoHistorico((n) => n + 1);
+  function navegarHistorico(delta: 1 | -1) {
+    const passo =
+      delta < 0
+        ? voltarAba(cascaRef.current, historicoAbasRef.current)
+        : avancarAba(cascaRef.current, historicoAbasRef.current);
+    if (!passo.moveu) return;
+    historicoAbasRef.current = passo.historico;
+    setHistoricoAbas(passo.historico);
+    setCasca(passo.estado);
   }
 
   // Aquece a lista de quadros Kanban, para decidir sem esperar ao abrir notas.
@@ -464,29 +452,11 @@ export function Casca({
     void ehQuadro("").catch(() => false);
   }, []);
 
-  // Verificação silenciosa de atualizações do app e módulos opcionais alguns segundos após abrir (LANC-10).
+  // Mantém o cache da árvore de arquivos quente e sincronizado via `cofre-mudou` mesmo quando o
+  // painel esquerdo está em outra visão ou módulo.
   useEffect(() => {
-    let ativo = true;
-    const aoMudar = () => {
-      if (ativo) setAtualizacoesPendentes(totalAtualizacoesDisponiveis());
-    };
-    window.addEventListener(EVENTO_ATUALIZACOES_MUDARAM, aoMudar);
-    const timer = window.setTimeout(() => {
-      void lerPreferenciasSistema()
-        .then((prefs) => {
-          if (ativo && prefs.verificar_atualizacoes_ao_abrir) {
-            return verificarAtualizacoesOficiais({ silencioso: true });
-          }
-          return undefined;
-        })
-        .catch(() => undefined);
-    }, 4000);
-    return () => {
-      ativo = false;
-      window.clearTimeout(timer);
-      window.removeEventListener(EVENTO_ATUALIZACOES_MUDARAM, aoMudar);
-    };
-  }, []);
+    if (estado.pasta_cofre) sincronizarCacheArvore(estado.pasta_cofre);
+  }, [estado.pasta_cofre]);
 
   // Grava o estado da casca a cada mudança.
   useEffect(() => {
@@ -521,7 +491,7 @@ export function Casca({
     setCasca((c) => {
       const base = abrirOuSubstituir(c, id, {
         novaAba,
-        protegida: abaAtivaProtegida(c, situacoesRef.current),
+        protegida: abaAtivaProtegida(c, (p) => obterEditor(p)?.situacao() ?? situacoesRef.current[p]),
       });
       return ehIdNota(id) ? registrarRecente(base, caminho) : base;
     });
@@ -540,44 +510,14 @@ export function Casca({
    */
   const abrirNota = useCallback(
     (caminho: string, destino?: DestinoNota, novaAba = false) => {
-      if (!caminho.toLowerCase().endsWith(".md")) {
-        abrirNotaNoEditor(caminho, destino, novaAba);
-        return;
-      }
-      let emCache: boolean | null;
-      try {
-        emCache = quadroEmCache(caminho);
-      } catch {
-        emCache = null;
-      }
-      if (emCache === true) {
-        abrirQuadro(caminho);
-        return;
-      }
-      if (emCache === false) {
-        abrirNotaNoEditor(caminho, destino, novaAba);
-        return;
-      }
-      let decidido = false;
-      const relogio = window.setTimeout(() => {
-        if (decidido) return;
-        decidido = true;
-        abrirNotaNoEditor(caminho, destino, novaAba);
-      }, 400);
-      kanbanEhQuadro(caminho)
-        .then((eh) => {
-          if (decidido) return;
-          decidido = true;
-          window.clearTimeout(relogio);
-          if (eh) abrirQuadro(caminho);
+      void rotearAberturaNota(
+        caminho,
+        { consultarEmCache: quadroEmCache, ehQuadroKanban: kanbanEhQuadro },
+        (rota) => {
+          if (rota === "quadro") abrirQuadro(caminho);
           else abrirNotaNoEditor(caminho, destino, novaAba);
-        })
-        .catch(() => {
-          if (decidido) return;
-          decidido = true;
-          window.clearTimeout(relogio);
-          abrirNotaNoEditor(caminho, destino, novaAba);
-        });
+        },
+      );
     },
     [abrirNotaNoEditor, abrirQuadro],
   );
@@ -638,39 +578,33 @@ export function Casca({
    * Devolve true se a aba foi fechada e false se continua aberta.
    */
   const fecharAba = useCallback(async (id: IdAba): Promise<boolean> => {
-    const caminho = caminhoDaAba(id);
-    if (caminho !== null) {
-      let salvo: boolean;
-      try {
-        salvo = await salvarAntesDeFechar(caminho);
-      } catch {
-        salvo = false;
-      }
-      if (!salvo) {
-        setCasca((c) => ativar(c, id));
-        return false;
-      }
+    const resultado = await fecharAbaComFlush(cascaRef.current, id, {
+      pilhaFechadas: fechadasRef.current,
+      salvarAntesDeFechar,
+    });
+    if (!resultado.fechou) {
+      setCasca((c) => ativar(c, id));
+      return false;
+    }
+    if (resultado.caminhoSalvo !== null) {
+      const caminhoSalvo = resultado.caminhoSalvo;
       setSituacoes((s) => {
-        if (!(caminho in s)) return s;
+        if (!(caminhoSalvo in s)) return s;
         const resto = { ...s };
-        delete resto[caminho];
+        delete resto[caminhoSalvo];
         return resto;
       });
     }
+    fechadasRef.current = resultado.pilhaFechadas;
     setCasca((c) => fechar(c, id));
-    fechadasRef.current = [...fechadasRef.current.filter((f) => f !== id), id].slice(-20);
     return true;
   }, []);
 
   /** Reabre a última aba fechada que ainda não está aberta. */
   const reabrirAbaFechada = useCallback(() => {
-    while (fechadasRef.current.length > 0) {
-      const id = fechadasRef.current.pop();
-      if (id !== undefined && !cascaRef.current.abas.includes(id)) {
-        setCasca((c) => abrir(c, id));
-        return;
-      }
-    }
+    const resultado = reabrirUltimaAbaFechada(cascaRef.current, fechadasRef.current);
+    fechadasRef.current = resultado.pilha;
+    if (resultado.reaberta !== null) setCasca(resultado.estado);
   }, []);
 
   // Carrega a ordem salva dos ícones da barra; se falhar, fica a ordem padrão.
@@ -687,25 +621,11 @@ export function Casca({
   }, []);
 
   // Notificações nativas enviadas pelos agentes (`app_notificar`, AIE-235).
-  useEffect(() => {
-    let ativo = true;
-    let parar: (() => void) | null = null;
-    aoReceberNotificacaoApp((n) => {
-      if (!ativo) return;
-      const texto = n.titulo && n.titulo !== "AI Ecosystem" ? `${n.titulo}: ${n.mensagem}` : n.mensagem;
-      const tipo = n.tipo === "sucesso" || n.tipo === "aviso" || n.tipo === "erro" ? n.tipo : "info";
-      avisar(texto, { id: n.id, tipo, duracaoMs: 8000 });
-    })
-      .then((unlisten) => {
-        if (ativo) parar = unlisten;
-        else unlisten();
-      })
-      .catch(() => undefined);
-    return () => {
-      ativo = false;
-      parar?.();
-    };
-  }, []);
+  useEventoTauri<NotificacaoApp>(EVENTO_NOTIFICACAO_APP, (n) => {
+    const texto = n.titulo && n.titulo !== "AI Ecosystem" ? `${n.titulo}: ${n.mensagem}` : n.mensagem;
+    const tipo = n.tipo === "sucesso" || n.tipo === "aviso" || n.tipo === "erro" ? n.tipo : "info";
+    avisar(texto, { id: n.id, tipo, duracaoMs: 8000 });
+  });
 
   /** Aplica a nova ordem na hora e grava nas configurações; se a gravação falhar, avisa e volta à anterior. */
   const mudarOrdemModulos = useCallback((nova: string[]) => {
@@ -785,14 +705,16 @@ export function Casca({
     setPedidoFocoBusca((n) => n + 1);
   }, []);
 
-  /**
-   * AIE-72: executa o que a IA pediu para mostrar na tela (a ação já foi conferida pelo backend).
-   * Lê as funções mais recentes por uma ref, porque o ouvinte do evento é registrado uma vez só.
-   */
-  const tratarAcaoInterfaceRef = useRef<(acao: AcaoInterfaceIa) => void>(() => undefined);
-  tratarAcaoInterfaceRef.current = (acao) => {
+  const abrirModulo = useCallback((id: IdModulo) => {
+    setCasca((c) => abrir(c, id));
+  }, []);
+
+  /** AIE-72: executa o que a IA pediu para mostrar na tela (a ação já foi conferida pelo backend). */
+  useEventoTauri<unknown>(EVENTO_INTERFACE_IA, (payload) => {
+    const acao = lerAcaoInterface(payload);
+    if (acao === null) return;
     const mostrarPainel = (visao: VisaoPainel) =>
-      setCasca((c) => mostrarVisaoNoPainel(c, visao, historicoAbas.current.pilha));
+      setCasca((c) => mostrarVisaoNoPainel(c, visao, historicoAbasRef.current.pilha));
     switch (acao.acao) {
       case "destacar":
       case "abrir_pasta":
@@ -819,26 +741,16 @@ export function Casca({
         setPedidoConsulta({ texto: acao.texto, n: proximoNumeroDePedido() });
         break;
     }
-  };
-  useEffect(() => {
-    let ativo = true;
-    let parar: (() => void) | null = null;
-    ouvirAcoesInterface((acao) => tratarAcaoInterfaceRef.current(acao))
-      .then((p) => {
-        if (ativo) parar = p;
-        else p();
-      })
-      .catch(() => undefined);
-    return () => {
-      ativo = false;
-      parar?.();
-    };
-  }, []);
+  });
 
   /** Cria uma nota "Sem título" na raiz do cofre e a abre em nova aba. */
   const novaNota = useCallback(() => {
     notaNova()
-      .then((nota) => abrirNota(nota.caminho, undefined, true))
+      .then((nota) => {
+        inserirEntradaOtimista(criarEntradaOtimistaNota(nota.caminho, nota.tamanho, nota.mtime_ms));
+        semearNotaInicial(nota);
+        abrirNota(nota.caminho, undefined, true);
+      })
       .catch((e: unknown) => setErroNota(mensagemDeErro(e)));
   }, [abrirNota]);
 
@@ -878,143 +790,43 @@ export function Casca({
   }, []);
 
   // Navegação pedida pela bandeja: abre ou ativa a aba.
-  useEffect(() => {
-    let ativo = true;
-    let parar: (() => void) | null = null;
-    aoNavegar((tela) => {
-      if (ativo) setCasca((c) => abrir(c, tela));
-    })
-      .then((p) => {
-        if (ativo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      ativo = false;
-      parar?.();
-    };
-  }, []);
+  useEventoTauri<unknown>(EVENTO_NAVEGAR, (payload) => {
+    if (ehTelaValida(payload)) setCasca((c) => abrir(c, payload));
+  });
 
   // Proposta de um agente para uma nota (AIE-57): abre a aba da nota em segundo
-  // plano, sem tirar o usuário da tela atual, e atualiza o sino de Aprovações.
+  // plano, sem tirar o usuário da tela atual (o sino já acompanha via agregadorSino).
+  const montadoCascaRef = useRef(true);
   useEffect(() => {
-    let ativo = true;
-    let parar: (() => void) | null = null;
-
-    function atualizar() {
-      propostasListar()
-        .then((lista) => {
-          if (ativo) setPropostasPendentes(lista.length);
-        })
-        .catch(() => undefined);
-    }
-
-    atualizar();
-    aoPedirProposta((proposta) => {
-      if (!ativo) return;
-      if (caminhoDeNotaValido(proposta.caminho)) {
-        setCasca((c) => abrirEmSegundoPlano(c, idDaNota(proposta.caminho)));
-      }
-      atualizar();
-    })
-      .then((p) => {
-        if (ativo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
-    const intervalo = window.setInterval(atualizar, INTERVALO_APROVACOES_MS);
-    // Aceitar ou recusar uma proposta para o sino na hora.
-    window.addEventListener(EVENTO_PROPOSTAS_MUDARAM, atualizar);
+    montadoCascaRef.current = true;
     return () => {
-      ativo = false;
-      parar?.();
-      window.clearInterval(intervalo);
-      window.removeEventListener(EVENTO_PROPOSTAS_MUDARAM, atualizar);
+      montadoCascaRef.current = false;
     };
   }, []);
+
+  useEventoTauri<Proposta>(EVENTO_PROPOSTA, (proposta) => {
+    if (caminhoDeNotaValido(proposta.caminho)) {
+      setCasca((c) => abrirEmSegundoPlano(c, idDaNota(proposta.caminho)));
+    }
+  });
 
   // "Sair" da bandeja: salva todas as notas e só então confirma a saída; se
   // alguma não salvou, cancela a saída e avisa no painel esquerdo.
-  useEffect(() => {
-    let ativo = true;
-    let parar: (() => void) | null = null;
-
-    async function salvarESair() {
-      let salvouTudo: boolean;
-      try {
-        salvouTudo = await salvarTodos();
-      } catch {
-        salvouTudo = false;
+  useEventoTauri(EVENTO_SALVAR_ANTES_DE_SAIR, () => {
+    void (async () => {
+      const resultado = await salvarTodasAntesDeSair({
+        salvarTodos,
+        decidirSaida,
+        sairDoApp,
+        cancelarSaida,
+      });
+      if (!resultado.saiu && resultado.mensagemErro !== null && montadoCascaRef.current) {
+        setErroNota(resultado.mensagemErro);
+        // O aviso fica no painel esquerdo: garante que ele esteja aberto.
+        setCasca((c) => (c.esquerdaAberta ? c : alternarEsquerda(c)));
       }
-      const decisao = decidirSaida(salvouTudo);
-      if (decisao.acao === "sair") {
-        await sairDoApp().catch(() => undefined);
-        return;
-      }
-      await cancelarSaida().catch(() => undefined);
-      if (!ativo) return;
-      setErroNota(decisao.mensagem);
-      // O aviso fica no painel esquerdo: garante que ele esteja aberto.
-      setCasca((c) => (c.esquerdaAberta ? c : alternarEsquerda(c)));
-    }
-
-    aoPedirSaida(() => {
-      if (ativo) void salvarESair();
-    })
-      .then((p) => {
-        if (ativo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      ativo = false;
-      parar?.();
-    };
-  }, []);
-
-  // Contagem de aprovações pendentes: na montagem, a cada pedido e a cada 30 s.
-  useEffect(() => {
-    let ativo = true;
-    let parar: (() => void) | null = null;
-
-    function atualizar() {
-      aprovacoesPendentes()
-        .then((lista) => {
-          if (ativo) setPendentes(lista.length);
-        })
-        .catch(() => undefined);
-    }
-
-    atualizar();
-    listen(EVENTO_APROVACAO, () => atualizar())
-      .then((p) => {
-        if (ativo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
-    const intervalo = window.setInterval(atualizar, INTERVALO_APROVACOES_MS);
-    // Decidir ou adiar um pedido atualiza o selo na hora, sem esperar o próximo ciclo.
-    window.addEventListener(EVENTO_APROVACOES_MUDARAM, atualizar);
-
-    return () => {
-      ativo = false;
-      parar?.();
-      window.clearInterval(intervalo);
-      window.removeEventListener(EVENTO_APROVACOES_MUDARAM, atualizar);
-    };
-  }, []);
+    })();
+  });
 
   // Atalhos globais: despachados a partir do registro compartilhado de comandos.
   useEffect(() => {
@@ -1087,21 +899,20 @@ export function Casca({
 
   const fecharBusca = useCallback(() => setBuscaAberta(false), []);
 
-  function abrirModulo(id: IdModulo) {
-    setCasca((c) => abrir(c, id));
-  }
-
   /**
    * Abre ou fecha um painel lateral. Se a janela não comporta os dois painéis
    * mais a área central mínima, abrir um fecha o outro (o último pedido vence).
    */
   function alternarPainel(lado: Lado) {
     setCasca((c) => {
+      if (window.innerWidth <= LARGURA_LIMITE_PAINEL_DIREITO && lado === "direita") {
+        return c;
+      }
       const aberto = lado === "esquerda" ? c.esquerdaAberta : c.direitaAberta;
       const novo = lado === "esquerda" ? alternarEsquerda(c) : alternarDireita(c);
       if (aberto) return novo;
-      // Só há painel direito na casca no módulo Sessões; nas notas o painel fica dentro do editor.
-      const direitaNaCasca = ehIdModulo(novo.ativa) && novo.ativa === "sessoes";
+      if (window.innerWidth <= LARGURA_LIMITE_PAINEL_DIREITO) return novo;
+      const direitaNaCasca = ehIdModulo(novo.ativa) && usaPainelDireitoDoModulo(novo.ativa);
       if (!direitaNaCasca) return novo;
       const cabem = larguraEfetivaPaineis(
         { esquerda: novo.esquerdaAberta ? novo.larguraEsquerda : 0, direita: novo.direitaAberta ? novo.larguraDireita : 0 },
@@ -1272,8 +1083,7 @@ export function Casca({
         executar: () => mudarModoTema("sistema"),
       },
       ...MODULOS.filter((m) => pacoteVisivel(m.id, pacotesInstalados)).map((m) => ({
-        id: `abrir-${m.id}`,
-        rotulo: `Abrir ${m.rotulo}`,
+        ...comandoDoModulo(m),
         grupo: "Módulos",
         executar: () => setCasca((c) => abrir(c, m.id)),
       })),
@@ -1285,8 +1095,6 @@ export function Casca({
         sinonimos: ["perguntar à IA", "chat", "ia local", "procurar no computador"],
         executar: () => setBuscaAberta(true),
       },
-      // Vem depois dos comandos gerados dos módulos: id repetido vale o último.
-      { id: "abrir-grafo", rotulo: "Abrir o grafo", grupo: "Módulos", executar: () => setCasca((c) => abrir(c, "grafo")) },
       {
         id: "historico-da-nota",
         rotulo: "Ver o histórico da nota atual",
@@ -1318,7 +1126,7 @@ export function Casca({
   }, [moduloAtivo, pacotesInstalados]);
   const arquivoAtivo: string | null = casca.ativa === null ? null : caminhoDaAba(casca.ativa);
   const ehNotaAtiva = casca.ativa !== null && ehIdNota(casca.ativa);
-  const painelDireitoNaCasca = moduloAtivo === "sessoes";
+  const painelDireitoNaCasca = usaPainelDireitoDoModulo(moduloAtivo);
   const direitaDesejada = painelDireitoVisivel(casca);
 
   const largurasPaineis = larguraEfetivaPaineis(
@@ -1330,6 +1138,9 @@ export function Casca({
   );
   const esquerdaMostrada = largurasPaineis.esquerda > 0;
   const direitaMostrada = largurasPaineis.direita > 0;
+  const painelDireitoPermitido = larguraJanela > LARGURA_LIMITE_PAINEL_DIREITO;
+  // Em janela estreita (<= 860px), recolhe o painel direito da nota e da casca para preservar a área central.
+  const mostrarPainelLateralNota = direitaDesejada && painelDireitoPermitido;
 
   // Valor do contexto de tela cheia consumido pela barra de edição.
   const valorTelaCheia = useMemo<TelaCheiaDaCasca>(
@@ -1350,9 +1161,9 @@ export function Casca({
             <BarraModulos
               ativo={moduloAtivo}
               aoEscolher={abrirModulo}
-              aoEscolherNotas={() => setCasca((c) => ativarNotas(c, historicoAbas.current.pilha))}
-              selos={{ aprovacoes: pendentes + propostasPendentes + atualizacoesPendentes }}
-              alertas={{ aprovacoes: propostasPendentes > 0 || atualizacoesPendentes > 0 }}
+              aoEscolherNotas={() => setCasca((c) => ativarNotas(c, historicoAbasRef.current.pilha))}
+              selos={{ aprovacoes: sino.total }}
+              alertas={{ aprovacoes: sino.alerta }}
               ordem={ordemModulos}
               aoMudarOrdem={mudarOrdemModulos}
               aoAbrirBusca={
@@ -1404,8 +1215,9 @@ export function Casca({
                 ativa={casca.ativa}
                 situacoes={situacoes}
                 esquerdaAberta={esquerdaMostrada}
-                direitaAberta={painelDireitoNaCasca ? direitaMostrada : ehNotaAtiva && direitaDesejada}
+                direitaAberta={painelDireitoNaCasca ? direitaMostrada : ehNotaAtiva && mostrarPainelLateralNota}
                 mostrarBotaoDireita={ehNotaAtiva || painelDireitoNaCasca}
+                direitaDesabilitada={!painelDireitoPermitido}
                 aoAtivar={(id) => setCasca((c) => ativar(c, id))}
                 aoFechar={(id) => void fecharAba(id)}
                 aoAlternarEsquerda={() => alternarPainel("esquerda")}
@@ -1421,10 +1233,10 @@ export function Casca({
               <BarraNavegacao
                 caminho={arquivoAtivo}
                 titulo={casca.ativa === null ? (casca.abas.length > 0 ? "Notas" : "") : rotuloDaAba(casca.ativa)}
-                podeVoltar={destinoDoHistorico(-1) >= 0}
-                podeAvancar={destinoDoHistorico(1) >= 0}
-                aoVoltar={() => irNoHistorico(-1)}
-                aoAvancar={() => irNoHistorico(1)}
+                podeVoltar={podeVoltarAba(historicoAbas, casca.abas)}
+                podeAvancar={podeAvancarAba(historicoAbas, casca.abas)}
+                aoVoltar={() => navegarHistorico(-1)}
+                aoAvancar={() => navegarHistorico(1)}
                 aoCopiarCaminho={copiarCaminho}
                 aoCopiarCaminhoAbsoluto={copiarCaminhoAbsoluto}
                 aoRevelar={revelarNaArvore}
@@ -1448,6 +1260,12 @@ export function Casca({
                         <button type="button" className="botao" onClick={() => setBuscandoNota(true)}>
                           Ir para arquivo
                           <kbd className="vazio-abas-atalho">Ctrl+O</kbd>
+                        </button>
+                      </li>
+                      <li>
+                        <button type="button" className="botao" onClick={() => setMostrandoPaleta(true)}>
+                          Paleta de comandos
+                          <kbd className="vazio-abas-atalho">Ctrl+P</kbd>
                         </button>
                       </li>
                       <li>
@@ -1486,7 +1304,7 @@ export function Casca({
                         aoAbrirArquivo={abrirArquivo}
                         aoMudarSituacao={mudarSituacao}
                         aoMudarCaminho={(de, para) => aoRenomeado(de, para, false)}
-                        mostrarPainelLateral={direitaDesejada}
+                        mostrarPainelLateral={mostrarPainelLateralNota}
                         aoGerenciarAgrupamentos={() => {
                           definirSecao("segredos", "seg-agrupamentos");
                           abrirModulo("segredos");
@@ -1519,7 +1337,7 @@ export function Casca({
           <PilulaToolsMcp />
           <BarraStatus
             estado={estado}
-            pendentes={pendentes}
+            pendentes={sino.aprovacoes}
             aoClicarSegredos={() => {
               if (estado.segredos_destravados) {
                 abrirModulo("segredos");

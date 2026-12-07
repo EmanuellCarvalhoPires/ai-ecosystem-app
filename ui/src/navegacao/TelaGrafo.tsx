@@ -27,7 +27,8 @@ import {
 } from "d3-force";
 import { mensagemDeErro } from "../api";
 import { nomeDaNota } from "../casca/modulos";
-import { aoMudarCofre, cofreGrafo, type OpcoesGrafo } from "./apiNavegacao";
+import { useEventoTauri } from "../estado/armazem";
+import { cofreGrafo, EVENTO_COFRE, type OpcoesGrafo } from "./apiNavegacao";
 import {
   ajustarAoConteudo,
   centralizarNoNo,
@@ -638,36 +639,25 @@ export function TelaGrafo({
   }, [opcoesApi, carregar]);
 
   // Recarrega depois de mudanças no cofre, com atraso e só com a aba ativa.
-  useEffect(() => {
-    let vivo = true;
-    let timer: number | null = null;
-    let parar: (() => void) | null = null;
-    aoMudarCofre(() => {
-      if (!vivo) return;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        if (!ativoRef.current) {
-          desatualizadoRef.current = true;
-          return;
-        }
-        carregar(opcoesApiRef.current, true);
-      }, ATRASO_COFRE_MS);
-    })
-      .then((p) => {
-        if (vivo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      vivo = false;
-      if (timer !== null) window.clearTimeout(timer);
-      parar?.();
-    };
-  }, [carregar]);
+  const timerCofreRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (timerCofreRef.current !== null) window.clearTimeout(timerCofreRef.current);
+    },
+    [carregar],
+  );
+
+  useEventoTauri(EVENTO_COFRE, () => {
+    if (timerCofreRef.current !== null) window.clearTimeout(timerCofreRef.current);
+    timerCofreRef.current = window.setTimeout(() => {
+      timerCofreRef.current = null;
+      if (!ativoRef.current) {
+        desatualizadoRef.current = true;
+        return;
+      }
+      carregar(opcoesApiRef.current, true);
+    }, ATRASO_COFRE_MS);
+  });
 
   // Acompanha o tamanho da área e ajusta o canvas ao devicePixelRatio.
   useEffect(() => {

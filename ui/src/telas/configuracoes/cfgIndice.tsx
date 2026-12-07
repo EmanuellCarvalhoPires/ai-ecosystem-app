@@ -10,6 +10,7 @@ import {
 import { mensagemAtualizado } from "../../componentes/estadoFormulario";
 import { Retorno, useRetorno } from "../../componentes/Retorno";
 import { formatarMomento } from "../../formatos";
+import { formatarDuracaoIndice } from "../valoresConfig";
 import { Carregando } from "./comum";
 
 /** Intervalo, em ms, entre as leituras automáticas enquanto o índice ainda está sendo montado. */
@@ -52,15 +53,20 @@ export function SecaoIndice() {
   const reconstruir = useCallback(async () => {
     limpar();
     setReconstruindo(true);
+    const inicio = performance.now();
     try {
       const novos = await reconstruirIndiceCofre();
+      const decorrido = Math.round(performance.now() - inicio);
       setModulos(novos);
       const novoDetalhe = novos.find((m) => m.modulo === "ai-vault-search")?.detalhe as
         | Partial<DetalheVaultSearch>
         | undefined;
       const notas = formatoNumero.format(novoDetalhe?.notas ?? 0);
       const arquivos = formatoNumero.format(novoDetalhe?.arquivos ?? 0);
-      mostrarSucesso(`Índice reconstruído: ${notas} notas e ${arquivos} arquivos.`);
+      const duracaoMs =
+        typeof novoDetalhe?.ultima_duracao_ms === "number" ? novoDetalhe.ultima_duracao_ms : decorrido;
+      const tempo = formatarDuracaoIndice(duracaoMs);
+      mostrarSucesso(`Índice atualizado: ${notas} notas e ${arquivos} arquivos em ${tempo}.`);
     } catch (e) {
       mostrarErro(mensagemDeErro(e));
     } finally {
@@ -74,6 +80,7 @@ export function SecaoIndice() {
 
   const modulo = modulos.find((m) => m.modulo === "ai-vault-search");
   const detalhe = modulo?.detalhe as Partial<DetalheVaultSearch> | undefined;
+  const excluidasCofre = Array.isArray(detalhe?.excluidas) ? detalhe.excluidas : [];
   const indexando = modulo?.aberto === true && detalhe !== undefined && detalhe.pronto === false;
   const ocupado = carregando || reconstruindo || indexando;
 
@@ -117,7 +124,7 @@ export function SecaoIndice() {
               <p role="status" aria-live="polite">
                 <span className={detalhe.pronto && !reconstruindo ? "texto-sucesso" : "aviso"}>
                   {reconstruindo
-                    ? "Reconstruindo o índice do cofre..."
+                    ? "Reindexando o cofre..."
                     : detalhe.pronto
                       ? "Pronto"
                       : "Indexando... o estado se atualiza sozinho"}
@@ -126,6 +133,9 @@ export function SecaoIndice() {
               <p className="legenda">
                 Última atualização:{" "}
                 {detalhe.ultima_atualizacao ? formatarMomento(detalhe.ultima_atualizacao) : "ainda não houve"}
+                {typeof detalhe.ultima_duracao_ms === "number"
+                  ? ` (${formatarDuracaoIndice(detalhe.ultima_duracao_ms)})`
+                  : ""}
               </p>
               {detalhe.erro && (
                 <p className="erro" role="alert">
@@ -147,7 +157,7 @@ export function SecaoIndice() {
                 onClick={() => void reconstruir()}
               >
                 <RotateCcw className="icone-sm" strokeWidth={1.75} aria-hidden />
-                {reconstruindo ? "Reconstruindo..." : "Reconstruir índice"}
+                {reconstruindo ? "Atualizando índice..." : "Atualizar índice"}
               </button>
             )}
             <button className="botao" type="button" disabled={ocupado} onClick={() => void carregar(true)}>
@@ -156,18 +166,37 @@ export function SecaoIndice() {
             </button>
           </div>
           <p className="legenda">
-            Reconstruir índice relê todas as notas e arquivos do disco do zero; Recarregar estado só relê os números
-            mostrados acima.
+            Atualizar índice refaz a reindexação real das notas e arquivos do disco; Recarregar estado só relê os
+            números mostrados acima.
           </p>
           <Retorno retorno={retorno} />
         </div>
       )}
       <div className="cartao cartao-agente">
-        <h3>Pastas ignoradas na indexação</h3>
+        <h3>Pastas excluídas do índice</h3>
+        {excluidasCofre.length > 0 ? (
+          <>
+            <p className="legenda">
+              Pastas do cofre configuradas para ficar fora do índice (lidas de{" "}
+              <span className="mono">.obsidian/plugins/ai-vault-search/data.json</span>):
+            </p>
+            <ul className="lista-simples lista-ajuda" aria-label="Pastas excluídas configuradas no cofre">
+              {excluidasCofre.map((pasta) => (
+                <li key={pasta}>
+                  <span className="mono">{pasta}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="legenda">
+            Nenhuma pasta extra do cofre foi excluída além das pastas técnicas ignoradas automaticamente abaixo.
+          </p>
+        )}
         <p className="legenda">
-          Estas pastas técnicas ficam sempre fora do índice para evitar lentidão e resultados irrelevantes nas buscas:
+          Pastas técnicas sempre ignoradas para evitar lentidão e resultados irrelevantes nas buscas:
         </p>
-        <ul className="lista-simples lista-ajuda">
+        <ul className="lista-simples lista-ajuda" aria-label="Pastas técnicas ignoradas automaticamente">
           {PASTAS_IGNORADAS_PADRAO.map((item) => (
             <li key={item.pasta}>
               <span className="mono">{item.pasta}</span> — <span className="legenda">{item.motivo}</span>

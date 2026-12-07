@@ -15,7 +15,7 @@ use ai_ecosystem_core::uso::BYTES_POR_TOKEN;
 use ai_ecosystem_logs::antigravity::decodificar_passos;
 use ai_ecosystem_logs::antigravity_banco::ler_passos;
 use ai_ecosystem_logs::antigravity_transcript::extrair_pedido;
-use ai_ecosystem_logs::sessoes::{self, ResumoSessao};
+use ai_ecosystem_logs::sessoes::{self, FontesSessoes, ResumoSessao};
 use ai_ecosystem_logs::transcript::{
     extrair_slash_command, limpar_texto_usuario, nome_base, remover_blocos_sistema,
 };
@@ -51,6 +51,31 @@ pub struct Fontes {
     pub pasta_cofre: Option<PathBuf>,
     /// Pasta dos projetos do Grok Build (`~/.cursor/projects`); `None` deixa o Grok de fora.
     pub pasta_projetos_grok: Option<PathBuf>,
+}
+
+impl Fontes {
+    /// Fontes padrão para os três agentes a partir da pasta pessoal (via `core::agentes`).
+    pub fn padrao(
+        pasta_pessoal: &Path,
+        pasta_claude_configurada: Option<PathBuf>,
+        pasta_cofre: Option<PathBuf>,
+    ) -> Self {
+        let sessoes = FontesSessoes::padrao(pasta_pessoal, pasta_claude_configurada);
+        Self {
+            pasta_claude: sessoes.pasta_claude,
+            homes_antigravity: sessoes.homes_antigravity,
+            pasta_cofre,
+            pasta_projetos_grok: sessoes.pasta_projetos_grok,
+        }
+    }
+
+    fn para_sessoes(&self) -> FontesSessoes {
+        FontesSessoes {
+            pasta_claude: self.pasta_claude.clone(),
+            homes_antigravity: self.homes_antigravity.clone(),
+            pasta_projetos_grok: self.pasta_projetos_grok.clone(),
+        }
+    }
 }
 
 /// Resultado de uma coleta.
@@ -749,34 +774,15 @@ pub fn coletar(
     let limite = agora - Duration::days(JANELA_DIAS);
     let desde = desde.max(limite);
     let desde_ms = u64::try_from(desde.timestamp_millis()).unwrap_or(0);
-    let mut lista = sessoes::listar_sessoes(
-        &fontes.pasta_claude,
-        &fontes.homes_antigravity,
-        desde_ms,
-        LIMITE_SESSOES,
-    );
-    if let Some(pasta) = fontes.pasta_projetos_grok.as_deref() {
-        lista.extend(sessoes::listar_sessoes_grok(pasta, desde_ms));
-    }
+    let fontes_sessoes = fontes.para_sessoes();
+    let mut lista = sessoes::listar_sessoes(&fontes_sessoes, desde_ms, LIMITE_SESSOES);
     // As sessões principais primeiro: elas ficam donas das mensagens que os forks repetem.
     lista.sort_by_key(|s| (s.pai_id.is_some(), s.mtime_ms));
 
     let mut armazem = Armazem::abrir(&pasta_relatorio(pasta_dados).join(ARQUIVO_BANCO))?;
     for sessao in &lista {
-        let achado = if sessao.agente == sessoes::AGENTE_GROK {
-            match fontes.pasta_projetos_grok.as_deref() {
-                Some(pasta) => sessoes::caminho_sessao_grok(pasta, &sessao.id),
-                None => continue,
-            }
-        } else {
-            sessoes::caminho_sessao(
-                &fontes.pasta_claude,
-                &fontes.homes_antigravity,
-                &sessao.agente,
-                &sessao.id,
-            )
-        };
-        let Ok(caminho) = achado else {
+        let Ok(caminho) = sessoes::caminho_sessao(&fontes_sessoes, &sessao.agente, &sessao.id)
+        else {
             continue;
         };
         let caminho = PathBuf::from(caminho);

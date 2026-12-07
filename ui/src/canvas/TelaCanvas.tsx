@@ -1,7 +1,7 @@
 // Tela de um arquivo .canvas: mostra nós e ligações como no Obsidian, com zoom,
 // arrastar a vista e enquadrar; permite selecionar, mover, redimensionar, ligar,
-// editar texto e rótulos, excluir, desfazer e refazer. Salva sozinho com a mesma
-// máquina de estados do editor de notas (conflito, arquivo apagado, somente leitura).
+// editar texto e rótulos, excluir, desfazer e refazer. Salva sozinho via
+// `useSessaoDocumento` (conflito, arquivo apagado, somente leitura).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   CSSProperties,
@@ -22,7 +22,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { mensagemDeErro } from "../api";
 import { EditorTexto } from "../arquivos/EditorTexto";
 import type { PropsVisualizador } from "../arquivos/visualizadores";
 import {
@@ -32,19 +31,12 @@ import {
   arquivoTextoVersao,
 } from "../consultas/apiConsultas";
 import type { FimDeLinha, NotaLida } from "../editor/apiNotas";
-import { registrarEditor, salvarAntesDeFechar } from "../editor/registroEditores";
-import {
-  aoVerVersaoDoDisco,
-  aposEdicao,
-  aposRecarregar,
-  aposSalvar,
-  estadoInicial,
-  iniciarSalvamento,
-  podeSalvar,
-  resolverMantendoMinha,
-} from "../editor/salvamento";
-import type { EstadoSalvamento, ResultadoDoSalvamento, Situacao } from "../editor/salvamento";
-import { aoMudarCofre } from "../navegacao/apiNavegacao";
+import { salvarAntesDeFechar } from "../editor/registroEditores";
+import { aposRecarregar } from "../editor/salvamento";
+import { useSessaoDocumento, type DocumentoSessao } from "../editor/useSessaoDocumento";
+import { useEventoTauri } from "../estado/armazem";
+import { EVENTO_COFRE, type MudancaCofre } from "../navegacao/apiNavegacao";
+import { mensagemDeErro } from "../transporte/ipc";
 import { BarraCanvas } from "./BarraCanvas";
 import {
   criarGrupo,
@@ -110,12 +102,6 @@ const MARGEM_INFERIOR_ENQUADRAMENTO = 88;
 /** Deslocamento de setas para mover seleção (Shift + seta) e passo largo (Ctrl/Alt + Shift + seta). */
 const PASSO_SETA_CANVAS = 8;
 const PASSO_SETA_RAPIDO_CANVAS = 32;
-/** Espera depois da última edição para salvar. */
-const ATRASO_SALVAR_MS = 1500;
-/** Intervalo da conferência da versão em disco (aba ativa e janela visível). */
-const INTERVALO_DISCO_MS = 2000;
-/** Envios seguidos numa rodada de salvamento, no máximo. */
-const MAXIMO_RODADAS = 3;
 /** Tempo do aviso passageiro. */
 const DURACAO_AVISO_MS = 6000;
 
@@ -158,11 +144,6 @@ interface Documento {
   textoSemEdicao: string;
 }
 
-/** Envio em curso; o desmonte anota aqui o texto final para gravar depois. */
-interface EnvioEmCurso {
-  textoFinal: string | null;
-}
-
 /** Campo aberto sobre um nó ou ligação; `valor` é o rascunho ainda não confirmado. */
 interface Edicao {
   tipo: "texto" | "rotulo";
@@ -199,21 +180,6 @@ function aleatorioSeguro(): number {
 /** Nome do canvas sem a pasta e sem ".canvas". */
 function nomeDoCanvas(caminho: string): string {
   return caminho.slice(caminho.lastIndexOf("/") + 1).replace(/\.canvas$/i, "");
-}
-
-/** Dois dígitos, com zero à esquerda. */
-function doisDigitos(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-/** Caminho da cópia de conflito: "<nome> (cópia AAAA-MM-DD HHmm).canvas" na mesma pasta. */
-function caminhoDaCopia(caminho: string, agora: Date): string {
-  const corte = caminho.lastIndexOf("/");
-  const pasta = caminho.slice(0, corte + 1);
-  const nome = caminho.slice(corte + 1).replace(/\.canvas$/i, "");
-  const data = `${agora.getFullYear()}-${doisDigitos(agora.getMonth() + 1)}-${doisDigitos(agora.getDate())}`;
-  const hora = `${doisDigitos(agora.getHours())}${doisDigitos(agora.getMinutes())}`;
-  return `${pasta}${nome} (cópia ${data} ${hora}).canvas`;
 }
 
 /** Texto do arquivo com o modelo aplicado. */
@@ -326,12 +292,10 @@ function unir(a: string[], b: string[]): string[] {
   return [...new Set([...a, ...b])];
 }
 
-/** Ações da renderização mais recente, usadas por efeitos, timers, gestos e pelo registro. */
+/** Ações da renderização mais recente, usadas por efeitos, gestos e campos em edição. */
 interface Acoes {
   abrirDocumento(caminho: string, nota: NotaLida): boolean;
   encerrarDocumento(): void;
-  salvarAgora(urgente: boolean): Promise<boolean>;
-  conferirDisco(): Promise<void>;
   moverGesto(e: PointerEvent): void;
   soltarGesto(e: PointerEvent, cancelado: boolean): void;
   mudarRascunho(id: string, valor: string): void;
@@ -381,10 +345,10 @@ function TelaCanvasInterna({
   aoAbrirComoTexto,
 }: PropsVisualizador & { aoAbrirComoTexto: () => void }) {
   const [carga, setCarga] = useState<Carga>({ tipo: "carregando" });
+  const [documentoSessao, setDocumentoSessao] = useState<DocumentoSessao | null>(null);
   const [caminhoDaCarga, setCaminhoDaCarga] = useState(caminho);
   const [tentativa, setTentativa] = useState(0);
   const [historico, setHistorico] = useState<Historico<Canvas> | null>(null);
-  const [, setContador] = useState(0);
   const [aviso, setAviso] = useState<string | null>(null);
   const [vista, setVista] = useState<Vista | null>(null);
   const [tamanho, setTamanho] = useState<Tamanho | null>(null);
@@ -417,17 +381,13 @@ function TelaCanvasInterna({
 
   // Salvamento: tudo em refs, para timers e promessas lerem o valor vigente.
   const docRef = useRef<Documento | null>(null);
+  const ultimaNotaLidaRef = useRef<NotaLida | null>(null);
+  const textoSalvoRef = useRef("");
   const historicoRef = useRef<Historico<Canvas> | null>(null);
-  const estadoRef = useRef<EstadoSalvamento>(estadoInicial("", "", false));
   /** Muda a cada carga e no desmonte; respostas de outra sessão são ignoradas. */
   const sessaoRef = useRef(0);
-  const timerSalvarRef = useRef<number | null>(null);
   const timerAvisoRef = useRef<number | null>(null);
-  const promessaSalvarRef = useRef<Promise<boolean> | null>(null);
-  const envioRef = useRef<EnvioEmCurso | null>(null);
-  const conferindoRef = useRef(false);
   const cacheTextoRef = useRef<{ doc: Documento; canvas: Canvas; texto: string } | null>(null);
-  const aoMudarSituacaoRef = useRef(aoMudarSituacao);
   const acoes = useRef<Acoes | null>(null);
 
   // Trocar de arquivo zera a tela já nesta renderização; o documento anterior
@@ -435,6 +395,7 @@ function TelaCanvasInterna({
   if (caminhoDaCarga !== caminho) {
     setCaminhoDaCarga(caminho);
     setCarga({ tipo: "carregando" });
+    setDocumentoSessao(null);
     setHistorico(null);
     setVista(null);
     setAviso(null);
@@ -449,26 +410,6 @@ function TelaCanvasInterna({
     setNoSobPonteiro(null);
   }
 
-  const estado = estadoRef.current;
-  const situacao = estado.situacao;
-  const doc = docRef.current;
-  const somenteLeitura = doc !== null && doc.somenteLeitura;
-  const podeEditar = carga.tipo === "pronto" && doc !== null && !doc.somenteLeitura;
-
-  // ---- funções internas: só leem refs e setters, então qualquer versão serve ----
-
-  /** Troca o estado do salvamento e força a renderização se mudou. */
-  function definirEstado(novo: EstadoSalvamento) {
-    if (novo === estadoRef.current) return;
-    estadoRef.current = novo;
-    setContador((c) => c + 1);
-  }
-
-  /** Situação vigente, lida na hora (útil depois de um await). */
-  function situacaoAtual(): Situacao {
-    return estadoRef.current.situacao;
-  }
-
   function mostrarAviso(mensagem: string) {
     if (timerAvisoRef.current !== null) window.clearTimeout(timerAvisoRef.current);
     setAviso(mensagem);
@@ -478,21 +419,6 @@ function TelaCanvasInterna({
     }, DURACAO_AVISO_MS);
   }
 
-  function limparTimerSalvar() {
-    if (timerSalvarRef.current !== null) {
-      window.clearTimeout(timerSalvarRef.current);
-      timerSalvarRef.current = null;
-    }
-  }
-
-  function agendarSalvamento() {
-    limparTimerSalvar();
-    timerSalvarRef.current = window.setTimeout(() => {
-      timerSalvarRef.current = null;
-      void acoes.current?.salvarAgora(false);
-    }, ATRASO_SALVAR_MS);
-  }
-
   /**
    * Texto que o canvas teria no disco agora. Sem edição, é o próprio texto do
    * disco (assim um canvas não mexido nunca parece diferente do salvo).
@@ -500,7 +426,7 @@ function TelaCanvasInterna({
   function textoAtual(): string {
     const d = docRef.current;
     const h = historicoRef.current;
-    if (d === null || h === null) return estadoRef.current.textoSalvo;
+    if (d === null || h === null) return textoSalvoRef.current;
     const cache = cacheTextoRef.current;
     if (cache !== null && cache.doc === d && cache.canvas === h.presente) return cache.texto;
     const bruto = textoDoCanvas(d.base, h.presente);
@@ -509,19 +435,144 @@ function TelaCanvasInterna({
     return texto;
   }
 
-  /** Reavalia o salvamento depois de o canvas mudar e agenda a gravação. */
-  function reavaliar() {
-    const texto = textoAtual();
-    definirEstado(aposEdicao(estadoRef.current, texto));
-    if (podeSalvar(estadoRef.current, texto)) agendarSalvamento();
+  /** Para o gesto em curso e apaga o que só existe durante a interação. */
+  function limparInteracao() {
+    pararGestoRef.current?.();
+    gestoRef.current = null;
+    edicaoRef.current = null;
+    setGestoAtivo(null);
+    setEdicao(null);
+    setPrevia(null);
+    setRetangulo(null);
+    setProvisoria(null);
+    setSelecao([]);
+    setNoFocadoId(null);
   }
+
+  /** Aplica o canvas lido do disco ao estado visual e de histórico. */
+  function aplicarNotaNoCanvas(cam: string, nota: NotaLida): boolean {
+    limparInteracao();
+    let base: ArquivoCanvas;
+    try {
+      base = analisarArquivoCanvas(nota.texto);
+    } catch (erro) {
+      docRef.current = null;
+      historicoRef.current = null;
+      cacheTextoRef.current = null;
+      setHistorico(null);
+      setDocumentoSessao(null);
+      setCarga({
+        tipo: "erro",
+        mensagem: erro instanceof ErroCanvas ? erro.message : mensagemDeErro(erro),
+        formato: erro instanceof ErroCanvas,
+      });
+      return false;
+    }
+    docRef.current = criarDocumento(cam, nota, nota.texto, base);
+    const h = iniciarHistorico(canvasDoArquivo(base));
+    historicoRef.current = h;
+    setHistorico(h);
+    setCarga({ tipo: "pronto" });
+    return true;
+  }
+
+  /** Abre o canvas lido do disco: base, histórico novo e sessão de salvamento. */
+  function abrirDocumento(cam: string, nota: NotaLida): boolean {
+    if (!aplicarNotaNoCanvas(cam, nota)) return false;
+    setDocumentoSessao({
+      caminho: cam,
+      versao: nota.versao,
+      texto: nota.texto,
+      somenteLeitura: nota.somente_leitura,
+    });
+    return true;
+  }
+
+  const {
+    estado,
+    situacao,
+    sessao,
+    notificarEdicao,
+    salvarAgora,
+    conferirDisco,
+    recarregarDoDisco,
+    manterMinhaVersao,
+    salvarComoCopia,
+  } = useSessaoDocumento({
+    documento: documentoSessao,
+    ativo,
+    adaptador: {
+      ler: async (cam) => {
+        const nota = await arquivoTextoLer(cam);
+        ultimaNotaLidaRef.current = nota;
+        return {
+          texto: nota.texto,
+          versao: nota.versao,
+          somenteLeitura: nota.somente_leitura,
+        };
+      },
+      salvar: async (cam, texto, versaoBase) => {
+        const d = docRef.current;
+        if (d === null) {
+          return { tipo: "erro", mensagem: "Canvas não carregado." };
+        }
+        const res = await arquivoTextoSalvar(cam, texto, d.fimDeLinha, d.bom, versaoBase);
+        return res.resultado === "gravado"
+          ? { tipo: "gravado", versao: res.versao, textoEnviado: texto }
+          : { tipo: "conflito", versaoDisco: res.versao_disco };
+      },
+      versaoDisco: async (cam) => (await arquivoTextoVersao(cam))?.versao ?? null,
+      criarCopia: async (destino, texto) => {
+        await arquivoTextoCriar(destino, texto);
+      },
+    },
+    obterTextoAtual: () => textoAtual(),
+    obterTextoAoEncerrar: () => {
+      if (docRef.current === null) return undefined;
+      confirmarEdicaoPendente();
+      return textoAtual();
+    },
+    aoAplicarTextoDoDisco: () => {
+      const nota = ultimaNotaLidaRef.current;
+      if (!nota) return;
+      aplicarNotaNoCanvas(caminhoRef.current, nota);
+    },
+    aoGravar: (textoEnviado) => {
+      if (docRef.current !== null) {
+        docRef.current = documentoAposGravar(docRef.current, textoEnviado);
+      }
+    },
+    aoAvisar: mostrarAviso,
+    aoMudarSituacao,
+    podeRecarregarAutomaticamente: () => edicaoRef.current === null && gestoRef.current === null,
+    prepararSalvamento: (origem) => {
+      if (origem === "visibilidade" || origem === "inativo" || origem === "fechar") {
+        confirmarEdicaoPendente();
+      }
+      return true;
+    },
+    registro: {
+      caminho,
+      pronto: documentoSessao !== null,
+      controle: () => ({
+        focar: () => areaRef.current?.focus(),
+        irPara: () => false,
+      }),
+    },
+  });
+
+  const doc = docRef.current;
+  const somenteLeitura = doc !== null && doc.somenteLeitura;
+  const podeEditar = carga.tipo === "pronto" && doc !== null && !doc.somenteLeitura;
+
+  // ---- funções internas: só leem refs e setters, então qualquer versão serve ----
 
   /** Troca o histórico (edição, desfazer ou refazer) e reavalia o salvamento. */
   function definirHistorico(novo: Historico<Canvas>) {
     if (novo === historicoRef.current) return;
     historicoRef.current = novo;
     setHistorico(novo);
-    reavaliar();
+    notificarEdicao();
   }
 
   /** Aplica uma operação como um passo do histórico; sem mudança, nada acontece. */
@@ -569,233 +620,35 @@ function TelaCanvasInterna({
     setEdicao({ tipo, id });
   }
 
-  /** Para o gesto em curso e apaga o que só existe durante a interação. */
-  function limparInteracao() {
-    pararGestoRef.current?.();
-    gestoRef.current = null;
-    edicaoRef.current = null;
-    setGestoAtivo(null);
-    setEdicao(null);
-    setPrevia(null);
-    setRetangulo(null);
-    setProvisoria(null);
-    setSelecao([]);
-    setNoFocadoId(null);
-  }
-
-  // ---- documento e salvamento ----
-
-  /** Abre o canvas lido do disco: base, histórico novo e estado do salvamento. */
-  function abrirDocumento(cam: string, nota: NotaLida): boolean {
-    limparInteracao();
-    let base: ArquivoCanvas;
-    try {
-      base = analisarArquivoCanvas(nota.texto);
-    } catch (erro) {
-      docRef.current = null;
-      historicoRef.current = null;
-      cacheTextoRef.current = null;
-      setHistorico(null);
-      definirEstado(estadoInicial("", "", false));
-      setCarga({
-        tipo: "erro",
-        mensagem: erro instanceof ErroCanvas ? erro.message : mensagemDeErro(erro),
-        formato: erro instanceof ErroCanvas,
-      });
-      return false;
-    }
-    docRef.current = criarDocumento(cam, nota, nota.texto, base);
-    const h = iniciarHistorico(canvasDoArquivo(base));
-    historicoRef.current = h;
-    setHistorico(h);
-    definirEstado(
-      aposRecarregar({ versao: nota.versao, texto: nota.texto, somenteLeitura: nota.somente_leitura }),
-    );
-    setCarga({ tipo: "pronto" });
-    return true;
-  }
-
-  /** Salvamento de melhor esforço ao sair do documento, sem await: só refs. */
-  function salvarNoDesmonte() {
-    const d = docRef.current;
-    if (d === null) return;
-    confirmarEdicaoPendente();
-    const e = estadoRef.current;
-    const texto = textoAtual();
-    if (e.situacao === "salvando") {
-      // O envio em curso grava o texto final quando terminar.
-      if (envioRef.current) envioRef.current.textoFinal = texto;
-      return;
-    }
-    if (!podeSalvar(e, texto)) return;
-    void arquivoTextoSalvar(d.caminho, texto, d.fimDeLinha, d.bom, e.versaoBase).catch(() => undefined);
-  }
-
   /** Sai do documento (troca de arquivo, nova carga ou desmonte). */
   function encerrarDocumento() {
-    salvarNoDesmonte();
     pararGestoRef.current?.();
     gestoRef.current = null;
     edicaoRef.current = null;
     sessaoRef.current++;
-    limparTimerSalvar();
     docRef.current = null;
     historicoRef.current = null;
     cacheTextoRef.current = null;
-    envioRef.current = null;
-    promessaSalvarRef.current = null;
-    estadoRef.current = estadoInicial("", "", false);
-  }
-
-  /** Uma rodada de envios ao disco; repete se o canvas mudou durante o envio. */
-  async function rodarSalvamento(sessao: number): Promise<boolean> {
-    for (let rodada = 0; rodada < MAXIMO_RODADAS; rodada++) {
-      const texto = textoAtual();
-      const base = estadoRef.current;
-      const d = docRef.current;
-      if (d === null || !podeSalvar(base, texto)) break;
-      const envio: EnvioEmCurso = { textoFinal: null };
-      envioRef.current = envio;
-      definirEstado(iniciarSalvamento(base));
-      let r: ResultadoDoSalvamento;
-      try {
-        const res = await arquivoTextoSalvar(d.caminho, texto, d.fimDeLinha, d.bom, base.versaoBase);
-        r =
-          res.resultado === "gravado"
-            ? { tipo: "gravado", versao: res.versao, textoEnviado: texto }
-            : { tipo: "conflito", versaoDisco: res.versao_disco };
-      } catch (erro) {
-        r = { tipo: "erro", mensagem: mensagemDeErro(erro) };
-      }
-      if (envioRef.current === envio) envioRef.current = null;
-      if (sessaoRef.current !== sessao) {
-        // O documento foi fechado durante o envio: grava o texto final, se mudou.
-        if (r.tipo === "gravado" && envio.textoFinal !== null && envio.textoFinal !== texto) {
-          void arquivoTextoSalvar(d.caminho, envio.textoFinal, d.fimDeLinha, d.bom, r.versao).catch(
-            () => undefined,
-          );
-        }
-        return r.tipo === "gravado";
-      }
-      // Gravado: o texto enviado vira a nova base (os originais passam a ser os novos).
-      if (r.tipo === "gravado" && docRef.current !== null) {
-        docRef.current = documentoAposGravar(docRef.current, texto);
-      }
-      definirEstado(aposSalvar(estadoRef.current, r, textoAtual()));
-      if (estadoRef.current.situacao !== "sujo") break;
-    }
-    if (estadoRef.current.situacao === "sujo") agendarSalvamento();
-    return estadoRef.current.situacao === "limpo";
-  }
-
-  /**
-   * Salva já. Devolve true se o canvas ficou salvo (ou não tem o que salvar).
-   * `urgente` (fechar, trocar de aba, esconder a janela) confirma antes o texto
-   * ou rótulo em edição; o salvamento agendado não fecha o campo aberto.
-   */
-  async function salvarAgora(urgente: boolean): Promise<boolean> {
-    if (urgente) confirmarEdicaoPendente();
-    limparTimerSalvar();
-    if (docRef.current === null) {
-      const s = situacaoAtual();
-      return s === "limpo" || s === "somente-leitura";
-    }
-    const sessao = sessaoRef.current;
-    while (situacaoAtual() === "salvando" && promessaSalvarRef.current) {
-      await promessaSalvarRef.current;
-      if (sessaoRef.current !== sessao) return false;
-    }
-    if (!podeSalvar(estadoRef.current, textoAtual())) {
-      const s = situacaoAtual();
-      return s === "limpo" || s === "somente-leitura";
-    }
-    const promessa = rodarSalvamento(sessao);
-    promessaSalvarRef.current = promessa;
-    try {
-      return await promessa;
-    } finally {
-      if (promessaSalvarRef.current === promessa) promessaSalvarRef.current = null;
-    }
-  }
-
-  /**
-   * Relê o canvas do disco e recomeça o histórico. Com soSemEdicao, desiste se
-   * houver edição não salva, campo aberto ou arrasto em curso (a próxima
-   * conferência decide de novo, e uma edição feita vira conflito).
-   */
-  async function recarregarDoDisco(soSemEdicao: boolean): Promise<boolean> {
-    const d = docRef.current;
-    if (d === null) return false;
-    const sessao = sessaoRef.current;
-    let nota: NotaLida;
-    try {
-      nota = await arquivoTextoLer(d.caminho);
-    } catch (erro) {
-      mostrarAviso(mensagemDeErro(erro));
-      return false;
-    }
-    if (sessaoRef.current !== sessao || situacaoAtual() === "salvando") return false;
-    if (soSemEdicao) {
-      if (textoAtual() !== estadoRef.current.textoSalvo) return false;
-      if (edicaoRef.current !== null || gestoRef.current !== null) return false;
-    }
-    limparTimerSalvar();
-    return abrirDocumento(d.caminho, nota);
-  }
-
-  async function conferirDisco() {
-    const d = docRef.current;
-    if (d === null || conferindoRef.current) return;
-    if (document.visibilityState !== "visible") return;
-    if (situacaoAtual() === "salvando") return;
-    const sessao = sessaoRef.current;
-    conferindoRef.current = true;
-    try {
-      let versao: string | null;
-      try {
-        versao = (await arquivoTextoVersao(d.caminho))?.versao ?? null;
-      } catch {
-        return;
-      }
-      if (sessaoRef.current !== sessao || situacaoAtual() === "salvando") return;
-      const r = aoVerVersaoDoDisco(estadoRef.current, versao, textoAtual());
-      definirEstado(r.estado);
-      if (r.acao === "recarregar") await recarregarDoDisco(true);
-    } finally {
-      conferindoRef.current = false;
-    }
   }
 
   // ---- ações dos banners ----
 
-  async function manterMinhaVersao() {
-    definirEstado(resolverMantendoMinha(estadoRef.current));
-    await salvarAgora(false);
-  }
-
-  async function salvarComoCopia() {
-    const d = docRef.current;
-    if (d === null) return;
+  async function abrirCopia() {
+    if (docRef.current === null) return;
     confirmarEdicaoPendente();
-    const destino = caminhoDaCopia(d.caminho, new Date());
-    try {
-      const copia = await arquivoTextoCriar(destino, textoAtual());
-      await recarregarDoDisco(false);
-      aoAbrirArquivo(copia.caminho);
-    } catch (erro) {
-      mostrarAviso(mensagemDeErro(erro));
-    }
+    const destino = await salvarComoCopia();
+    if (destino) aoAbrirArquivo(destino);
   }
 
   async function recriarCanvas() {
     const d = docRef.current;
     if (d === null) return;
     confirmarEdicaoPendente();
-    const sessao = sessaoRef.current;
+    const sessaoCarga = sessaoRef.current;
     try {
       const nota = await arquivoTextoCriar(d.caminho, textoAtual());
       const atual = docRef.current;
-      if (sessaoRef.current !== sessao || atual === null) return;
+      if (sessaoRef.current !== sessaoCarga || atual === null) return;
       let base: ArquivoCanvas;
       try {
         base = analisarArquivoCanvas(nota.texto);
@@ -803,11 +656,10 @@ function TelaCanvasInterna({
         base = atual.base;
       }
       docRef.current = criarDocumento(atual.caminho, nota, nota.texto, base);
-      definirEstado(
+      sessao.definir(() =>
         aposRecarregar({ versao: nota.versao, texto: nota.texto, somenteLeitura: nota.somente_leitura }),
       );
-      // Se o canvas mudou durante a criação, a mudança fica para salvar.
-      reavaliar();
+      notificarEdicao();
     } catch (erro) {
       mostrarAviso(mensagemDeErro(erro));
     }
@@ -1387,16 +1239,14 @@ function TelaCanvasInterna({
     if (e.key === " ") espacoRef.current = false;
   }
 
-  // Efeitos, timers, gestos e o registro chamam sempre as ações da renderização mais recente.
+  // Efeitos, gestos e campos em edição chamam sempre as ações da renderização mais recente.
   useLayoutEffect(() => {
-    aoMudarSituacaoRef.current = aoMudarSituacao;
+    textoSalvoRef.current = estado.textoSalvo;
     caminhoRef.current = caminho;
     vistaRef.current = vista;
     acoes.current = {
       abrirDocumento,
       encerrarDocumento,
-      salvarAgora,
-      conferirDisco,
       moverGesto,
       soltarGesto,
       mudarRascunho,
@@ -1415,81 +1265,27 @@ function TelaCanvasInterna({
   // ---- efeitos ----
 
   // Carga ao montar, ao trocar de arquivo e a cada nova tentativa; a limpeza
-  // salva o documento que sai (melhor esforço) e invalida as respostas antigas.
+  // invalida as respostas antigas (o salvamento de melhor esforço roda no hook da sessão).
   useEffect(() => {
-    const sessao = ++sessaoRef.current;
+    setDocumentoSessao(null);
+    const sessaoCarga = ++sessaoRef.current;
     arquivoTextoLer(caminho)
       .then((nota) => {
-        if (sessao === sessaoRef.current) acoes.current?.abrirDocumento(caminho, nota);
+        if (sessaoCarga === sessaoRef.current) acoes.current?.abrirDocumento(caminho, nota);
       })
       .catch((erro: unknown) => {
-        if (sessao === sessaoRef.current) {
+        if (sessaoCarga === sessaoRef.current) {
           setCarga({ tipo: "erro", mensagem: mensagemDeErro(erro), formato: false });
         }
       });
     return () => acoes.current?.encerrarDocumento();
   }, [caminho, tentativa]);
 
-  // Registro para a casca salvar antes de fechar a aba ou sair.
-  useEffect(
-    () =>
-      registrarEditor(caminho, {
-        salvarAgora: () => acoes.current?.salvarAgora(true) ?? Promise.resolve(true),
-        situacao: () => estadoRef.current.situacao,
-        focar: () => areaRef.current?.focus(),
-        irPara: () => false,
-      }),
-    [caminho],
-  );
-
-  // Aba ativa: confere o disco já; aba inativa: salva já.
-  useEffect(() => {
-    if (ativo) void acoes.current?.conferirDisco();
-    else void acoes.current?.salvarAgora(true);
-  }, [ativo]);
-
-  // Conferência da versão em disco, só com a aba ativa.
-  useEffect(() => {
-    if (!ativo) return;
-    const id = window.setInterval(() => {
-      void acoes.current?.conferirDisco();
-    }, INTERVALO_DISCO_MS);
-    return () => window.clearInterval(id);
-  }, [ativo]);
-
-  // Janela escondida: salva já.
-  useEffect(() => {
-    function aoMudarVisibilidade() {
-      if (document.visibilityState === "hidden") void acoes.current?.salvarAgora(true);
-    }
-    document.addEventListener("visibilitychange", aoMudarVisibilidade);
-    return () => document.removeEventListener("visibilitychange", aoMudarVisibilidade);
-  }, []);
-
   // Mudança no cofre que toca este canvas: confere o disco imediatamente.
-  useEffect(() => {
-    let vivo = true;
-    let parar: (() => void) | null = null;
-    aoMudarCofre((m) => {
-      if (!vivo) return;
-      if (!m.tudo && !m.caminhos.includes(caminhoRef.current)) return;
-      void acoes.current?.conferirDisco();
-    })
-      .then((p) => {
-        if (vivo) parar = p;
-        else p();
-      })
-      .catch(() => undefined);
-    return () => {
-      vivo = false;
-      parar?.();
-    };
-  }, []);
-
-  // Avisa a casca de cada mudança de situação.
-  useEffect(() => {
-    aoMudarSituacaoRef.current(caminho, situacao);
-  }, [caminho, situacao]);
+  useEventoTauri<MudancaCofre>(EVENTO_COFRE, (m) => {
+    if (!m.tudo && !m.caminhos.includes(caminhoRef.current)) return;
+    void conferirDisco();
+  });
 
   // Desmonte: limpa o timer do aviso e para o gesto em curso.
   useEffect(
@@ -1820,7 +1616,7 @@ function TelaCanvasInterna({
               type="button"
               className="botao"
               title="Salva a sua versão em um novo arquivo e recarrega este"
-              onClick={() => void salvarComoCopia()}
+              onClick={() => void abrirCopia()}
             >
               Salvar como cópia
             </button>

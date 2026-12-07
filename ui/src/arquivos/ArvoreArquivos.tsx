@@ -45,15 +45,12 @@ import { mensagemDeErro } from "../api";
 import { LogoGraphify } from "../componentes/LogoGraphify";
 import { Modal } from "../componentes/Modal";
 import {
-  aoMudarGraphify,
   graphifyAbrirPastaSaida,
   graphifyAtualizar,
   graphifyLer,
-  graphifyStatusArvore,
   tooltipResumoGraphify,
-  type ResumoGraphifyArvore,
 } from "../telas/graphify/apiGraphify";
-import { notaCriar } from "../editor/apiNotas";
+import { notaCriar, semearNotaInicial } from "../editor/apiNotas";
 import { salvarAntesDeFechar, salvarTodos } from "../editor/registroEditores";
 import { MenuContexto, type ItemMenu } from "../casca/MenuContexto";
 import {
@@ -63,21 +60,29 @@ import {
   itensMenuAbrirNota,
   temVisualizadorInterno,
 } from "../casca/menuAbrirNota";
-import { kanbanQuadros } from "../telas/kanban/apiKanban";
 import { ModalNovoCanvas, ModalNovoKanban } from "./ModaisNovoItem";
 import { cliqueNaAreaVazia, itensMenuRaiz } from "./menuRaiz";
 import { normalizarCaminho } from "../telas/kanban/quadrosConhecidos";
 import {
-  aoMudarCofre,
   arquivoExcluir,
   arquivoRenomear,
-  cofreArvore,
   cofreCaminho,
   favoritosLer,
   favoritosSalvar,
   pastaCriar,
-  type EntradaArvore,
 } from "../navegacao/apiNavegacao";
+import {
+  criarEntradaOtimistaArquivo,
+  criarEntradaOtimistaNota,
+  criarEntradaOtimistaPasta,
+  forcarRecargaArvore,
+  inserirEntradaOtimista,
+  recarregarGraphifyArvore,
+  recarregarQuadrosArvore,
+  removerEntradaOtimista,
+  renomearEntradaOtimista,
+  useCacheArvore,
+} from "./cacheArvore";
 import {
   ancestrais,
   caminhoAbsoluto,
@@ -85,6 +90,7 @@ import {
   CHAVE_EXPANDIDAS,
   destinoDeMover,
   erroDeNome,
+  filtrarPastasDestino,
   lerExpandidas,
   linhasVisiveis,
   montarArvore,
@@ -92,6 +98,7 @@ import {
   pastaDe,
   pastasParaMostrar,
   renomearNoConjunto,
+  ROTULO_RAIZ_COFRE,
   serializarExpandidas,
   visivelNaArvore,
   type NoArvore,
@@ -110,8 +117,6 @@ import {
   type EstadoSelecao,
 } from "./selecaoArvore";
 
-/** Atraso para juntar vários avisos de mudança do cofre numa só recarga. */
-const ATRASO_RECARGA_MS = 400;
 /** Extensões mostradas com o ícone de imagem. */
 const EXTENSOES_IMAGEM: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"]);
 /** Quanto tempo o aviso de sucesso fica na tela. */
@@ -185,13 +190,9 @@ function ModalMoverPara({
   const listaRef = useRef<HTMLUListElement>(null);
   const idLista = useId();
 
-  // Sem filtro, a raiz ("") vem primeiro; com filtro, só entra se o termo combinar com "raiz".
-  const opcoes = useMemo(() => {
-    const termo = filtro.trim().toLowerCase();
-    const filtradas = pastas.filter((p) => termo === "" || p.toLowerCase().includes(termo));
-    const comRaiz = termo === "" || "(raiz do cofre)".includes(termo);
-    return comRaiz ? ["", ...filtradas] : filtradas;
-  }, [filtro, pastas]);
+  // Sem filtro, a raiz ("") vem primeiro; com filtro, as pastas filtradas vêm antes da raiz
+  // (que só entra se o termo combinar com "(raiz do cofre)") para que Enter nunca caia na raiz por engano.
+  const opcoes = useMemo(() => filtrarPastasDestino(pastas, filtro), [filtro, pastas]);
 
   // Mantém o item selecionado à vista.
   useEffect(() => {
@@ -207,10 +208,10 @@ function ModalMoverPara({
   function aoTeclar(evento: KeyboardEvent<HTMLDivElement>) {
     if (evento.key === "ArrowDown") {
       evento.preventDefault();
-      setSelecionado((i) => Math.min(i + 1, opcoes.length - 1));
+      if (opcoes.length > 0) setSelecionado((i) => Math.min(i + 1, opcoes.length - 1));
     } else if (evento.key === "ArrowUp") {
       evento.preventDefault();
-      setSelecionado((i) => Math.max(i - 1, 0));
+      if (opcoes.length > 0) setSelecionado((i) => Math.max(i - 1, 0));
     } else if (evento.key === "Enter") {
       evento.preventDefault();
       escolher(opcoes[selecionado]);
@@ -243,27 +244,33 @@ function ModalMoverPara({
           />
         </div>
         <ul id={idLista} className="lista-busca-nota" role="listbox" aria-label="Pastas de destino" ref={listaRef}>
-          {opcoes.map((pasta, indice) => {
-            const invalida = !destinoLoteValido(origens, pasta);
-            return (
-              <li
-                key={pasta === "" ? "(raiz)" : pasta}
-                id={idOpcao(indice)}
-                role="option"
-                aria-selected={indice === selecionado}
-                aria-disabled={invalida ? true : undefined}
-                className="item-busca-nota"
-                title={pasta === "" ? "(raiz do cofre)" : pasta}
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseMove={() => setSelecionado(indice)}
-                onClick={() => escolher(pasta)}
-              >
-                <span className={invalida ? "item-busca-esmaecido" : undefined}>
-                  {pasta === "" ? "(raiz do cofre)" : pasta}
-                </span>
-              </li>
-            );
-          })}
+          {opcoes.length === 0 ? (
+            <li className="item-busca-vazio" role="status">
+              Nenhuma pasta encontrada.
+            </li>
+          ) : (
+            opcoes.map((pasta, indice) => {
+              const invalida = !destinoLoteValido(origens, pasta);
+              return (
+                <li
+                  key={pasta === "" ? "(raiz)" : pasta}
+                  id={idOpcao(indice)}
+                  role="option"
+                  aria-selected={indice === selecionado}
+                  aria-disabled={invalida ? true : undefined}
+                  className="item-busca-nota"
+                  title={pasta === "" ? ROTULO_RAIZ_COFRE : pasta}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseMove={() => setSelecionado(indice)}
+                  onClick={() => escolher(pasta)}
+                >
+                  <span className={invalida ? "item-busca-esmaecido" : undefined}>
+                    {pasta === "" ? ROTULO_RAIZ_COFRE : pasta}
+                  </span>
+                </li>
+              );
+            })
+          )}
         </ul>
       </div>
     </Modal>
@@ -348,12 +355,7 @@ export function ArvoreArquivos({
   aoAbrirHistorico?: (caminho: string) => void;
   aoErro: (mensagem: string | null) => void;
 }) {
-  const [entradas, setEntradas] = useState<EntradaArvore[] | null>(null);
-  const [quadros, setQuadros] = useState<ReadonlySet<string>>(() => new Set());
-  const [resumosGraphify, setResumosGraphify] = useState<ReadonlyMap<string, ResumoGraphifyArvore>>(
-    () => new Map(),
-  );
-  const [erroCarga, setErroCarga] = useState<string | null>(null);
+  const { entradas, quadros, resumosGraphify, erroCarga } = useCacheArvore(pastaCofre);
   const [expandidas, setExpandidas] = useState<Set<string>>(expandidasSalvas);
   const [selecao, setSelecao] = useState<EstadoSelecao>(SELECAO_VAZIA);
   const selecionados = selecao.selecionados;
@@ -380,8 +382,6 @@ export function ArvoreArquivos({
   // AIE-72: o último pedido da IA para o qual a árvore foi relida.
   const destaqueRecarregadoRef = useRef(0);
   const arrastandoRef = useRef<NoArvore[]>([]);
-  // Nota recém-criada que só abre depois de nomeada (ou de o nome padrão ser aceito).
-  const abrirAposNomearRef = useRef<string | null>(null);
   // Evita confirmar a mesma renomeação duas vezes (Enter seguido do blur).
   const confirmandoRef = useRef(false);
 
@@ -407,101 +407,12 @@ export function ArvoreArquivos({
     [nos],
   );
 
-  /** Busca a árvore e os quadros Kanban de novo; o erro fica na própria árvore. */
-  const recarregar = useCallback(async () => {
-    try {
-      const [lista, listaQuadros, listaGraphify] = await Promise.all([
-        cofreArvore(),
-        kanbanQuadros().catch(() => null),
-        graphifyStatusArvore().catch(() => null),
-      ]);
-      if (!montadoRef.current) return;
-      setEntradas(lista);
-      if (listaQuadros !== null) {
-        setQuadros(new Set(listaQuadros.quadros.map((q) => normalizarCaminho(q.filePath))));
-      }
-      if (listaGraphify !== null) {
-        setResumosGraphify(
-          new Map(listaGraphify.map((g) => [normalizarCaminho(g.caminho), g])),
-        );
-      }
-      setErroCarga(null);
-    } catch (e) {
-      if (montadoRef.current) setErroCarga(mensagemDeErro(e));
-    }
-  }, []);
-
-  // Carrega ao montar e recarrega no cofre-mudou, juntando os avisos num só
-  // (400 ms). Com a janela oculta, a recarga espera ela voltar a ser visível.
   useEffect(() => {
     montadoRef.current = true;
-    let ativo = true;
-    let parar: (() => void) | null = null;
-    let pararGraphify: (() => void) | null = null;
-    let espera: number | undefined;
-    let pendente = false;
-
-    function agendar() {
-      window.clearTimeout(espera);
-      espera = window.setTimeout(() => {
-        if (!ativo) return;
-        if (document.hidden) {
-          pendente = true;
-          return;
-        }
-        void recarregar();
-      }, ATRASO_RECARGA_MS);
-    }
-
-    function aoMudarVisibilidade() {
-      if (ativo && pendente && !document.hidden) {
-        pendente = false;
-        void recarregar();
-      }
-    }
-
-    function aoFocarJanela() {
-      if (!ativo) return;
-      pendente = false;
-      agendar();
-    }
-
-    void recarregar();
-    aoMudarCofre(() => {
-      if (ativo) agendar();
-    })
-      .then((p) => {
-        if (ativo) {
-          parar = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
-    aoMudarGraphify(() => {
-      if (ativo) agendar();
-    })
-      .then((p) => {
-        if (ativo) {
-          pararGraphify = p;
-        } else {
-          p();
-        }
-      })
-      .catch(() => undefined);
-    document.addEventListener("visibilitychange", aoMudarVisibilidade);
-    window.addEventListener("focus", aoFocarJanela);
-
     return () => {
-      ativo = false;
       montadoRef.current = false;
-      window.clearTimeout(espera);
-      parar?.();
-      pararGraphify?.();
-      document.removeEventListener("visibilitychange", aoMudarVisibilidade);
-      window.removeEventListener("focus", aoFocarJanela);
     };
-  }, [recarregar]);
+  }, []);
 
   // Grava as pastas expandidas a cada mudança.
   useEffect(() => {
@@ -568,7 +479,7 @@ export function ArvoreArquivos({
     if (!nos.has(caminho)) {
       if (destaqueRecarregadoRef.current !== n) {
         destaqueRecarregadoRef.current = n;
-        void recarregar();
+        void forcarRecargaArvore();
         return;
       }
       ultimoDestaqueAtendido = n;
@@ -622,61 +533,69 @@ export function ArvoreArquivos({
     return nomes;
   }
 
-  /** Cria uma nota "Sem título" na pasta e já entra no modo renomear; a nota abre depois do nome. */
+  /** Cria uma nota "Sem título" na pasta, mostra imediatamente na árvore e abre no editor. */
   async function novaNota(pasta: string) {
     const caminho = juntar(pasta, nomeLivre("Sem título", ".md", nomesNaPasta(pasta)));
+    inserirEntradaOtimista(criarEntradaOtimistaNota(caminho));
+    expandir(ancestrais(caminho));
+    setSelecao(selecionarUnico(caminho));
+    pedidoFocoRef.current = { caminho, focar: false };
     try {
       const nota = await notaCriar(caminho, "");
-      expandir(ancestrais(nota.caminho));
-      await recarregar();
-      if (!montadoRef.current) {
-        aoAbrirArquivo(nota.caminho, true);
-        return;
+      if (nota.caminho !== caminho) {
+        removerEntradaOtimista(caminho, false);
+        inserirEntradaOtimista(criarEntradaOtimistaNota(nota.caminho, nota.tamanho, nota.mtime_ms));
+        if (montadoRef.current) {
+          expandir(ancestrais(nota.caminho));
+          setSelecao(selecionarUnico(nota.caminho));
+          pedidoFocoRef.current = { caminho: nota.caminho, focar: false };
+        }
       }
-      const no: NoArvore = {
-        caminho: nota.caminho,
-        rotulo: ultimoSegmento(nota.caminho).replace(/\.md$/i, ""),
-        ehPasta: false,
-        extensao: "md",
-        filhos: [],
-      };
-      setSelecao(selecionarUnico(nota.caminho));
-      pedidoFocoRef.current = { caminho: nota.caminho, focar: false };
-      abrirAposNomearRef.current = nota.caminho;
-      confirmandoRef.current = false;
-      setErroNome(null);
-      setRenomeando({ no, valor: no.rotulo });
+      semearNotaInicial(nota);
+      aoAbrirArquivo(nota.caminho, true);
     } catch (e) {
+      removerEntradaOtimista(caminho, false);
       aoErro(mensagemDeErro(e));
     }
   }
 
-  /** Cria uma pasta "Nova pasta" e já entra no modo renomear nela. */
+  /** Cria uma pasta "Nova pasta", mostra imediatamente na árvore e já entra no modo renomear nela. */
   async function novaPasta(pasta: string) {
     const caminho = juntar(pasta, nomeLivre("Nova pasta", "", nomesNaPasta(pasta)));
+    inserirEntradaOtimista(criarEntradaOtimistaPasta(caminho));
+    expandir(ancestrais(caminho));
+    setSelecao(selecionarUnico(caminho));
+    pedidoFocoRef.current = { caminho, focar: false };
     try {
       const criada = await pastaCriar(caminho);
-      expandir(ancestrais(criada));
-      await recarregar();
+      if (criada !== caminho) {
+        removerEntradaOtimista(caminho, true);
+        inserirEntradaOtimista(criarEntradaOtimistaPasta(criada));
+      }
       if (!montadoRef.current) return;
+      expandir(ancestrais(criada));
       const no: NoArvore = { caminho: criada, rotulo: ultimoSegmento(criada), ehPasta: true, extensao: "", filhos: [] };
       setSelecao(selecionarUnico(criada));
       pedidoFocoRef.current = { caminho: criada, focar: false };
       confirmandoRef.current = false;
       setRenomeando({ no, valor: no.rotulo });
     } catch (e) {
+      removerEntradaOtimista(caminho, true);
       aoErro(mensagemDeErro(e));
     }
   }
 
   /** Depois de criar um board ou canvas pelo menu da pasta: mostra o item na árvore e o abre numa aba. */
-  async function aoItemCriado(caminho: string) {
+  function aoItemCriado(caminho: string) {
     setCriandoItem(null);
+    inserirEntradaOtimista(criarEntradaOtimistaArquivo(caminho));
     expandir(ancestrais(caminho));
-    await recarregar();
     if (montadoRef.current) {
       setSelecao(selecionarUnico(caminho));
       pedidoFocoRef.current = { caminho, focar: false };
+    }
+    if (caminho.toLowerCase().endsWith(".md")) {
+      void recarregarQuadrosArvore();
     }
     aoAbrirArquivo(caminho, true);
   }
@@ -699,6 +618,7 @@ export function ArvoreArquivos({
     }
     try {
       const relatorio = await arquivoRenomear(de, para);
+      renomearEntradaOtimista(de, para, ehPasta);
       aoRenomeado(de, para, ehPasta);
       setExpandidas((atual) => new Set(renomearNoConjunto(atual, de, para, ehPasta)));
       if (pastaDe(de) === pastaDe(para)) {
@@ -725,7 +645,6 @@ export function ArvoreArquivos({
       } else {
         aoErro(null);
       }
-      await recarregar();
       return true;
     } catch (e) {
       aoErro(mensagemDeErro(e));
@@ -764,6 +683,7 @@ export function ArvoreArquivos({
         const destino = destinoDeMover(no.caminho, pasta);
         if (destino === null) continue;
         const relatorio = await arquivoRenomear(no.caminho, destino);
+        renomearEntradaOtimista(no.caminho, destino, no.ehPasta);
         aoRenomeado(no.caminho, destino, no.ehPasta);
         setExpandidas((atual) => new Set(renomearNoConjunto(atual, no.caminho, destino, no.ehPasta)));
         movidos.push(destino);
@@ -788,10 +708,9 @@ export function ArvoreArquivos({
       } else {
         aoErro(null);
       }
-      await recarregar();
     } catch (e) {
       aoErro(mensagemDeErro(e));
-      await recarregar();
+      void forcarRecargaArvore();
     }
   }
 
@@ -809,14 +728,6 @@ export function ArvoreArquivos({
     setRenomeando(null);
     setErroNome(null);
     if (atual) focarLinha(atual.no.caminho);
-    abrirNotaPendente(atual?.no.caminho ?? null);
-  }
-
-  /** Abre a nota recém-criada quando o nome dela foi decidido. */
-  function abrirNotaPendente(caminho: string | null) {
-    if (caminho === null || abrirAposNomearRef.current === null) return;
-    abrirAposNomearRef.current = null;
-    aoAbrirArquivo(caminho, true);
   }
 
   function confirmarRenomear() {
@@ -839,13 +750,11 @@ export function ArvoreArquivos({
     aoErro(null);
     if (para === no.caminho) {
       focarLinha(no.caminho);
-      abrirNotaPendente(no.caminho);
       return;
     }
     pedidoFocoRef.current = { caminho: para, focar: true };
     void executarRenomeacao(no.caminho, para, no.ehPasta).then((ok) => {
       if (!ok && montadoRef.current) focarLinha(no.caminho);
-      abrirNotaPendente(ok ? para : no.caminho);
     });
   }
 
@@ -857,6 +766,7 @@ export function ArvoreArquivos({
     try {
       for (const no of raizes) {
         await arquivoExcluir(no.caminho);
+        removerEntradaOtimista(no.caminho, no.ehPasta);
         aoExcluido(no.caminho, no.ehPasta);
         setExpandidas((atual) => new Set([...atual].filter((p) => !afetado(p, no.caminho, no.ehPasta))));
         setSelecao((atual) => {
@@ -872,10 +782,9 @@ export function ArvoreArquivos({
           ? `"${raizes[0].rotulo}" foi para a lixeira do cofre.`
           : `${concluidos} itens foram para a lixeira do cofre.`,
       );
-      await recarregar();
     } catch (e) {
       aoErro(mensagemDeErro(e));
-      if (concluidos > 0) await recarregar();
+      if (concluidos > 0) void forcarRecargaArvore();
     }
   }
 
@@ -1098,7 +1007,7 @@ export function ArvoreArquivos({
               .then(() => {
                 if (!montadoRef.current) return;
                 setAviso(`"${no.rotulo}" atualizado.`);
-                void recarregar();
+                void recarregarGraphifyArvore();
               })
               .catch((e) => aoErro(mensagemDeErro(e)));
           },

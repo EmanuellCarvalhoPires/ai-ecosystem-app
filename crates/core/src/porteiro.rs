@@ -15,20 +15,20 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
-use crate::catalogo::{nome_do_modulo, schemas_descoberta, Catalogo, ToolCatalogo};
+use crate::catalogo::{schemas_descoberta, Catalogo, ToolCatalogo};
 use crate::clientes::{Chave, Clientes};
-use crate::config::PORTA_PLUGIN_PADRAO;
+use crate::compartilhado::ServicosCompartilhados;
 use crate::contrato::{
     aviso_de_pagina, chave_de_cache, dividir_em_paginas, extrair_pagina, normalizar_args,
     resultado_texto, texto_do_resultado, CachePaginas,
 };
 use crate::erros::Resultado;
 use crate::mcp::{ContextoChamada, Despachante, ErroRpc, Futuro};
+use crate::modulos_opcionais::{self, HostModulos, OpcoesChamada};
 use crate::nativos::{ContextoChamadaNativa, ModuloNativo};
 use crate::politicas::{projeto_dos_args, Acao, NovaRegra, Politicas, Regra};
-use crate::redacao::{definir_redator_externo, redigir_externo, Redator};
+use crate::protecao::{redigir, Redator};
 use crate::registro::RegistradorUso;
-use crate::rotas::{self, Destino, Rotas};
 use crate::sugestao::sugerir;
 use crate::unificacao::{lista_exposta_com, traduzir};
 use crate::uso::Chamada;
@@ -70,14 +70,14 @@ fn cortar(texto: &str, limite: usize) -> String {
     texto.chars().take(limite).collect()
 }
 
-/// Resumo dos argumentos de um tools/call para o Inspector: mascarado pelo redator externo e
+/// Resumo dos argumentos de um tools/call para o Inspector: mascarado pelo redator e
 /// cortado em `LIMITE_ARGS_REGISTRO` caracteres. Sem argumentos (ou nulos), não há resumo.
 /// O resumo nunca traz a resposta nem cabeçalhos: só o que o agente pediu.
-fn resumo_args_registro(params: &Value) -> Option<String> {
+fn resumo_args_registro(params: &Value, redator: Option<&Redator>) -> Option<String> {
     let argumentos = params.get("arguments").filter(|v| !v.is_null())?;
     let texto = serde_json::to_string(argumentos).ok()?;
     let resumo = cortar(
-        &redigir_externo(&cortar(&texto, LIMITE_ARGS_ANTES_DE_REDIGIR)),
+        &redigir(&cortar(&texto, LIMITE_ARGS_ANTES_DE_REDIGIR), redator),
         LIMITE_ARGS_REGISTRO,
     );
     if resumo.is_empty() {
@@ -312,25 +312,13 @@ pub struct ConfigPorteiro {
     pub pasta_dados: PathBuf,
     pub pasta_cofre: PathBuf,
     pub limite_resposta: usize,
-    pub porta_plugin: Option<u16>,
     pub espera_aprovacao: Duration,
-}
-
-/// Rota de um módulo, como a interface mostra.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct RotaModulo {
-    pub modulo: String,
-    pub nome: String,
-    pub destino: Destino,
-    pub portado: bool,
-    pub tools: usize,
 }
 
 /// O despachante real das tools do app.
 pub struct Porteiro {
     cfg: ConfigPorteiro,
     catalogo: RwLock<Catalogo>,
-    rotas: RwLock<Rotas>,
     politicas: RwLock<Politicas>,
     chave: RwLock<Option<Chave>>,
     registro: RegistradorUso,
@@ -342,6 +330,10 @@ pub struct Porteiro {
     listas: Mutex<HashMap<String, Value>>,
     /// Módulos nativos abertos, por id do módulo.
     nativos: RwLock<BTreeMap<String, Arc<dyn ModuloNativo>>>,
+    /// Serviços compartilhados da sessão (inclui o redator de valores do cofre).
+    servicos: RwLock<Arc<ServicosCompartilhados>>,
+    /// Host persistente dos módulos opcionais instalados.
+    host_modulos: RwLock<Option<Arc<HostModulos>>>,
     /// Ouvinte opcional de início/fim das chamadas MCP para animações na interface.
     aviso_tool: Mutex<Option<AvisoToolMcp>>,
 }
@@ -365,11 +357,6 @@ impl Porteiro {
         aprovacoes: Arc<Aprovacoes>,
     ) -> Porteiro {
         let catalogo = Catalogo::carregar(&cfg.pasta_cofre);
-        let mut rotas = Rotas::carregar(&cfg.pasta_dados).unwrap_or_default();
-        if rotas.completar(&catalogo.modulos()) {
-            // Falha ao gravar não impede o serviço: o mapa em memória já está completo.
-            let _ = rotas.salvar(&cfg.pasta_dados);
-        }
         let _ = clientes;
         let politicas = Politicas::carregar(&cfg.pasta_dados).unwrap_or_default();
         let limite_resposta = AtomicUsize::new(cfg.limite_resposta);
@@ -377,7 +364,6 @@ impl Porteiro {
             cfg,
             limite_resposta,
             catalogo: RwLock::new(catalogo),
-            rotas: RwLock::new(rotas),
             politicas: RwLock::new(politicas),
             chave: RwLock::new(chave),
             registro,
@@ -385,8 +371,25 @@ impl Porteiro {
             paginas: Mutex::new(CachePaginas::novo(VALIDADE_PAGINAS, MAXIMO_PAGINAS)),
             listas: Mutex::new(HashMap::new()),
             nativos: RwLock::new(BTreeMap::new()),
+            servicos: RwLock::new(ServicosCompartilhados::novo()),
+            host_modulos: RwLock::new(None),
             aviso_tool: Mutex::new(None),
         }
+    }
+
+    /// Vincula os serviços compartilhados da sessão ao porteiro.
+    pub fn definir_servicos(&self, servicos: Arc<ServicosCompartilhados>) {
+        *escrever(&self.servicos) = servicos;
+    }
+
+    /// Vincula o host persistente de módulos opcionais ao porteiro.
+    pub fn definir_host_modulos(&self, host: Arc<HostModulos>) {
+        *escrever(&self.host_modulos) = Some(host);
+    }
+
+    /// Redator de valores do cofre em vigor, se algum módulo nativo registrou um.
+    pub fn redator(&self) -> Option<Redator> {
+        ler(&self.servicos).redator()
     }
 
     /// Limite, em caracteres, do texto de uma resposta antes de paginar (`_pagina`).
@@ -415,20 +418,13 @@ impl Porteiro {
         }
     }
 
-    /// Define os módulos nativos abertos: guarda cada um pelo id, põe as tools deles no catálogo
-    /// (onde o plugin não tem a mesma tool, ou substituindo onde o módulo assume a posse) e
-    /// acrescenta os módulos às rotas.
+    /// Define os módulos nativos abertos: guarda cada um pelo id e registra suas tools no catálogo.
     pub fn definir_nativos(&self, nativos: Vec<Arc<dyn ModuloNativo>>) {
         let mut mapa: BTreeMap<String, Arc<dyn ModuloNativo>> = BTreeMap::new();
         let mut tools = Vec::new();
-        let mut assumidas = Vec::new();
         let mut redatores: Vec<Redator> = Vec::new();
         for nativo in nativos {
-            if nativo.tools_assumidas() {
-                assumidas.extend(nativo.tools());
-            } else {
-                tools.extend(nativo.tools());
-            }
+            tools.extend(nativo.tools());
             if let Some(redator) = nativo.redator() {
                 redatores.push(redator);
             }
@@ -447,92 +443,14 @@ impl Porteiro {
                 atual
             }))
         };
-        definir_redator_externo(redator_composto);
-        let modulos: Vec<String> = mapa.keys().cloned().collect();
-        {
-            let mut catalogo = escrever(&self.catalogo);
-            catalogo.registrar_nativas(tools);
-            catalogo.registrar_nativas_assumidas(assumidas);
-        }
-        {
-            let mut rotas = escrever(&self.rotas);
-            if rotas.completar(&modulos) {
-                // Falha ao gravar não impede o serviço: o mapa em memória já está completo.
-                let _ = rotas.salvar(&self.cfg.pasta_dados);
-            }
-        }
-        let abertos: Vec<Arc<dyn ModuloNativo>> = mapa.values().cloned().collect();
+        ler(&self.servicos).definir_redator(redator_composto);
+        escrever(&self.catalogo).registrar_nativas_assumidas(tools);
         *escrever(&self.nativos) = mapa;
-        // Cada módulo fica sabendo da rota atual; o lock das rotas é solto antes do aviso.
-        for nativo in abertos {
-            let modulo = nativo.modulo();
-            let destino = ler(&self.rotas).destino(modulo);
-            self.sincronizar_ocultacao(&*nativo, destino);
-            nativo.rota_mudou(destino);
-        }
-    }
-
-    /// Atualiza no catálogo se as tools do plugin do módulo ficam ocultas conforme a rota.
-    fn sincronizar_ocultacao(&self, nativo: &dyn ModuloNativo, destino: Destino) {
-        let oculta_proprio = nativo.oculta_tools_do_plugin();
-        let extras = nativo.modulos_do_plugin_ocultos();
-        if !oculta_proprio && extras.is_empty() {
-            return;
-        }
-        let mut catalogo = escrever(&self.catalogo);
-        if oculta_proprio {
-            let modulo = nativo.modulo();
-            if destino == Destino::Servico {
-                catalogo.ocultar_modulo(modulo);
-            } else {
-                catalogo.mostrar_modulo(modulo);
-            }
-        }
-        for id in &extras {
-            if destino == Destino::Servico {
-                catalogo.ocultar_modulo(id);
-            } else {
-                catalogo.mostrar_modulo(id);
-            }
-        }
     }
 
     /// Módulo nativo aberto com o id dado, se houver.
     pub fn nativo(&self, modulo: &str) -> Option<Arc<dyn ModuloNativo>> {
         ler(&self.nativos).get(modulo).cloned()
-    }
-
-    /// Rotas de todos os módulos conhecidos, em ordem alfabética.
-    pub fn rotas(&self) -> Vec<RotaModulo> {
-        let lista = ler(&self.rotas).listar();
-        let catalogo = ler(&self.catalogo);
-        lista
-            .into_iter()
-            .map(|(modulo, destino)| RotaModulo {
-                nome: nome_do_modulo(&modulo),
-                portado: rotas::esta_portado(&modulo),
-                tools: catalogo.contar_do_modulo(&modulo),
-                modulo,
-                destino,
-            })
-            .collect()
-    }
-
-    /// Muda o destino de um módulo e grava modulos.json.
-    pub fn definir_rota(&self, modulo: &str, destino: Destino) -> Resultado<Vec<RotaModulo>> {
-        {
-            let mut atual = escrever(&self.rotas);
-            let mut novas = atual.clone();
-            novas.definir(modulo, destino)?;
-            novas.salvar(&self.cfg.pasta_dados)?;
-            *atual = novas;
-        }
-        // O aviso ao módulo nativo acontece com o lock das rotas já solto.
-        if let Some(nativo) = self.nativo(modulo) {
-            self.sincronizar_ocultacao(&*nativo, destino);
-            nativo.rota_mudou(destino);
-        }
-        Ok(self.rotas())
     }
 
     /// Regras de política em vigor.
@@ -574,11 +492,6 @@ impl Porteiro {
     /// Executa `f` com o catálogo atual.
     pub fn com_catalogo<T>(&self, f: impl FnOnce(&Catalogo) -> T) -> T {
         f(&ler(&self.catalogo))
-    }
-
-    /// Porta antiga do plugin, só para reconhecer um registro de agente que ainda aponta para lá.
-    pub fn porta_plugin(&self) -> u16 {
-        self.cfg.porta_plugin.unwrap_or(PORTA_PLUGIN_PADRAO)
     }
 
     pub fn aprovacoes(&self) -> Arc<Aprovacoes> {
@@ -656,32 +569,61 @@ impl Porteiro {
         let guardada = travar(&self.listas).get(&ctx.cliente.agente).cloned();
         let mut lista = guardada.unwrap_or_else(|| self.lista_do_catalogo());
         if let Some(tools) = lista.get_mut("tools").and_then(Value::as_array_mut) {
-            let mut extras = crate::modulos_opcionais::tools_expostas(&self.cfg.pasta_dados);
+            let host = ler(&self.host_modulos).clone();
+            let mut extras = match host {
+                Some(h) => h.tools_expostas(),
+                None => modulos_opcionais::tools_expostas(&self.cfg.pasta_dados),
+            };
             tools.append(&mut extras);
         }
         lista
     }
 
     /// Tool de um módulo opcional instalado. `None` quando o id não é de módulo.
-    async fn chamar_modulo_opcional(&self, tool: &str, argumentos: &Value) -> Option<Saida> {
+    async fn chamar_modulo_opcional(
+        &self,
+        tool: &str,
+        argumentos: &Value,
+        modulo_origem: Option<&str>,
+    ) -> Option<Saida> {
+        let host = ler(&self.host_modulos).clone();
+        if let (Some(h), Some(origem)) = (host.as_ref(), modulo_origem) {
+            if h.modulo_da_tool(tool).as_deref() == Some(origem) {
+                return Some(Saida::erro(
+                    tool,
+                    format!(
+                        "O módulo \"{origem}\" não pode chamar a própria tool ({tool}) via mcp.chamar_tool."
+                    ),
+                    DESTINO_SERVICO,
+                ));
+            }
+        }
         let pasta = self.cfg.pasta_dados.clone();
         let cofre = self.cfg.pasta_cofre.clone();
         let tool_id = tool.to_string();
         let args = argumentos.clone();
         let despacho = tokio::task::spawn_blocking(move || {
-            crate::modulos_opcionais::executar_tool(
-                &pasta,
-                &cofre,
-                &tool_id,
-                args,
-                &BTreeMap::new(),
-            )
+            let opcoes = if matches!(tool_id.as_str(), "busca_perguntar" | "code_graph_update") {
+                OpcoesChamada::sem_timeout()
+            } else {
+                OpcoesChamada::default()
+            };
+            match host {
+                Some(h) => h.executar_tool(&tool_id, args, &opcoes),
+                None => modulos_opcionais::executar_tool(
+                    &pasta,
+                    &cofre,
+                    &tool_id,
+                    args,
+                    &BTreeMap::new(),
+                ),
+            }
         })
         .await
         .ok()?;
         match despacho {
-            Ok(crate::modulos_opcionais::Despacho::NaoEhModulo) => None,
-            Ok(crate::modulos_opcionais::Despacho::Resposta(valor)) => Some(Saida {
+            Ok(modulos_opcionais::Despacho::NaoEhModulo) => None,
+            Ok(modulos_opcionais::Despacho::Resposta(valor)) => Some(Saida {
                 resultado: Ok(valor),
                 tool: tool.to_string(),
                 destino: DESTINO_SERVICO,
@@ -690,28 +632,43 @@ impl Porteiro {
         }
     }
 
-    /// Busca a tool no catálogo; se não achar, recarrega o catálogo (se mudou) e tenta de novo.
+    /// Busca a tool no catálogo.
     fn buscar_tool(&self, id: &str) -> Option<ToolCatalogo> {
-        let achada = ler(&self.catalogo).obter(id).cloned();
-        if achada.is_some() {
-            return achada;
-        }
-        let mut catalogo = escrever(&self.catalogo);
-        catalogo.recarregar_se_mudou();
-        catalogo.obter(id).cloned()
+        ler(&self.catalogo).obter(id).cloned()
     }
 
     /// Faz o tools/call e registra a chamada.
     async fn chamar(&self, ctx: &ContextoChamada, params: Value) -> Result<Value, ErroRpc> {
-        let args_registrados = resumo_args_registro(&params);
+        self.chamar_com_origem(ctx, params, None).await
+    }
+
+    /// Faz o tools/call originado por um módulo opcional (`mcp.chamar_tool`), aplicando
+    /// políticas, aprovações, registro no Inspector e proteção contra reentrância no mesmo módulo.
+    pub(crate) async fn chamar_de_modulo(
+        &self,
+        ctx: &ContextoChamada,
+        params: Value,
+        modulo_origem: Option<&str>,
+    ) -> Result<Value, ErroRpc> {
+        self.chamar_com_origem(ctx, params, modulo_origem).await
+    }
+
+    async fn chamar_com_origem(
+        &self,
+        ctx: &ContextoChamada,
+        params: Value,
+        modulo_origem: Option<&str>,
+    ) -> Result<Value, ErroRpc> {
+        let args_registrados = resumo_args_registro(&params, self.redator().as_ref());
         let inicio = Instant::now();
-        let saida = self.processar(ctx, params).await;
+        let saida = self.processar(ctx, params, modulo_origem).await;
         let duracao_ms = u64::try_from(inicio.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let redator = self.redator();
         let (erro, bytes_resposta) = match &saida.resultado {
             Ok(valor) => {
                 let erro = if valor.get("isError").and_then(Value::as_bool) == Some(true) {
                     Some(cortar(
-                        &redigir_externo(&texto_do_resultado(valor)),
+                        &redigir(&texto_do_resultado(valor), redator.as_ref()),
                         LIMITE_ERRO_REGISTRO,
                     ))
                 } else {
@@ -722,7 +679,7 @@ impl Porteiro {
             }
             Err(erro) => (
                 Some(cortar(
-                    &redigir_externo(&erro.mensagem),
+                    &redigir(&erro.mensagem, redator.as_ref()),
                     LIMITE_ERRO_REGISTRO,
                 )),
                 0,
@@ -745,7 +702,12 @@ impl Porteiro {
     }
 
     /// Passos do tools/call, sem o registro.
-    async fn processar(&self, ctx: &ContextoChamada, params: Value) -> Saida {
+    async fn processar(
+        &self,
+        ctx: &ContextoChamada,
+        params: Value,
+        modulo_origem: Option<&str>,
+    ) -> Saida {
         // 1. Nome e argumentos.
         let Some(mut nome) = params
             .get("name")
@@ -841,9 +803,9 @@ impl Porteiro {
                 &args,
                 None,
                 None,
+                self.redator().as_ref(),
             );
             self.emitir_evento_tool(evento_inicio.clone());
-            escrever(&self.catalogo).recarregar_se_mudou();
             let (texto, erro) = self.com_catalogo(|c| {
                 if alvo == "tools_find" {
                     crate::indice_tools::buscar(c, &args)
@@ -872,7 +834,10 @@ impl Porteiro {
             let Some(tool) = self.buscar_tool(alvo) else {
                 if !matches!(forma, Forma::Lote) {
                     let args = args_do_alvo(&forma, &argumentos);
-                    if let Some(saida) = self.chamar_modulo_opcional(alvo, &args).await {
+                    if let Some(saida) = self
+                        .chamar_modulo_opcional(alvo, &args, modulo_origem)
+                        .await
+                    {
                         return saida;
                     }
                 }
@@ -969,13 +934,17 @@ impl Porteiro {
                 }
                 Acao::Aprovar => {
                     let resumo = serde_json::to_string(&efetivos).unwrap_or_default();
+                    let redator = self.redator();
                     let pedido = PedidoAprovacao {
                         id: id_curto(),
                         tool: alvo.clone(),
                         agente: ctx.cliente.nome.clone(),
                         sessao: ctx.sessao_exibida().to_string(),
                         projeto,
-                        resumo_args: cortar(&redigir_externo(&resumo), LIMITE_RESUMO_ARGS),
+                        resumo_args: cortar(
+                            &redigir(&resumo, redator.as_ref()),
+                            LIMITE_RESUMO_ARGS,
+                        ),
                         criado_em: Utc::now().to_rfc3339(),
                     };
                     let espera = self.cfg.espera_aprovacao;
@@ -1038,6 +1007,7 @@ impl Porteiro {
             &args_evento,
             None,
             None,
+            self.redator().as_ref(),
         );
         self.emitir_evento_tool(evento_inicio.clone());
 
@@ -1367,6 +1337,7 @@ fn extrair_detalhes_evento(
     tool: &str,
     categoria: CategoriaToolMcp,
     args: &Value,
+    redator: Option<&Redator>,
 ) -> (
     Option<String>,
     Option<String>,
@@ -1374,7 +1345,7 @@ fn extrair_detalhes_evento(
     Option<String>,
 ) {
     let resumo_seguro = |texto: String| -> Option<String> {
-        let limpo = redigir_externo(texto.trim());
+        let limpo = redigir(texto.trim(), redator);
         (!limpo.is_empty()).then(|| cortar(&limpo, 100))
     };
 
@@ -1466,10 +1437,11 @@ fn construir_evento_tool(
     args: &Value,
     sucesso: Option<bool>,
     duracao_ms: Option<u64>,
+    redator: Option<&Redator>,
 ) -> EventoToolMcp {
     let categoria = classificar_tool_mcp(tool, modulo);
     let (resumo, caminho_quadro, caminho_ticket, coluna) =
-        extrair_detalhes_evento(tool, categoria, args);
+        extrair_detalhes_evento(tool, categoria, args, redator);
     EventoToolMcp {
         id: id.to_string(),
         fase,
@@ -1581,18 +1553,18 @@ mod testes {
     #[test]
     fn resumo_args_registro_mascara_corta_e_ignora_nulos() {
         let sem_args = serde_json::json!({ "name": "search" });
-        assert_eq!(resumo_args_registro(&sem_args), None);
+        assert_eq!(resumo_args_registro(&sem_args, None), None);
         let nulos = serde_json::json!({ "name": "search", "arguments": null });
-        assert_eq!(resumo_args_registro(&nulos), None);
+        assert_eq!(resumo_args_registro(&nulos, None), None);
 
         let curtos = serde_json::json!({ "name": "search", "arguments": { "termos": ["a"] } });
         assert_eq!(
-            resumo_args_registro(&curtos).as_deref(),
+            resumo_args_registro(&curtos, None).as_deref(),
             Some("{\"termos\":[\"a\"]}")
         );
 
         let longos = serde_json::json!({ "name": "x", "arguments": { "texto": "é".repeat(2000) } });
-        let resumo = resumo_args_registro(&longos).unwrap();
+        let resumo = resumo_args_registro(&longos, None).unwrap();
         assert_eq!(resumo.chars().count(), LIMITE_ARGS_REGISTRO);
     }
 
@@ -1711,6 +1683,7 @@ mod testes {
             &json!({
                 "link": "obsidian://open?vault=Cofre&file=Projetos%2FBoard%23Em%20Desenvolvimento"
             }),
+            None,
         );
         assert_eq!(quadro.as_deref(), Some("Projetos/Board.md"));
         assert_eq!(coluna.as_deref(), Some("Em Desenvolvimento"));
@@ -1725,6 +1698,7 @@ mod testes {
                 "url": "https://api.exemplo.com/v1/issues?token=segredo",
                 "headers": { "Authorization": "Bearer supersecreto" }
             }),
+            None,
         );
         assert_eq!(api_resumo.as_deref(), Some("POST api.exemplo.com"));
     }

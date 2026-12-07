@@ -1,5 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { chamarComando } from "../transporte/ipc";
 
 export type ProvedorRepo = "github" | "bitbucket" | "outro";
 export type EstrategiaPull = "merge" | "rebase" | "ff-only";
@@ -194,79 +193,67 @@ export const EVENTO_GIT_SYNC_RODADA = "git://sync-rodada";
 export const EVENTO_GIT_CONFLITO = "git://conflito";
 export const EVENTO_GIT_AMBIENTE = "git://ambiente";
 
-export const gitVerificarAmbiente = () => invoke<AmbienteGit>("git_verificar_ambiente");
-export const gitInstalarSeAusente = () => invoke<AmbienteGit>("git_instalar_se_ausente");
-export const gitListarRepositorios = () => invoke<RepositorioCadastrado[]>("git_repositorios_listar");
+export const gitVerificarAmbiente = () => chamarComando<AmbienteGit>("git_verificar_ambiente");
+export const gitInstalarSeAusente = () => chamarComando<AmbienteGit>("git_instalar_se_ausente");
+export const gitListarRepositorios = () => chamarComando<RepositorioCadastrado[]>("git_repositorios_listar");
 export const gitSalvarRepositorio = (repositorio: RepositorioCadastrado) =>
-  invoke<RepositorioCadastrado>("git_repositorio_salvar", { repositorio });
-export const gitRemoverRepositorio = (id: string) => invoke<boolean>("git_repositorio_remover", { id });
-export const gitInspecionarPasta = (pasta: string) => invoke<InspecaoPasta>("git_inspecionar_pasta", { pasta });
+  chamarComando<RepositorioCadastrado>("git_repositorio_salvar", { repositorio });
+export const gitRemoverRepositorio = (id: string) => chamarComando<boolean>("git_repositorio_remover", { id });
+export const gitInspecionarPasta = (pasta: string) => chamarComando<InspecaoPasta>("git_inspecionar_pasta", { pasta });
 export const gitIniciarRepositorio = (pedido: PedidoInitRepositorio) =>
-  invoke<RepositorioCadastrado>("git_init", { pedido });
+  chamarComando<RepositorioCadastrado>("git_init", { pedido });
 export const gitValidarUrlRemoto = (url: string, secret?: string | null) =>
-  invoke<ResultadoConferenciaAcesso>("git_validar_url_remoto", {
+  chamarComando<ResultadoConferenciaAcesso>("git_validar_url_remoto", {
     url,
     secret: secret || null,
   });
 export const gitClonarRepositorio = (pedido: PedidoClonarRepositorio) =>
-  invoke<RepositorioCadastrado>("git_clonar", { pedido });
+  chamarComando<RepositorioCadastrado>("git_clonar", { pedido });
 export const gitConferirAcesso = (repositorio: RepositorioCadastrado) =>
-  invoke<ResultadoConferenciaAcesso>("git_conferir_acesso", { repositorio });
+  chamarComando<ResultadoConferenciaAcesso>("git_conferir_acesso", { repositorio });
 export const gitStatusUi = (repositorioId: string) =>
-  invoke<StatusPainelGit>("git_status_ui", { repositorioId });
+  chamarComando<StatusPainelGit>("git_status_ui", { repositorioId });
 export const gitDiffArquivoUi = (repositorioId: string, caminho: string, staged: boolean) =>
-  invoke<PreviaDiffArquivo>("git_diff_arquivo_ui", { repositorioId, caminho, staged });
+  chamarComando<PreviaDiffArquivo>("git_diff_arquivo_ui", { repositorioId, caminho, staged });
 export const gitPreparar = (
   repositorioId: string,
   caminhos: string[],
   todos: boolean,
   incluirProtegidos = false,
 ) =>
-  invoke<ResultadoPreparar>("git_preparar", {
+  chamarComando<ResultadoPreparar>("git_preparar", {
     repositorioId,
     caminhos,
     todos,
     incluirProtegidos,
   });
 export const gitDespreparar = (repositorioId: string, caminhos: string[], todos: boolean) =>
-  invoke<number>("git_despreparar", { repositorioId, caminhos, todos });
+  chamarComando<number>("git_despreparar", { repositorioId, caminhos, todos });
 export const gitDescartar = (repositorioId: string, caminhos: string[]) =>
-  invoke<number>("git_descartar", { repositorioId, caminhos });
+  chamarComando<number>("git_descartar", { repositorioId, caminhos });
 export const gitCommitUi = (repositorioId: string, mensagem: string) =>
-  invoke<ResultadoCommitPainel>("git_commit_ui", { repositorioId, mensagem });
+  chamarComando<ResultadoCommitPainel>("git_commit_ui", { repositorioId, mensagem });
 export const gitPullUi = (repositorioId: string) =>
-  invoke<ResultadoPullPainel>("git_pull_ui", { repositorioId });
+  chamarComando<ResultadoPullPainel>("git_pull_ui", { repositorioId });
 export const gitPushUi = (repositorioId: string, configurarUpstream = false) =>
-  invoke<ResultadoPushPainel>("git_push_ui", { repositorioId, configurarUpstream });
+  chamarComando<ResultadoPushPainel>("git_push_ui", { repositorioId, configurarUpstream });
 export const gitSyncAgora = (repositorioId: string) =>
-  invoke<RespostaRodadaSync>("git_sync_agora", { repositorioId });
+  chamarComando<RespostaRodadaSync>("git_sync_agora", { repositorioId });
 export const gitSyncTextoConfirmacao = (repositorioId: string) =>
-  invoke<string>("git_sync_texto_confirmacao", { repositorioId });
+  chamarComando<string>("git_sync_texto_confirmacao", { repositorioId });
 export const gitSyncValidarRemoto = (repositorioId: string) =>
-  invoke<ResultadoConferenciaAcesso>("git_sync_validar_remoto", { repositorioId });
+  chamarComando<ResultadoConferenciaAcesso>("git_sync_validar_remoto", { repositorioId });
 export const gitSyncLigar = (repositorioId: string, confirmacao?: string) =>
-  invoke<RepositorioCadastrado>("git_sync_ligar", { repositorioId, confirmacao: confirmacao ?? null });
+  chamarComando<RepositorioCadastrado>("git_sync_ligar", { repositorioId, confirmacao: confirmacao ?? null });
 export const gitSyncDesligar = (repositorioId: string) =>
-  invoke<RepositorioCadastrado>("git_sync_desligar", { repositorioId });
+  chamarComando<RepositorioCadastrado>("git_sync_desligar", { repositorioId });
 export const gitSyncRetomar = (repositorioId: string) =>
-  invoke<RepositorioCadastrado>("git_sync_retomar", { repositorioId });
+  chamarComando<RepositorioCadastrado>("git_sync_retomar", { repositorioId });
 export const gitSyncRodadasListar = (repositorioId: string, limite = 50) =>
-  invoke<RodadaSync[]>("git_sync_rodadas_listar", { repositorioId, limite });
+  chamarComando<RodadaSync[]>("git_sync_rodadas_listar", { repositorioId, limite });
 export const gitNotificarEdicao = (caminho: string, pendente: boolean) =>
-  invoke<void>("git_notificar_edicao", { caminho, pendente });
-export const gitSecretsDisponiveis = () => invoke<string[]>("git_secrets_disponiveis");
-
-export const aoMudarStatusGit = (cb: (ev: EventoStatusMudou) => void): Promise<UnlistenFn> =>
-  listen<EventoStatusMudou>(EVENTO_GIT_STATUS, (e) => cb(e.payload));
-
-export const aoRodarSyncGit = (cb: (ev: EventoSyncRodada) => void): Promise<UnlistenFn> =>
-  listen<EventoSyncRodada>(EVENTO_GIT_SYNC_RODADA, (e) => cb(e.payload));
-
-export const aoConflitoGit = (cb: (ev: EventoConflitoGit) => void): Promise<UnlistenFn> =>
-  listen<EventoConflitoGit>(EVENTO_GIT_CONFLITO, (e) => cb(e.payload));
-
-export const aoAmbienteGit = (cb: (ev: AmbienteGit) => void): Promise<UnlistenFn> =>
-  listen<AmbienteGit>(EVENTO_GIT_AMBIENTE, (e) => cb(e.payload));
+  chamarComando<void>("git_notificar_edicao", { caminho, pendente });
+export const gitSecretsDisponiveis = () => chamarComando<string[]>("git_secrets_disponiveis");
 
 // ---------------------------------------------------------------------------
 // AIE-231: Histórico de commits, Diff lado a lado, Trechos e Versões de arquivo
@@ -389,7 +376,7 @@ export const gitLogUi = (
   repositorioId: string,
   opcoes?: { skip?: number; limite?: number; busca?: string; autor?: string; caminho?: string },
 ) =>
-  invoke<PaginaCommitsUi>("git_log_ui", {
+  chamarComando<PaginaCommitsUi>("git_log_ui", {
     repositorioId,
     skip: opcoes?.skip ?? 0,
     limite: opcoes?.limite ?? 20,
@@ -399,10 +386,10 @@ export const gitLogUi = (
   });
 
 export const gitCommitArquivosUi = (repositorioId: string, hash: string) =>
-  invoke<ArquivoCommitUi[]>("git_commit_arquivos_ui", { repositorioId, hash });
+  chamarComando<ArquivoCommitUi[]>("git_commit_arquivos_ui", { repositorioId, hash });
 
 export const gitReverterCommitUi = (repositorioId: string, hash: string) =>
-  invoke<ResultadoReverterCommit>("git_reverter_commit_ui", { repositorioId, hash });
+  chamarComando<ResultadoReverterCommit>("git_reverter_commit_ui", { repositorioId, hash });
 
 export const gitDiffCompletoUi = (
   repositorioId: string,
@@ -410,7 +397,7 @@ export const gitDiffCompletoUi = (
   modo: ModoDiffUi,
   opcoes?: { base?: string | null; head?: string | null; ignorarEspacos?: boolean },
 ) =>
-  invoke<DiffCompletoUi>("git_diff_completo_ui", {
+  chamarComando<DiffCompletoUi>("git_diff_completo_ui", {
     repositorioId,
     caminho,
     modo,
@@ -420,10 +407,10 @@ export const gitDiffCompletoUi = (
   });
 
 export const gitTrecho = (repositorioId: string, patch: string, acao: AcaoTrecho) =>
-  invoke<void>("git_trecho", { repositorioId, patch, acao });
+  chamarComando<void>("git_trecho", { repositorioId, patch, acao });
 
 export const gitVersoesArquivoListar = (caminho: string, skip = 0, limite = 50) =>
-  invoke<HistoricoVersaoArquivoUi>("git_versoes_arquivo_listar", { caminho, skip, limite });
+  chamarComando<HistoricoVersaoArquivoUi>("git_versoes_arquivo_listar", { caminho, skip, limite });
 
 export const gitVersaoArquivoLer = (params: {
   caminho: string;
@@ -433,7 +420,7 @@ export const gitVersaoArquivoLer = (params: {
   caminhoNaVersao?: string | null;
   idLocal?: string | null;
 }) =>
-  invoke<ConteudoVersaoUi>("git_versao_arquivo_ler", {
+  chamarComando<ConteudoVersaoUi>("git_versao_arquivo_ler", {
     caminho: params.caminho,
     origem: params.origem,
     repositorioId: params.repositorioId ?? null,
@@ -450,7 +437,7 @@ export const gitVersaoArquivoRestaurar = (params: {
   caminhoNaVersao?: string | null;
   idLocal?: string | null;
 }) =>
-  invoke<void>("git_versao_arquivo_restaurar", {
+  chamarComando<void>("git_versao_arquivo_restaurar", {
     caminho: params.caminho,
     origem: params.origem,
     repositorioId: params.repositorioId ?? null,
@@ -468,7 +455,7 @@ export const gitVersaoArquivoSalvarCopia = (params: {
   caminhoNaVersao?: string | null;
   idLocal?: string | null;
 }) =>
-  invoke<string>("git_versao_arquivo_salvar_copia", {
+  chamarComando<string>("git_versao_arquivo_salvar_copia", {
     caminho: params.caminho,
     rotuloVersao: params.rotuloVersao,
     origem: params.origem,
@@ -523,16 +510,16 @@ export interface BlameArquivoEditor {
 }
 
 export const gitEditorContexto = (caminho: string) =>
-  invoke<ContextoGitEditor>("git_editor_contexto", { caminho });
+  chamarComando<ContextoGitEditor>("git_editor_contexto", { caminho });
 
 export const gitEditorMarcas = (repositorioId: string, caminhoRelativo: string) =>
-  invoke<MarcasArquivoEditor>("git_editor_marcas", { repositorioId, caminhoRelativo });
+  chamarComando<MarcasArquivoEditor>("git_editor_marcas", { repositorioId, caminhoRelativo });
 
 export const gitEditorBlame = (repositorioId: string, caminhoRelativo: string) =>
-  invoke<BlameArquivoEditor>("git_editor_blame", { repositorioId, caminhoRelativo });
+  chamarComando<BlameArquivoEditor>("git_editor_blame", { repositorioId, caminhoRelativo });
 
 export const gitEditorMarcarResolvido = (repositorioId: string, caminhoRelativo: string) =>
-  invoke<void>("git_editor_marcar_resolvido", { repositorioId, caminhoRelativo });
+  chamarComando<void>("git_editor_marcar_resolvido", { repositorioId, caminhoRelativo });
 
 // ---------------------------------------------------------------------------
 // AIE-233: Gerenciar repositório (branches, PR remota, stashes, remotos,
@@ -642,7 +629,7 @@ export interface ResultadoApagarRepositorio {
 }
 
 export const gitBranchesListar = (repositorioId: string) =>
-  invoke<ListaBranchesUi>("git_branches_listar", { repositorioId });
+  chamarComando<ListaBranchesUi>("git_branches_listar", { repositorioId });
 
 export const gitBranchTrocar = (
   repositorioId: string,
@@ -650,7 +637,7 @@ export const gitBranchTrocar = (
   remota: boolean,
   guardarEmStash: boolean,
 ) =>
-  invoke<ResultadoTrocaBranch>("git_branch_trocar", {
+  chamarComando<ResultadoTrocaBranch>("git_branch_trocar", {
     repositorioId,
     branch,
     remota,
@@ -663,7 +650,7 @@ export const gitBranchCriar = (
   base: string | null,
   trocar: boolean,
 ) =>
-  invoke<string>("git_branch_criar", {
+  chamarComando<string>("git_branch_criar", {
     repositorioId,
     nome,
     base,
@@ -671,10 +658,10 @@ export const gitBranchCriar = (
   });
 
 export const gitBranchApagarLocal = (repositorioId: string, nome: string, forcar = false) =>
-  invoke<void>("git_branch_apagar_local", { repositorioId, nome, forcar });
+  chamarComando<void>("git_branch_apagar_local", { repositorioId, nome, forcar });
 
 export const gitBranchCalcularPrRemota = (repositorioId: string, branch: string) =>
-  invoke<DestinoGitflowPr>("git_branch_calcular_pr_remota", { repositorioId, branch });
+  chamarComando<DestinoGitflowPr>("git_branch_calcular_pr_remota", { repositorioId, branch });
 
 export const gitBranchAbrirPrRemota = (params: {
   repositorioId: string;
@@ -683,7 +670,7 @@ export const gitBranchAbrirPrRemota = (params: {
   titulo: string;
   descricao?: string | null;
 }) =>
-  invoke<ResultadoPrApagarRemota>("git_branch_abrir_pr_remota", {
+  chamarComando<ResultadoPrApagarRemota>("git_branch_abrir_pr_remota", {
     repositorioId: params.repositorioId,
     origem: params.origem,
     destino: params.destino,
@@ -692,49 +679,186 @@ export const gitBranchAbrirPrRemota = (params: {
   });
 
 export const gitStashesListar = (repositorioId: string) =>
-  invoke<ListaStashesUi>("git_stashes_listar", { repositorioId });
+  chamarComando<ListaStashesUi>("git_stashes_listar", { repositorioId });
 
 export const gitStashAplicar = (repositorioId: string, referencia: string, remover: boolean) =>
-  invoke<string>("git_stash_aplicar", { repositorioId, referencia, remover });
+  chamarComando<string>("git_stash_aplicar", { repositorioId, referencia, remover });
 
 export const gitStashDescartar = (repositorioId: string, referencia: string) =>
-  invoke<void>("git_stash_descartar", { repositorioId, referencia });
+  chamarComando<void>("git_stash_descartar", { repositorioId, referencia });
 
 export const gitRemotosListar = (repositorioId: string) =>
-  invoke<RemotoGerenciarUi[]>("git_remotos_listar", { repositorioId });
+  chamarComando<RemotoGerenciarUi[]>("git_remotos_listar", { repositorioId });
 
 export const gitRemotoAdicionar = (repositorioId: string, nome: string, url: string) =>
-  invoke<void>("git_remoto_adicionar", { repositorioId, nome, url });
+  chamarComando<void>("git_remoto_adicionar", { repositorioId, nome, url });
 
 export const gitRemotoEditar = (repositorioId: string, nome: string, url: string) =>
-  invoke<void>("git_remoto_editar", { repositorioId, nome, url });
+  chamarComando<void>("git_remoto_editar", { repositorioId, nome, url });
 
 export const gitRemotoRemover = (repositorioId: string, nome: string) =>
-  invoke<void>("git_remoto_remover", { repositorioId, nome });
+  chamarComando<void>("git_remoto_remover", { repositorioId, nome });
 
 export const gitGitignoreLer = (repositorioId: string) =>
-  invoke<EstadoGitignoreUi>("git_gitignore_ler", { repositorioId });
+  chamarComando<EstadoGitignoreUi>("git_gitignore_ler", { repositorioId });
 
 export const gitGitignoreSalvar = (repositorioId: string, conteudo: string) =>
-  invoke<void>("git_gitignore_salvar", { repositorioId, conteudo });
+  chamarComando<void>("git_gitignore_salvar", { repositorioId, conteudo });
 
 export const gitGitignoreAdicionar = (repositorioId: string, caminhoRelativo: string) =>
-  invoke<ResultadoAdicionarGitignore>("git_gitignore_adicionar", {
+  chamarComando<ResultadoAdicionarGitignore>("git_gitignore_adicionar", {
     repositorioId,
     caminhoRelativo,
   });
 
 export const gitProvedorLinks = (repositorioId: string, arquivoAtual?: string | null) =>
-  invoke<LinksProvedorUi>("git_provedor_links", {
+  chamarComando<LinksProvedorUi>("git_provedor_links", {
     repositorioId,
     arquivoAtual: arquivoAtual ?? null,
   });
 
 export const gitProvedorAbrirUrl = (url: string) =>
-  invoke<void>("git_provedor_abrir_url", { url });
+  chamarComando<void>("git_provedor_abrir_url", { url });
 
 export const gitRepositorioApagar = (repositorioId: string, confirmacaoNome: string) =>
-  invoke<ResultadoApagarRepositorio>("git_repositorio_apagar", {
+  chamarComando<ResultadoApagarRepositorio>("git_repositorio_apagar", {
     repositorioId,
     confirmacaoNome,
   });
+
+/** Porta de transporte do módulo Git Workspace (injetável em testes Vitest Node). */
+export interface AdaptadorGit {
+  verificarAmbiente: () => Promise<AmbienteGit>;
+  instalarSeAusente: () => Promise<AmbienteGit>;
+  listarRepositorios: () => Promise<RepositorioCadastrado[]>;
+  salvarRepositorio: (repositorio: RepositorioCadastrado) => Promise<RepositorioCadastrado>;
+  removerRepositorio: (id: string) => Promise<boolean>;
+  inspecionarPasta: (pasta: string) => Promise<InspecaoPasta>;
+  iniciarRepositorio: (pedido: PedidoInitRepositorio) => Promise<RepositorioCadastrado>;
+  validarUrlRemoto: (url: string, secret?: string | null) => Promise<ResultadoConferenciaAcesso>;
+  clonarRepositorio: (pedido: PedidoClonarRepositorio) => Promise<RepositorioCadastrado>;
+  conferirAcesso: (repositorio: RepositorioCadastrado) => Promise<ResultadoConferenciaAcesso>;
+  statusUi: (repositorioId: string) => Promise<StatusPainelGit>;
+  diffArquivoUi: (repositorioId: string, caminho: string, staged: boolean) => Promise<PreviaDiffArquivo>;
+  preparar: (
+    repositorioId: string,
+    caminhos: string[],
+    todos: boolean,
+    incluirProtegidos?: boolean,
+  ) => Promise<ResultadoPreparar>;
+  despreparar: (repositorioId: string, caminhos: string[], todos: boolean) => Promise<number>;
+  descartar: (repositorioId: string, caminhos: string[]) => Promise<number>;
+  commitUi: (repositorioId: string, mensagem: string) => Promise<ResultadoCommitPainel>;
+  pullUi: (repositorioId: string) => Promise<ResultadoPullPainel>;
+  pushUi: (repositorioId: string, configurarUpstream?: boolean) => Promise<ResultadoPushPainel>;
+  syncAgora: (repositorioId: string) => Promise<RespostaRodadaSync>;
+  syncTextoConfirmacao: (repositorioId: string) => Promise<string>;
+  syncValidarRemoto: (repositorioId: string) => Promise<ResultadoConferenciaAcesso>;
+  syncLigar: (repositorioId: string, confirmacao?: string) => Promise<RepositorioCadastrado>;
+  syncDesligar: (repositorioId: string) => Promise<RepositorioCadastrado>;
+  syncRetomar: (repositorioId: string) => Promise<RepositorioCadastrado>;
+  syncRodadasListar: (repositorioId: string, limite?: number) => Promise<RodadaSync[]>;
+  secretsDisponiveis: () => Promise<string[]>;
+  logUi: (
+    repositorioId: string,
+    opcoes?: { skip?: number; limite?: number; busca?: string; autor?: string; caminho?: string },
+  ) => Promise<PaginaCommitsUi>;
+  commitArquivosUi: (repositorioId: string, hash: string) => Promise<ArquivoCommitUi[]>;
+  reverterCommitUi: (repositorioId: string, hash: string) => Promise<ResultadoReverterCommit>;
+  diffCompletoUi: (
+    repositorioId: string,
+    caminho: string,
+    modo: ModoDiffUi,
+    opcoes?: { base?: string | null; head?: string | null; ignorarEspacos?: boolean },
+  ) => Promise<DiffCompletoUi>;
+  trecho: (repositorioId: string, patch: string, acao: AcaoTrecho) => Promise<void>;
+  branchesListar: (repositorioId: string) => Promise<ListaBranchesUi>;
+  branchTrocar: (
+    repositorioId: string,
+    branch: string,
+    remota: boolean,
+    guardarEmStash: boolean,
+  ) => Promise<ResultadoTrocaBranch>;
+  branchCriar: (
+    repositorioId: string,
+    nome: string,
+    base: string | null,
+    trocar: boolean,
+  ) => Promise<string>;
+  branchApagarLocal: (repositorioId: string, nome: string, forcar?: boolean) => Promise<void>;
+  branchCalcularPrRemota: (repositorioId: string, branch: string) => Promise<DestinoGitflowPr>;
+  branchAbrirPrRemota: (params: {
+    repositorioId: string;
+    origem: string;
+    destino: string;
+    titulo: string;
+    descricao?: string | null;
+  }) => Promise<ResultadoPrApagarRemota>;
+  stashesListar: (repositorioId: string) => Promise<ListaStashesUi>;
+  stashAplicar: (repositorioId: string, referencia: string, remover: boolean) => Promise<string>;
+  stashDescartar: (repositorioId: string, referencia: string) => Promise<void>;
+  remotosListar: (repositorioId: string) => Promise<RemotoGerenciarUi[]>;
+  remotoAdicionar: (repositorioId: string, nome: string, url: string) => Promise<void>;
+  remotoEditar: (repositorioId: string, nome: string, url: string) => Promise<void>;
+  remotoRemover: (repositorioId: string, nome: string) => Promise<void>;
+  gitignoreLer: (repositorioId: string) => Promise<EstadoGitignoreUi>;
+  gitignoreSalvar: (repositorioId: string, conteudo: string) => Promise<void>;
+  gitignoreAdicionar: (repositorioId: string, caminhoRelativo: string) => Promise<ResultadoAdicionarGitignore>;
+  provedorLinks: (repositorioId: string, arquivoAtual?: string | null) => Promise<LinksProvedorUi>;
+  provedorAbrirUrl: (url: string) => Promise<void>;
+  repositorioApagar: (repositorioId: string, confirmacaoNome: string) => Promise<ResultadoApagarRepositorio>;
+}
+
+/** Implementação padrão do adaptador Git usando transporte IPC do Tauri. */
+export const adaptadorGitTauri: AdaptadorGit = {
+  verificarAmbiente: gitVerificarAmbiente,
+  instalarSeAusente: gitInstalarSeAusente,
+  listarRepositorios: gitListarRepositorios,
+  salvarRepositorio: gitSalvarRepositorio,
+  removerRepositorio: gitRemoverRepositorio,
+  inspecionarPasta: gitInspecionarPasta,
+  iniciarRepositorio: gitIniciarRepositorio,
+  validarUrlRemoto: gitValidarUrlRemoto,
+  clonarRepositorio: gitClonarRepositorio,
+  conferirAcesso: gitConferirAcesso,
+  statusUi: gitStatusUi,
+  diffArquivoUi: gitDiffArquivoUi,
+  preparar: gitPreparar,
+  despreparar: gitDespreparar,
+  descartar: gitDescartar,
+  commitUi: gitCommitUi,
+  pullUi: gitPullUi,
+  pushUi: gitPushUi,
+  syncAgora: gitSyncAgora,
+  syncTextoConfirmacao: gitSyncTextoConfirmacao,
+  syncValidarRemoto: gitSyncValidarRemoto,
+  syncLigar: gitSyncLigar,
+  syncDesligar: gitSyncDesligar,
+  syncRetomar: gitSyncRetomar,
+  syncRodadasListar: gitSyncRodadasListar,
+  secretsDisponiveis: gitSecretsDisponiveis,
+  logUi: gitLogUi,
+  commitArquivosUi: gitCommitArquivosUi,
+  reverterCommitUi: gitReverterCommitUi,
+  diffCompletoUi: gitDiffCompletoUi,
+  trecho: gitTrecho,
+  branchesListar: gitBranchesListar,
+  branchTrocar: gitBranchTrocar,
+  branchCriar: gitBranchCriar,
+  branchApagarLocal: gitBranchApagarLocal,
+  branchCalcularPrRemota: gitBranchCalcularPrRemota,
+  branchAbrirPrRemota: gitBranchAbrirPrRemota,
+  stashesListar: gitStashesListar,
+  stashAplicar: gitStashAplicar,
+  stashDescartar: gitStashDescartar,
+  remotosListar: gitRemotosListar,
+  remotoAdicionar: gitRemotoAdicionar,
+  remotoEditar: gitRemotoEditar,
+  remotoRemover: gitRemotoRemover,
+  gitignoreLer: gitGitignoreLer,
+  gitignoreSalvar: gitGitignoreSalvar,
+  gitignoreAdicionar: gitGitignoreAdicionar,
+  provedorLinks: gitProvedorLinks,
+  provedorAbrirUrl: gitProvedorAbrirUrl,
+  repositorioApagar: gitRepositorioApagar,
+};

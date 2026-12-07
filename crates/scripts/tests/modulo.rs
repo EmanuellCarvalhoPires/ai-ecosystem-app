@@ -1,4 +1,4 @@
-//! Testes de integração do módulo nativo `ai-ecosystem-scripts`: rotas, observador, importação, tools e Inspector.
+//! Testes de integração do módulo nativo `ai-ecosystem-scripts`: observador, importação, tools e Inspector.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,13 +12,12 @@ use ai_ecosystem_core::config::{Config, ConfigKanban, ConfigLogs, ConfigScripts,
 use ai_ecosystem_core::nativos::{ContextoModulo, FabricaModulo, ModuloNativo};
 use ai_ecosystem_core::pastas::ARQUIVO_CONFIG;
 use ai_ecosystem_core::registro::RegistroUso;
-use ai_ecosystem_core::rotas::Destino;
 use ai_ecosystem_core::uso::{BancoUso, FiltroChamadas};
 use ai_ecosystem_scripts::interpretador::{self, AmbienteBusca};
 use ai_ecosystem_scripts::observador::caminho_relevante;
 use ai_ecosystem_scripts::{
     AlcaScripts, FabricaScripts, ModuloScripts, CAMINHO_DATA_JSON_PLUGIN, MARCA_SKILL, MODULO,
-    MODULO_AI_SCRIPTS, TOOL_EXECUTAR, TOOL_LISTAR,
+    TOOL_EXECUTAR, TOOL_LISTAR,
 };
 use serde_json::json;
 use tempfile::TempDir;
@@ -61,7 +60,6 @@ impl Ambiente {
             senha_hash: String::from("hash-de-teste"),
             retencao_dias: 7,
             limite_resposta: 20_000,
-            porta_plugin: None,
             pastas_projeto: None,
             pastas_indexadas: Vec::new(),
             logs: ConfigLogs::default(),
@@ -148,7 +146,7 @@ fn esperar<F: FnMut() -> bool>(limite: Duration, mut condicao: F) {
     }
 }
 
-/// A primeira sincronização das skills roda em segundo plano depois de `rota_mudou(Servico)`.
+/// A primeira sincronização das skills roda em segundo plano ao abrir o módulo.
 fn esperar_sincronizacao(modulo: &ModuloScripts) {
     esperar(Duration::from_secs(20), || {
         modulo.estado()["ultima_sincronizacao"].is_string()
@@ -171,14 +169,12 @@ fn powershell_exe() -> PathBuf {
 }
 
 #[test]
-fn modulo_tem_as_duas_tools_e_assume_a_posse() {
+fn modulo_tem_as_duas_tools() {
     let env = Ambiente::novo();
     let (alca, fabrica, modulo) = env.abrir();
 
     assert_eq!(fabrica.modulo(), MODULO);
     assert_eq!(modulo.modulo(), "ai-ecosystem-scripts");
-    assert!(modulo.tools_assumidas());
-    assert!(!modulo.oculta_tools_do_plugin());
 
     let tools = modulo.tools();
     let ids: Vec<&str> = tools.iter().map(|t| t.id.as_str()).collect();
@@ -189,60 +185,7 @@ fn modulo_tem_as_duas_tools_e_assume_a_posse() {
 }
 
 #[test]
-fn modulo_declara_ai_scripts_como_modulo_oculto() {
-    let env = Ambiente::novo();
-    let (_alca, _fabrica, modulo) = env.abrir();
-
-    assert_eq!(
-        modulo.modulos_do_plugin_ocultos(),
-        vec![MODULO_AI_SCRIPTS.to_string()]
-    );
-}
-
-#[test]
-fn rota_plugin_nao_sincroniza_skills() {
-    let env = Ambiente::novo();
-    env.escrever_nota(
-        "Fluxos/Fluxo A.md",
-        &nota_skill("fluxo-a", "Descrição do fluxo A", "Passo 1"),
-    );
-
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Plugin);
-    thread::sleep(Duration::from_millis(200));
-
-    assert!(!env.cofre.join(".claude/skills").exists());
-    assert!(!env.cofre.join(".agents/skills").exists());
-
-    let estado = modulo.estado();
-    assert_eq!(estado["rota"], json!("plugin"));
-    assert_eq!(estado["observando"], json!(false));
-    assert!(estado["ultima_sincronizacao"].is_null());
-}
-
-#[test]
-fn rota_sombra_nao_grava_skills() {
-    let env = Ambiente::novo();
-    env.escrever_nota(
-        "Fluxos/Fluxo Sombra.md",
-        &nota_skill("fluxo-sombra", "Descrição sombra", "Corpo sombra"),
-    );
-
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Sombra);
-    thread::sleep(Duration::from_millis(200));
-
-    assert!(!env.cofre.join(".claude/skills").exists());
-    assert!(!env.cofre.join(".agents/skills").exists());
-
-    let estado = modulo.estado();
-    assert_eq!(estado["rota"], json!("sombra"));
-    assert_eq!(estado["observando"], json!(false));
-    assert!(estado["ultima_sincronizacao"].is_null());
-}
-
-#[test]
-fn rota_servico_sincroniza_skills_ao_abrir() {
+fn sincroniza_skills_ao_abrir() {
     let env = Ambiente::novo();
     env.escrever_nota(
         "Fluxos/Fluxo Servico.md",
@@ -250,7 +193,6 @@ fn rota_servico_sincroniza_skills_ao_abrir() {
     );
 
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
     esperar_sincronizacao(&modulo);
 
     let claude_skill = env.cofre.join(".claude/skills/fluxo-servico/SKILL.md");
@@ -273,7 +215,7 @@ fn rota_servico_sincroniza_skills_ao_abrir() {
     assert!(texto.contains("Conteúdo inicial"));
 
     let estado = modulo.estado();
-    assert_eq!(estado["rota"], json!("servico"));
+    assert!(estado.get("rota").is_none());
     assert_eq!(estado["observando"], json!(true));
     assert_eq!(estado["skills_ativas"], json!(1));
     assert!(estado["ultima_sincronizacao"].is_string());
@@ -296,7 +238,6 @@ fn observador_regenera_skill_ao_alterar_nota() {
     );
 
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
     esperar_sincronizacao(&modulo);
 
     let claude_skill = env.cofre.join(".claude/skills/fluxo-vivo/SKILL.md");
@@ -358,8 +299,7 @@ fn observador_ignora_gravacao_em_skills_e_obsidian() {
         &env.cofre.join("Fluxos/Base.md")
     ));
 
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
+    let (_alca, _fabrica, _modulo) = env.abrir();
 
     esperar(Duration::from_secs(5), || {
         BancoUso::abrir(&uso_db)
@@ -399,7 +339,6 @@ fn skill_removida_quando_a_nota_perde_skill_true() {
     );
 
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
     esperar_sincronizacao(&modulo);
 
     let pasta_claude = env.cofre.join(".claude/skills/skill-temp");
@@ -416,39 +355,6 @@ fn skill_removida_quando_a_nota_perde_skill_true() {
     esperar(Duration::from_secs(15), || {
         !pasta_claude.exists() && !pasta_agents.exists()
     });
-}
-
-#[test]
-fn troca_para_plugin_para_o_observador() {
-    let mut env = Ambiente::novo();
-    env.salvar_config(ConfigScripts {
-        debounce_segundos: 1,
-        ..ConfigScripts::default()
-    });
-
-    let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
-    assert_eq!(modulo.estado()["observando"], json!(true));
-
-    modulo.rota_mudou(Destino::Plugin);
-    let estado = modulo.estado();
-    assert_eq!(estado["rota"], json!("plugin"));
-    assert_eq!(estado["observando"], json!(false));
-
-    env.escrever_nota(
-        "Fluxos/DepoisDoPlugin.md",
-        &nota_skill("depois-do-plugin", "Não deve gerar", "Corpo"),
-    );
-    thread::sleep(Duration::from_millis(1600));
-
-    assert!(!env
-        .cofre
-        .join(".claude/skills/depois-do-plugin/SKILL.md")
-        .exists());
-    assert!(!env
-        .cofre
-        .join(".agents/skills/depois-do-plugin/SKILL.md")
-        .exists());
 }
 
 #[test]
@@ -697,7 +603,7 @@ async fn run_script_fora_das_pastas_e_recusado_via_modulo() {
 }
 
 #[test]
-fn estado_mostra_rota_e_contagens() {
+fn estado_mostra_contagens() {
     let mut env = Ambiente::novo();
     env.salvar_config(ConfigScripts {
         pastas_permitidas: vec!["scripts".to_string()],
@@ -717,37 +623,16 @@ fn estado_mostra_rota_e_contagens() {
     );
 
     let (alca, _fabrica, modulo) = env.abrir();
-    let antes = modulo.estado();
-    assert_eq!(antes["modulo"], json!(MODULO));
-    assert_eq!(antes["rota"], json!("servico"));
-    assert_eq!(antes["restricoes_ligadas"], json!(true));
-    assert_eq!(antes["pastas_permitidas"], json!(["scripts"]));
-    assert_eq!(antes["timeout_maximo_segundos"], json!(240));
-    assert_eq!(antes["importado_do_plugin"], json!(false));
-    assert_eq!(antes["scripts"], json!(2));
-    assert_eq!(antes["skills_ativas"], json!(1));
-    assert_eq!(antes["observando"], json!(false));
-    assert!(antes["ultima_sincronizacao"].is_null());
-    assert_eq!(
-        antes["ultimo_relatorio"],
-        json!({"mudancas": [], "erros": []})
-    );
-    assert!(antes["ultimo_erro"].is_null());
-    let interp = antes["interpretadores"]
-        .as_object()
-        .expect("objeto interpretadores");
-    for chave in ["python", "node", "bash", "powershell"] {
-        assert!(interp.contains_key(chave), "faltou chave {chave}");
-        assert!(
-            interp[chave].is_string() || interp[chave].is_null(),
-            "valor inválido para {chave}"
-        );
-    }
-
-    modulo.rota_mudou(Destino::Servico);
     esperar_sincronizacao(&modulo);
     let depois = alca.estado().expect("estado via alça");
-    assert_eq!(depois["rota"], json!("servico"));
+    assert_eq!(depois["modulo"], json!(MODULO));
+    assert!(depois.get("rota").is_none());
+    assert_eq!(depois["restricoes_ligadas"], json!(true));
+    assert_eq!(depois["pastas_permitidas"], json!(["scripts"]));
+    assert_eq!(depois["timeout_maximo_segundos"], json!(240));
+    assert_eq!(depois["importado_do_plugin"], json!(false));
+    assert_eq!(depois["scripts"], json!(2));
+    assert_eq!(depois["skills_ativas"], json!(1));
     assert_eq!(depois["observando"], json!(true));
     assert!(depois["ultima_sincronizacao"].is_string());
     assert_eq!(
@@ -757,6 +642,17 @@ fn estado_mostra_rota_e_contagens() {
             .len(),
         2
     );
+    assert!(depois["ultimo_erro"].is_null());
+    let interp = depois["interpretadores"]
+        .as_object()
+        .expect("objeto interpretadores");
+    for chave in ["python", "node", "bash", "powershell"] {
+        assert!(interp.contains_key(chave), "faltou chave {chave}");
+        assert!(
+            interp[chave].is_string() || interp[chave].is_null(),
+            "valor inválido para {chave}"
+        );
+    }
 }
 
 #[test]
@@ -777,8 +673,7 @@ fn declarados_cache_invalida_com_mudanca_de_nota() {
         "---\ntitulo: Sem script ainda\n---\n\nTexto\n",
     );
 
-    let (alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
+    let (alca, _fabrica, _modulo) = env.abrir();
 
     // Popula o cache de declarados como vazio.
     assert!(alca.listar_scripts().is_empty());
@@ -797,16 +692,6 @@ fn declarados_cache_invalida_com_mudanca_de_nota() {
 }
 
 #[test]
-fn sombra_compara_so_a_listagem() {
-    let env = Ambiente::novo();
-    let (_alca, _fabrica, modulo) = env.abrir();
-
-    assert!(modulo.comparar_na_sombra(TOOL_LISTAR));
-    assert!(!modulo.comparar_na_sombra(TOOL_EXECUTAR));
-    assert!(!modulo.comparar_na_sombra("outra_tool"));
-}
-
-#[test]
 fn inspector_registra_sincronizacao_de_skills() {
     let env = Ambiente::novo();
     let (reg, uso_db) = env.ativar_inspector();
@@ -816,7 +701,6 @@ fn inspector_registra_sincronizacao_de_skills() {
     );
 
     let (_alca, _fabrica, modulo) = env.abrir();
-    modulo.rota_mudou(Destino::Servico);
     esperar_sincronizacao(&modulo);
 
     reg.parar();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Folder } from "lucide-react";
 import {
   apontarAgente,
@@ -16,12 +16,11 @@ import {
 import { BarraTituloJanela } from "../componentes/BarraTituloJanela";
 import { BlocoCodigoRecuperacao } from "../componentes/BlocoCodigoRecuperacao";
 import { BotaoMostrarSenha } from "../componentes/BotaoMostrarSenha";
+import { IndicadorForcaSenha } from "../componentes/IndicadorForcaSenha";
 import { confirmarCodigoPendente, lerCodigoPendente } from "../componentes/codigoPendente";
 import { PORTA_PADRAO, validarPastaCofre, validarPorta } from "../validacao";
 import {
   conectarAgentesSelecionados,
-  dicaSenha,
-  nomeDaPasta,
   passoInicialDoAssistente,
   podeConfirmarCodigoGuardado,
   selecaoInicialAgentes,
@@ -36,6 +35,13 @@ const TITULOS: Record<PassoAssistente, string> = {
   2: "Senha de abertura",
   3: "Agentes e porta",
   4: "Código de recuperação",
+};
+
+const ROTULOS_TRILHA: Record<PassoAssistente, string> = {
+  1: "Pasta",
+  2: "Senha",
+  3: "Agentes",
+  4: "Recuperação",
 };
 
 const PASSOS: PassoAssistente[] = [1, 2, 3, 4];
@@ -78,6 +84,7 @@ export function ConfiguracaoInicial({
   const campoPorta = useRef<HTMLInputElement>(null);
   const botaoCopiarCodigo = useRef<HTMLButtonElement>(null);
   const checkboxCodigo = useRef<HTMLInputElement>(null);
+  const buscouCodigoNaCriacao = useRef(false);
 
   useEffect(() => {
     listarAgentes()
@@ -107,7 +114,7 @@ export function ConfiguracaoInicial({
 
   // Se o assistente abrir ou reabrir já no passo 4 (antes de confirmar), busca o código sem descartá-lo.
   useEffect(() => {
-    if (passo !== 4 || codigoRecuperacao !== null) return;
+    if (passo !== 4 || codigoRecuperacao !== null || buscouCodigoNaCriacao.current) return;
     let ativo = true;
     setCarregandoCodigo(true);
     void lerCodigoPendente()
@@ -205,14 +212,36 @@ export function ConfiguracaoInicial({
       setEstadoCriado(novoEstado);
       setSenha("");
       setConfirmacao("");
-      const conexao = await conectarAgentesSelecionados(agentes, agentesSelecionados, {
-        conectarMcp: apontarAgente,
-        instalarHook,
-        formatarErro: mensagemDeErro,
-      });
-      setResultadoConexao(conexao);
-      const codigo = await lerCodigoPendente();
-      setCodigoRecuperacao(codigo);
+      let erroConexao: string | null = null;
+      try {
+        const conexao = await conectarAgentesSelecionados(agentes, agentesSelecionados, {
+          conectarMcp: apontarAgente,
+          instalarHook,
+          formatarErro: mensagemDeErro,
+        });
+        setResultadoConexao(conexao);
+      } catch (e) {
+        erroConexao = `O cofre foi criado, mas houve erro ao conectar os agentes (${mensagemDeErro(e)}).`;
+      }
+      buscouCodigoNaCriacao.current = true;
+      try {
+        const codigo = await lerCodigoPendente();
+        if (codigo) {
+          setCodigoRecuperacao(codigo);
+          setErro(erroConexao);
+        } else {
+          setCodigoRecuperacao(null);
+          setErro(
+            erroConexao ??
+              "O cofre foi criado, mas não encontrei o código de recuperação pendente. Tente novamente.",
+          );
+        }
+      } catch (e) {
+        setCodigoRecuperacao(null);
+        setErro(
+          `O cofre foi criado, mas não foi possível carregar o código de recuperação (${mensagemDeErro(e)}). Tente novamente.`,
+        );
+      }
       setPasso(4);
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -249,28 +278,9 @@ export function ConfiguracaoInicial({
     else void concluirPasso4();
   }
 
-  function subtitulo(n: PassoAssistente) {
-    if (n === 1) {
-      return pasta ? (
-        <span className="mono nome-pasta" title={pasta}>
-          {nomeDaPasta(pasta)}
-        </span>
-      ) : (
-        <span>Ainda não escolhida</span>
-      );
-    }
-    if (n === 2) {
-      return <span>{passo > 2 ? "Cadastrada" : "Destrava o app ao abrir"}</span>;
-    }
-    if (n === 3) {
-      return <span>{passo > 3 ? "Configurados" : "Conectar em 1 clique"}</span>;
-    }
-    return <span>Guarde antes de entrar</span>;
-  }
-
   const cofreEncontrado = validacao !== null && validacao.existe && validacao.tem_obsidian;
+  const pastaPronta = validacao !== null && validacao.existe;
   const agentesEncontrados = agentes.filter((a) => a.encontrado);
-  const dica = dicaSenha(senha);
   const tipoSenha = mostrarSenha ? "text" : "password";
 
   return (
@@ -278,27 +288,32 @@ export function ConfiguracaoInicial({
       <BarraTituloJanela>
         <span data-tauri-drag-region>Configuração inicial</span>
       </BarraTituloJanela>
-      <div className="assistente">
-        <aside className="passos" aria-label="Passos da configuração">
-          <span className="passos-rotulo">Passo {passo} de 4</span>
-          {PASSOS.map((n) => (
-            <div
-              key={n}
-              className={n < passo ? "passo passo-feito" : n === passo ? "passo passo-atual" : "passo"}
-              aria-current={n === passo ? "step" : undefined}
-            >
-              <span className="passo-numero">
-                {n < passo ? <Check size={14} strokeWidth={1.75} aria-hidden /> : n}
-              </span>
-              <div>
-                <strong>{TITULOS[n]}</strong>
-                {subtitulo(n)}
-              </div>
-            </div>
-          ))}
-        </aside>
-        <main className="conteudo">
+      <main className="centro">
+        <section className="cartao-assistente" aria-label="Configuração inicial">
+          <nav className="trilha-passos" aria-label="Passos da configuração">
+            {PASSOS.map((n, indice) => {
+              const feito = n < passo;
+              const atual = n === passo;
+              const classePasso = feito
+                ? "trilha-passo trilha-passo-feito"
+                : atual
+                  ? "trilha-passo trilha-passo-atual"
+                  : "trilha-passo";
+              return (
+                <Fragment key={n}>
+                  {indice > 0 && <span className="trilha-conector" aria-hidden="true" />}
+                  <div className={classePasso} aria-current={atual ? "step" : undefined} title={TITULOS[n]}>
+                    <span className="trilha-passo-circulo" aria-hidden="true">
+                      {feito ? <Check size={13} strokeWidth={1.75} aria-hidden /> : n}
+                    </span>
+                    <span className="trilha-passo-rotulo">{ROTULOS_TRILHA[n]}</span>
+                  </div>
+                </Fragment>
+              );
+            })}
+          </nav>
           <form className="assistente-formulario" onSubmit={aoEnviar} noValidate>
+            <div className="assistente-corpo">
             {passo === 1 && (
               <>
                 <div className="grupo-titulo">
@@ -319,11 +334,18 @@ export function ConfiguracaoInicial({
                     <Folder size={16} strokeWidth={1.75} aria-hidden />
                     {pasta ? "Escolher outra pasta" : "Escolher pasta"}
                   </button>
-                  {pasta && <span className="mono">{pasta}</span>}
-                  {cofreEncontrado && (
-                    <p className="texto-sucesso" role="status">
-                      Cofre compatível detectado.
-                    </p>
+                  {pasta && (
+                    <div className="caixa-caminho-cofre">
+                      <span className="mono">{pasta}</span>
+                      {pastaPronta && (
+                        <p className="confirmacao-positiva texto-sucesso" role="status">
+                          <Check size={16} strokeWidth={1.75} aria-hidden />
+                          <span>
+                            {cofreEncontrado ? "Cofre compatível detectado." : "Pasta pronta para usar como cofre."}
+                          </span>
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               </>
@@ -333,15 +355,15 @@ export function ConfiguracaoInicial({
                 <div className="grupo-titulo">
                   <h1>Crie a senha de abertura</h1>
                   <p className="descricao">
-                    Essa senha destrava o app sempre que ele abrir e protege seus segredos. Se você esquecer, o código
-                    de recuperação — exibido no último passo antes de entrar — permite criar outra.
+                    Essa senha destrava o app sempre que ele abrir e protege seus segredos. Se esquecer, o código de
+                    recuperação permite redefinir sua senha.
                   </p>
                 </div>
                 <div className="grupo-campo">
                   <label className="rotulo" htmlFor="senha">
                     Senha
                   </label>
-                  <div className="campo-com-botao">
+                  <div className="campo-senha">
                     <input
                       id="senha"
                       ref={campoSenha}
@@ -376,9 +398,7 @@ export function ConfiguracaoInicial({
                     onChange={(e) => setConfirmacao(e.target.value)}
                   />
                 </div>
-                <p id="dica-senha" className="legenda">
-                  {dica ? `Pelo menos 8 caracteres. ${dica}` : "Pelo menos 8 caracteres. Tamanho bom."}
-                </p>
+                <IndicadorForcaSenha senha={senha} idTexto="dica-senha" />
               </>
             )}
             {passo === 3 && (
@@ -505,19 +525,22 @@ export function ConfiguracaoInicial({
                 )}
               </>
             )}
-            <div className="linha-erro" aria-live="polite">
-              {erro && (
-                <p className="erro" role="alert">
-                  {erro}
-                </p>
-              )}
+              <div className="linha-erro" aria-live="polite">
+                {erro && (
+                  <p className="erro" role="alert">
+                    {erro}
+                  </p>
+                )}
+              </div>
             </div>
-            <div className="linha-botoes linha-botoes-assistente">
-              {passo > 1 && passo < 4 && (
-                <button className="botao" type="button" disabled={enviando} onClick={voltar}>
-                  Voltar
-                </button>
-              )}
+            <div className="assistente-rodape">
+              <div>
+                {passo > 1 && passo < 4 && (
+                  <button className="botao" type="button" disabled={enviando} onClick={voltar}>
+                    Voltar
+                  </button>
+                )}
+              </div>
               {passo === 1 && (
                 <button
                   ref={botaoContinuar}
@@ -549,8 +572,8 @@ export function ConfiguracaoInicial({
               )}
             </div>
           </form>
-        </main>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }

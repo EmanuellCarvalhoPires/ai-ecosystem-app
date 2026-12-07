@@ -28,7 +28,7 @@ pub(crate) async fn consulta_executar(
     consulta: String,
     origem: String,
 ) -> Result<ResultadoConsulta, String> {
-    let alca = std::sync::Arc::clone(&estado.alca_busca);
+    let alca = std::sync::Arc::clone(&estado.alcas.busca);
     if !alca.pronto() {
         return Err(ERRO_INDICE_CARREGANDO.to_string());
     }
@@ -54,7 +54,7 @@ pub(crate) async fn base_executar(
     caminho: String,
     visao: Option<String>,
 ) -> Result<ResultadoBase, String> {
-    let alca = std::sync::Arc::clone(&estado.alca_busca);
+    let alca = std::sync::Arc::clone(&estado.alcas.busca);
     if !alca.pronto() {
         return Err(ERRO_INDICE_CARREGANDO.to_string());
     }

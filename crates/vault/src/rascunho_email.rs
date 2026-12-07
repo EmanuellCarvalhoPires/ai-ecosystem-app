@@ -13,7 +13,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use ai_ecosystem_core::credenciais::eh_sensivel;
+use ai_ecosystem_core::protecao::eh_sensivel;
 use ai_ecosystem_documentos::email::{
     limpar_assunto, normalizar_enderecos, ErroEmail, MetodoAbertura, RascunhoEmail,
 };

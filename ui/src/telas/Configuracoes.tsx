@@ -2,13 +2,12 @@ import { useEffect, useMemo, useRef } from "react";
 import { ScreenHeader } from "../componentes/ScreenHeader";
 import { SECOES_CONFIGURACAO } from "../casca/modulos";
 import { pacoteVisivel, usePacotesInstalados } from "../casca/pacotesInstalados";
-import { irParaSecaoConfiguracao } from "../casca/irParaSecao";
+import { irParaSecaoConfiguracao, useSecaoAtiva } from "../casca/secoesTela";
 import {
   GRUPOS_CONFIGURACAO,
   ITENS_MENU_CONFIGURACAO,
   itemDoMenu,
 } from "../casca/secoesConfiguracao";
-import { useSecaoAtiva } from "../casca/secoesTela";
 import { Atalhos } from "./Atalhos";
 import { SecaoAgentes } from "./configuracoes/cfgAgentes";
 import { SecaoCatalogoModulos } from "./configuracoes/cfgCatalogoModulos";

@@ -57,6 +57,7 @@
 .visao-botao:focus-visible,
 .arvore-botao:focus-visible {
   outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .visao-botao svg,
@@ -115,6 +116,7 @@
 
 .arvore-linha:focus-visible {
   outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .arvore-linha svg {
@@ -447,6 +449,7 @@ button.painel-direito-item:hover {
 
 button.painel-direito-item:focus-visible {
   outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .painel-direito-item.sumario-item {
@@ -587,6 +590,14 @@ button.painel-direito-item:focus-visible {
   height: var(--navbar-height);
   padding: 0 var(--space-2);
   border-bottom: 1px solid var(--border);
+}
+
+.busca-painel > .busca-campo,
+.tags-painel > .busca-campo {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sidebar);
 }
 
 .busca-campo > svg {
@@ -777,6 +788,18 @@ button.painel-direito-item:focus-visible {
 .visao-nota-diaria {
   flex: none;
   margin-left: auto;
+}
+
+/* Em painéis estreitos, oculta a data da pílula para evitar corte à direita,
+   preservando ícone, title e aria-label. */
+@container (max-width: 235px) {
+  .visoes-painel .visao-botao.visao-nota-diaria {
+    padding: 0 var(--space-1);
+  }
+
+  .visao-nota-diaria-data {
+    display: none;
+  }
 }
 
 /* Grafo do cofre (M12). */
@@ -1209,4 +1232,10 @@ button.painel-direito-item:focus-visible {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grafo-interruptor::after {
+    transition: none;
+  }
 }

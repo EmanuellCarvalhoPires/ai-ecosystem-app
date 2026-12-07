@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ai_ecosystem_core::redacao::Redator;
+use ai_ecosystem_core::protecao::Redator;
 use serde::Serialize;
 use tokio::io::AsyncReadExt;
 

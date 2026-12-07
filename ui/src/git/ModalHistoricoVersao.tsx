@@ -19,33 +19,16 @@ import {
   type VersaoArquivoGit,
 } from "./apiGit";
 import { definirModalAdicionarGit } from "./estadoGit";
+import { formatarDataMs, formatarTamanho } from "./formatosGit";
 import { Modal } from "../componentes/Modal";
 import { nomeDoArquivo } from "../casca/modulos";
 import { salvarAntesDeFechar } from "../editor/registroEditores";
 import { avisar } from "../telas/comum/avisos";
+import { mensagemDeErro } from "../transporte/ipc";
 
 type VersaoSelecionada =
   | { origem: "git"; item: VersaoArquivoGit }
   | { origem: "local"; item: CopiaLocalVersaoUi };
-
-function formatarTamanho(bytes: number): string {
-  const num = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${num(bytes / 1024)} KB`;
-  return `${num(bytes / (1024 * 1024))} MB`;
-}
-
-function formatarDataMs(ms: number): string {
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 function pastaDoCaminho(caminho: string): string {
   const idx = Math.max(caminho.lastIndexOf("/"), caminho.lastIndexOf("\\"));
@@ -120,7 +103,7 @@ export function ModalHistoricoVersao({
         }
       })
       .catch((e) => {
-        if (vivo) setErro(typeof e === "string" ? e : "Não foi possível carregar o histórico de versão.");
+        if (vivo) setErro(mensagemDeErro(e));
       })
       .finally(() => {
         if (vivo) setCarregando(false);
@@ -158,7 +141,7 @@ export function ModalHistoricoVersao({
       })
       .catch((e) => {
         if (meu !== reqLeitura.current) return;
-        setErro(typeof e === "string" ? e : "Não foi possível ler o conteúdo desta versão.");
+        setErro(mensagemDeErro(e));
       })
       .finally(() => {
         if (meu === reqLeitura.current) setLendo(false);
@@ -176,7 +159,7 @@ export function ModalHistoricoVersao({
         tem_mais: pag.tem_mais,
       });
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Não foi possível carregar mais versões.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setCarregandoMais(false);
     }
@@ -207,7 +190,7 @@ export function ModalHistoricoVersao({
       );
       aoFechar();
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Falha ao restaurar a versão.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setOcupado(false);
     }
@@ -229,7 +212,7 @@ export function ModalHistoricoVersao({
       });
       avisar(`Cópia salva ao lado do arquivo: ${nomeSalvo}`, { tipo: "sucesso", duracaoMs: 5000 });
     } catch (e) {
-      avisar(typeof e === "string" ? e : "Não foi possível salvar a cópia.", { tipo: "erro" });
+      avisar(mensagemDeErro(e), { tipo: "erro" });
     } finally {
       setOcupado(false);
       setMenuAbertoChave(null);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { mensagemDeErro } from "../api";
+import { criarArmazem, useArmazem } from "../estado/armazem";
+import { mensagemDeErro } from "../transporte/ipc";
 import { avisar } from "../telas/comum/avisos";
 import {
   ditadoEstado,
@@ -9,8 +10,10 @@ import {
   type EstadoDitado,
 } from "./apiDitado";
 import { usePacotesInstalados } from "../casca/pacotesInstalados";
-import type { ModoDitado } from "./campoDitavel";
 import "../estilos/ditado.css";
+
+/** Modo de ditado ativo: Handy (IA local) ou ditado padrão do Windows (Win+H). */
+export type ModoDitado = "handy" | "sistema";
 
 /** Seletor do campo editável dentro de uma seção (textarea, input de texto ou editor CodeMirror). */
 const SELETOR_CAMPO =
@@ -31,38 +34,38 @@ function cancelarModo(modo: ModoDitado): Promise<void> {
   return modo === "handy" ? ditadoHandy("cancelar") : ditadoSistema();
 }
 
-// Estado compartilhado por todos os botões da tela (uma só consulta ao backend).
-let estadoCache: EstadoDitado | null = null;
-let carregando: Promise<void> | null = null;
-const ouvintes = new Set<(e: EstadoDitado | null) => void>();
+// Estado compartilhado por todos os botões da tela (uma só consulta ao backend e escuta limpa por contagem).
+const armazemDitado = criarArmazem<EstadoDitado | null>(null, (definir) => {
+  let ativo = true;
+  let carregando: Promise<void> | null = null;
 
-function carregarEstado(): Promise<void> {
-  carregando ??= ditadoEstado()
-    .then((e) => {
-      estadoCache = e;
-      ouvintes.forEach((fn) => fn(e));
-    })
-    .catch(() => undefined)
-    .finally(() => {
-      carregando = null;
-    });
-  return carregando;
-}
+  function carregarEstado(): Promise<void> {
+    carregando ??= ditadoEstado()
+      .then((e) => {
+        if (ativo) definir(() => e);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        carregando = null;
+      });
+    return carregando;
+  }
 
-if (typeof window !== "undefined") {
-  window.addEventListener(EVENTO_DITADO_MUDOU, () => void carregarEstado());
-}
+  void carregarEstado();
+  const aoMudar = () => void carregarEstado();
+  if (typeof window !== "undefined") {
+    window.addEventListener(EVENTO_DITADO_MUDOU, aoMudar);
+  }
+  return () => {
+    ativo = false;
+    if (typeof window !== "undefined") {
+      window.removeEventListener(EVENTO_DITADO_MUDOU, aoMudar);
+    }
+  };
+});
 
 function useEstadoDitado(): EstadoDitado | null {
-  const [estado, setEstado] = useState<EstadoDitado | null>(estadoCache);
-  useEffect(() => {
-    ouvintes.add(setEstado);
-    if (!estadoCache) void carregarEstado();
-    return () => {
-      ouvintes.delete(setEstado);
-    };
-  }, []);
-  return estado;
+  return useArmazem(armazemDitado);
 }
 
 // Só um botão grava por vez: o que está gravando se registra aqui para ser parado por outro.
