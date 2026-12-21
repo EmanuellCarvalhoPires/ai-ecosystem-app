@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/consultas", "crates/core", "crates/documentos", "crates/git", "crates/hook", "crates/index", "crates/kanban", "crates/logs", "crates/modulo-sdk", "crates/notas", "crates/relatorio", "crates/scripts", "crates/vault", "src-tauri"]
+members = ["crates/aprendizado", "crates/consultas", "crates/core", "crates/documentos", "crates/git", "crates/hook", "crates/index", "crates/kanban", "crates/logs", "crates/modulo-sdk", "crates/notas", "crates/relatorio", "crates/scripts", "crates/vault", "src-tauri"]
 resolver = "2"
 
 [workspace.package]

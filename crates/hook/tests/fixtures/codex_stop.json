@@ -1,0 +1,17 @@
+{
+  "_fixture": {
+    "agente": "Codex",
+    "evento": "Stop",
+    "origem": "esquema stop.command.input embutido no Codex instalado (CLI 0.162.0-alpha.17.2, app desktop) e documentação oficial de hooks; caminhos, ids e textos mascarados",
+    "versao_do_agente": "codex-cli 0.162.0-alpha.17.2"
+  },
+  "session_id": "01a00000-0000-7000-8000-000000000001",
+  "turn_id": "01a00000-0000-7000-8000-0000000000aa",
+  "transcript_path": "C:\\Users\\usuario\\.codex\\sessions\\2026\\12\\21\\rollout-2026-12-21T10-00-00-01a00000-0000-7000-8000-000000000001.jsonl",
+  "cwd": "C:\\Users\\usuario\\projeto",
+  "hook_event_name": "Stop",
+  "model": "gpt-x",
+  "permission_mode": "default",
+  "stop_hook_active": false,
+  "last_assistant_message": "Resposta final do assistente (nao deve ir para o spool)."
+}

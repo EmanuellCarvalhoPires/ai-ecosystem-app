@@ -94,7 +94,7 @@ fn arquivo_da_skill(cofre: &Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn inicio_claude_emite_perfil_e_sincroniza_skills() {
+fn inicio_claude_aposentou_o_perfil_legado_e_sincroniza_skills() {
     let amb = ambiente();
     let (codigo, saida) = rodar(amb.dados.path(), "claude", &entrada_claude());
     assert_eq!(codigo, Some(0));
@@ -104,9 +104,10 @@ fn inicio_claude_emite_perfil_e_sincroniza_skills() {
     let contexto = valor["hookSpecificOutput"]["additionalContext"]
         .as_str()
         .unwrap();
-    assert!(contexto.contains(TEXTO_PERFIL), "{contexto}");
-    assert!(contexto.contains("Nota: Preferências"), "{contexto}");
-    assert!(contexto.ends_with(INSTRUCAO_LOGS), "{contexto}");
+    // AIE-246: o perfil "Sobre mim" não é mais injetado (sem Memória curada, só a instrução).
+    assert!(!contexto.contains(TEXTO_PERFIL), "{contexto}");
+    assert!(!contexto.contains("Nota: Preferências"), "{contexto}");
+    assert_eq!(contexto, INSTRUCAO_LOGS);
     let skill = fs::read_to_string(arquivo_da_skill(amb.cofre.path())).unwrap();
     assert!(skill.contains("name: fluxo-teste"), "{skill}");
 }
@@ -140,7 +141,8 @@ fn inicio_claude_respeita_skills_desligadas() {
     let amb = ambiente_com(json!({"skills_automaticas": false}));
     let (codigo, saida) = rodar(amb.dados.path(), "claude", &entrada_claude());
     assert_eq!(codigo, Some(0));
-    assert!(saida.contains(TEXTO_PERFIL), "{saida}");
+    assert!(saida.contains("logs de conversa do cofre"), "{saida}");
+    assert!(!saida.contains(TEXTO_PERFIL), "{saida}");
     assert!(!amb.cofre.path().join(".claude").join("skills").exists());
 }
 
@@ -171,8 +173,7 @@ fn inicio_antigravity_so_no_workspace_do_cofre() {
         let texto = valor["injectSteps"][0]["systemMessage"]["systemMessage"]
             .as_str()
             .unwrap();
-        assert!(texto.contains(TEXTO_PERFIL), "{saida}");
-        assert!(texto.ends_with(INSTRUCAO_LOGS), "{saida}");
+        assert_eq!(texto, INSTRUCAO_LOGS, "{saida}");
     }
     assert!(arquivo_da_skill(amb.cofre.path()).is_file());
 }
@@ -205,7 +206,8 @@ fn inicio_antigravity_workspace_como_uri() {
     );
     assert_eq!(codigo, Some(0));
     assert!(saida.contains("injectSteps"), "{saida}");
-    assert!(saida.contains(TEXTO_PERFIL), "{saida}");
+    assert!(saida.contains("logs de conversa do cofre"), "{saida}");
+    assert!(!saida.contains(TEXTO_PERFIL), "{saida}");
 
     // URI de outra pasta não age.
     let (_, saida) = rodar(

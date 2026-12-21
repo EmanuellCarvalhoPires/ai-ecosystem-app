@@ -12,6 +12,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+ai-ecosystem-aprendizado = { path = "../crates/aprendizado" }
 ai-ecosystem-consultas = { path = "../crates/consultas" }
 ai-ecosystem-core = { path = "../crates/core" }
 ai-ecosystem-git = { path = "../crates/git" }

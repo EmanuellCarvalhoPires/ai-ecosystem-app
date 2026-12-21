@@ -272,9 +272,12 @@ async fn aponta_claude_para_o_app_e_desconecta() {
     let saude = servico
         .saude_agentes(pessoal.path(), &pessoal.path().join(NOME_EXE_HOOK))
         .unwrap();
-    assert_eq!(saude.len(), 3);
+    assert_eq!(saude.len(), 4);
     assert_eq!(saude[2].agente, TipoAgente::GrokBuild);
     assert!(saude[2].hook.as_ref().is_some_and(|h| !h.instalado));
+    assert_eq!(saude[3].agente, TipoAgente::Codex);
+    assert!(!saude[3].config_existe);
+    assert!(saude[3].hook.as_ref().is_some_and(|h| !h.instalado));
     assert_eq!(saude[0].agente, TipoAgente::ClaudeCode);
     assert_eq!(saude[0].entradas.len(), 1);
     assert_eq!(saude[0].entradas[0].aponta_para, AlvoMcp::App);
@@ -707,6 +710,13 @@ fn antigravity_instala_em_arquivo_vazio() {
         format!("\"{}\" antigravity invocacao", exe.display())
     );
     assert_eq!(inv[0]["timeout"], 5);
+    let stop = nosso["Stop"].as_array().unwrap();
+    assert_eq!(stop.len(), 1);
+    assert_eq!(
+        stop[0]["command"],
+        format!("\"{}\" antigravity log", exe.display())
+    );
+    assert_eq!(stop[0]["timeout"], 5);
 }
 
 #[test]

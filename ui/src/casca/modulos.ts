@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   Bell,
+  Brain,
   Bug,
   Gauge,
   GitBranch,
@@ -15,7 +16,7 @@ import {
 } from "lucide-react";
 
 /** Identificadores dos módulos que podem aparecer na casca. */
-export type IdModulo = "status" | "grafo" | "git" | "inspector" | "segredos" | "templates" | "sessoes" | "stickynotes" | "relatorio" | "aprovacoes" | "configuracoes" | "aparencia";
+export type IdModulo = "status" | "grafo" | "git" | "inspector" | "segredos" | "templates" | "sessoes" | "stickynotes" | "aprendizado" | "relatorio" | "aprovacoes" | "configuracoes" | "aparencia";
 
 /** Definição de um módulo: rótulo, ícone, posição na barra e comportamento na casca. */
 export interface DefinicaoModulo {
@@ -72,6 +73,8 @@ export const MODULOS: readonly DefinicaoModulo[] = [
     temPainelProprio: true,
     temPainelDireito: false,
   },
+  // AIE-250: a Memória curada, o Registro de mutações e o Revisor do módulo Aprendizado.
+  { id: "aprendizado", rotulo: "Aprendizado", icone: Brain, naBarra: true, posicao: "topo", temPainelProprio: false, temPainelDireito: false },
   // AIE-64: o botão de reportar bug fica logo acima do sino.
   { id: "relatorio", rotulo: "Reportar bug", icone: Bug, naBarra: true, posicao: "base", temPainelProprio: true, temPainelDireito: false },
   { id: "aprovacoes", rotulo: "Aprovações", icone: Bell, naBarra: true, posicao: "base", temPainelProprio: false, temPainelDireito: false },

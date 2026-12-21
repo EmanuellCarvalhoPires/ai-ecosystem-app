@@ -1,0 +1,643 @@
+/* ===========================================================================
+   Tela Aprendizado (AIE-250 e AIE-252): Memória, Histórico & Rollback, Skills & Curador e Worker & Contas.
+   Só variáveis do tema (Design System Areia).
+   =========================================================================== */
+
+.tela-aprendizado .tela-estrutura-corpo-grade > * {
+  max-width: var(--content-max);
+  margin-inline: auto;
+}
+
+.apr-carregando,
+.apr-vazio,
+.apr-info {
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.apr-secao {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.apr-secao-titulo {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 15px;
+}
+
+.apr-secao-meta,
+.apr-entrada-meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* --- Barra de uso do orçamento --- */
+.apr-uso {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+}
+
+.apr-uso-trilho {
+  height: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  overflow: hidden;
+}
+
+.apr-uso-compacta .apr-uso-trilho {
+  height: var(--space-1);
+}
+
+.apr-uso-preenchido {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transition: width var(--dur-rapida) var(--curva);
+}
+
+.apr-uso-alerta .apr-uso-preenchido {
+  background: var(--warning);
+}
+
+.apr-uso-estouro .apr-uso-preenchido {
+  background: var(--danger);
+}
+
+.apr-uso-texto {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.apr-uso-alerta .apr-uso-faixa {
+  color: var(--warning);
+}
+
+.apr-uso-estouro .apr-uso-faixa {
+  color: var(--danger);
+}
+
+/* --- Aba Memória --- */
+.apr-memoria {
+  display: grid;
+  grid-template-columns: minmax(var(--sidebar-min), var(--sidebar-width)) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.apr-escopos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  position: sticky;
+  top: 0;
+}
+
+.apr-escopos-grupo {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.apr-escopos-vazio {
+  padding-inline: var(--space-2);
+}
+
+.apr-escopo {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.apr-escopo:hover {
+  background: var(--hover);
+}
+
+.apr-escopo[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.apr-escopo:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.apr-escopo-texto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.apr-memoria-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.apr-arquivo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.apr-arquivo-cabecalho {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.apr-arquivo-titulo {
+  margin: 0;
+  font-size: 14px;
+}
+
+.apr-entradas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.apr-entrada {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.apr-entrada:has(.apr-editor) {
+  display: block;
+}
+
+.apr-entrada-texto {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+
+.apr-entrada-acoes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.apr-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.apr-editor-texto {
+  width: 100%;
+  min-height: calc(var(--space-8) * 2);
+  resize: vertical;
+  padding: var(--space-2) var(--space-3);
+}
+
+.apr-orcamentos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.apr-previa {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.apr-previa-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: calc(var(--space-8) * 8);
+  overflow-y: auto;
+}
+
+.apr-previa-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.apr-previa-item:hover {
+  background: var(--hover);
+}
+
+.apr-ssot-lista,
+.apr-relatorio {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.apr-ssot-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.apr-relatorio {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* --- Aba Histórico & Rollback --- */
+.apr-historico {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.apr-jornada {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: calc(var(--space-8) * 10);
+  overflow-y: auto;
+}
+
+.apr-jornada-data {
+  margin: 0 0 var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.apr-jornada-marcos {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 var(--space-3);
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.apr-marco {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.apr-marco-desfeito .apr-marco-titulo {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.apr-marco-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.apr-marco-skill {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.apr-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.apr-filtro-texto {
+  flex: 1;
+  min-width: calc(var(--space-8) * 6);
+}
+
+.apr-filtro-opcao {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--space-8);
+  font-size: 14px;
+}
+
+.apr-mutacoes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.apr-mutacao {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.apr-mutacao-escolhida {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.apr-mutacao-resumo {
+  font: inherit;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.apr-mutacao-resumo:hover {
+  background: var(--hover);
+}
+
+.apr-mutacao-resumo:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.apr-mutacao-linha {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.apr-mutacao-texto {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.apr-detalhe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.apr-diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.apr-diff-lado {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.apr-diff-lado figcaption {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.apr-diff-texto {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: calc(var(--space-8) * 10);
+  overflow-y: auto;
+}
+
+.apr-diff-antes {
+  background: var(--danger-soft);
+}
+
+.apr-diff-depois {
+  background: var(--success-soft);
+}
+
+/* --- AIE-252: aba Skills & Curador --- */
+.apr-skills,
+.apr-worker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.apr-tabela-skills td {
+  vertical-align: top;
+}
+
+.apr-tabela-skills td .selo-situacao + .selo-situacao {
+  margin-left: var(--space-1);
+}
+
+.apr-skill-nome {
+  display: block;
+  color: var(--text);
+}
+
+.apr-skill-descricao {
+  display: block;
+}
+
+.apr-skill-acoes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+}
+
+.apr-skill-acoes .botao-icone[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.apr-estado-ativa {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.apr-estado-obsoleta {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.apr-estado-arquivada {
+  background: var(--hover);
+  color: var(--text-muted);
+}
+
+.apr-curador-lista,
+.apr-consolidacao-grupos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.apr-curador-item {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.apr-curador-item:hover {
+  background: var(--hover);
+}
+
+.apr-consolidacao-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.apr-consolidacao-titulo {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.apr-recusadas summary {
+  cursor: pointer;
+}
+
+/* --- AIE-252: aba Worker & Contas --- */
+.apr-limiares {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--sidebar-min), 1fr));
+  gap: var(--space-3);
+}
+
+.apr-contas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.apr-conta {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.apr-conta-inativa {
+  color: var(--text-muted);
+  background: var(--disabled-bg);
+}
+
+.apr-conta-posicao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--icon-lg);
+  height: var(--icon-lg);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.apr-conta-corpo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.apr-conta-linha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 900px) {
+  .apr-memoria {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .apr-escopos {
+    position: static;
+  }
+
+  .apr-diff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

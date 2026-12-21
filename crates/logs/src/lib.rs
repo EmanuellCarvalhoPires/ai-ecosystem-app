@@ -23,6 +23,7 @@ pub mod antigravity_transcript;
 pub mod atividade;
 pub mod checkpoints;
 pub mod classificar;
+pub mod codex;
 pub mod entidades;
 pub mod fabrica;
 pub mod ferramentas_sessao;

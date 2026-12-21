@@ -4,6 +4,7 @@ use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ai_ecosystem_aprendizado::{AlcaAprendizado, FabricaAprendizado};
 use ai_ecosystem_core::config::{
     self, ConfigAnimacoes, ConfigTemplates, SituacaoPastaProjeto, ValidacaoPasta,
 };
@@ -27,6 +28,7 @@ use tokio::sync::Mutex;
 mod agentes;
 mod agrupamentos;
 mod aparencia;
+mod aprendizado;
 mod arquivos;
 mod atualizacao;
 mod bandeja;
@@ -94,6 +96,7 @@ pub(crate) struct AlcasModulos {
     pub(crate) scripts: Arc<AlcaScripts>,
     pub(crate) notas: Arc<AlcaNotas>,
     pub(crate) notificacoes: Arc<AlcaNotificacoes>,
+    pub(crate) aprendizado: Arc<AlcaAprendizado>,
 }
 
 impl AlcasModulos {
@@ -107,6 +110,7 @@ impl AlcasModulos {
             scripts: AlcaScripts::nova(),
             notas: AlcaNotas::nova(),
             notificacoes: AlcaNotificacoes::nova(),
+            aprendizado: AlcaAprendizado::nova(),
         }
     }
 
@@ -135,6 +139,10 @@ impl AlcasModulos {
                 alca: Arc::clone(&self.notificacoes),
             }),
             Arc::new(ai_ecosystem_git::FabricaGit::default()),
+            Arc::new(
+                FabricaAprendizado::padrao(Arc::clone(&self.aprendizado))
+                    .com_notificacoes(Arc::clone(&self.notificacoes)),
+            ),
         ]
     }
 
@@ -981,6 +989,40 @@ pub fn run() {
             agentes::situacao_hooks_inicio,
             agentes::instalar_hook_inicio,
             agentes::remover_hook_inicio,
+            aprendizado::aprendizado_estado_memoria,
+            aprendizado::aprendizado_previa_migracao,
+            aprendizado::aprendizado_aplicar_migracao,
+            aprendizado::aprendizado_situacao_ssot,
+            aprendizado::aprendizado_definir_ssot,
+            aprendizado::aprendizado_historico,
+            aprendizado::aprendizado_desfazer,
+            aprendizado::aprendizado_estado_recall,
+            aprendizado::aprendizado_indexar_sessoes,
+            aprendizado::aprendizado_estado_skills,
+            aprendizado::aprendizado_sincronizar_skills,
+            aprendizado::aprendizado_marcar_skill,
+            aprendizado::aprendizado_config_revisor,
+            aprendizado::aprendizado_definir_config_revisor,
+            aprendizado::aprendizado_estado_revisor,
+            aprendizado::aprendizado_revisar_agora,
+            aprendizado::aprendizado_rodadas_revisor,
+            aprendizado::aprendizado_desfazer_rodada,
+            aprendizado::aprendizado_contas_disponiveis,
+            aprendizado::aprendizado_memorias_projetos,
+            aprendizado::aprendizado_estado_arquivo_memoria,
+            aprendizado::aprendizado_mutar_memoria,
+            aprendizado::aprendizado_detalhe_mutacao,
+            aprendizado::aprendizado_orcamentos,
+            aprendizado::aprendizado_definir_orcamentos,
+            aprendizado::aprendizado_adotar_skill,
+            aprendizado::aprendizado_arquivar_skill,
+            aprendizado::aprendizado_restaurar_skill,
+            aprendizado::aprendizado_estado_curador,
+            aprendizado::aprendizado_definir_config_curador,
+            aprendizado::aprendizado_curador_fase1,
+            aprendizado::aprendizado_curador_previa,
+            aprendizado::aprendizado_curador_aplicar,
+            aprendizado::aprendizado_testar_conta,
             kanban::estado_kanban,
             kanban::config_kanban,
             kanban::definir_config_kanban,

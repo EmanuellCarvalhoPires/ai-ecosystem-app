@@ -67,6 +67,7 @@ export function ConfiguracaoInicial({
     "claude-code": false,
     antigravity: false,
     "grok-build": false,
+    codex: false,
   });
   const [resultadoConexao, setResultadoConexao] = useState<ResultadoConexaoAgentes | null>(null);
   const [codigoRecuperacao, setCodigoRecuperacao] = useState<string | null>(null);

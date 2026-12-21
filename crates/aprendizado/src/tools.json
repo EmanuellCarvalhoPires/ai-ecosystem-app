@@ -1,0 +1,355 @@
+[
+  {
+    "id": "memory_mutate",
+    "modulo": "ai-ecosystem-aprendizado",
+    "titulo": "Alterar a Memória curada",
+    "resumo": "Acrescenta, corrige (patch) ou remove entradas da Memória curada (perfil, global ou do Projeto) dentro do orçamento",
+    "descricao": "Altera a Memória curada compartilhada por Claude Code, Antigravity, Codex e Grok Build. Guarde só fatos declarativos e duráveis (preferências, convenções, armadilhas), nunca ordens nem segredos. `scope`: `user` (perfil do usuário, Knowledge/Memoria/USER.md), `memory` (memória global de ambiente, Knowledge/Memoria/MEMORY.md) ou `project` (memória do Projeto; envie `repo` com o caminho absoluto do Repositório ou da pasta de trabalho, ou `project` com o nome da pasta em Projetos/; Repositório sem Projeto ganha Knowledge/Memoria/Repos/<slug>.md sob demanda). `action`: `add` (`content`; duplicata exata é ignorada sem erro), `patch` (`old_text` que aparece uma única vez + `new_text`), `remove` (`old_text` que identifica uma única entrada) ou `operations` (lista de {action, content, old_text, new_text} aplicada em lote atômico: o orçamento vale só para o resultado final). `replace` não existe. Se o resultado passar do orçamento, nada é gravado e a resposta traz as entradas atuais e o excesso exato de caracteres: compacte num único `operations` (patch/remove das entradas antigas + add). Todo texto passa por varredura de prompt injection, Unicode invisível e segredos, e cada mudança vai para o Registro de mutações (dá para desfazer). Mudanças valem a partir da próxima sessão (Snapshot congelado).",
+    "categoria": "aprendizado",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "user",
+            "memory",
+            "project"
+          ],
+          "description": "Escopo: user (perfil), memory (global) ou project (Projeto/Repositório)."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "add",
+            "patch",
+            "remove",
+            "operations"
+          ],
+          "description": "Ação a aplicar."
+        },
+        "content": {
+          "type": "string",
+          "description": "add: texto da entrada nova (pode ter várias linhas)."
+        },
+        "old_text": {
+          "type": "string",
+          "description": "patch: trecho atual que aparece uma única vez; remove: trecho que identifica uma única entrada."
+        },
+        "new_text": {
+          "type": "string",
+          "description": "patch: texto novo no lugar do trecho (\"\" apaga o trecho)."
+        },
+        "operations": {
+          "type": "array",
+          "description": "Lote atômico de operações {action: add|patch|remove, content, old_text, new_text}.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "add",
+                  "patch",
+                  "remove"
+                ]
+              },
+              "content": {
+                "type": "string"
+              },
+              "old_text": {
+                "type": "string"
+              },
+              "new_text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        },
+        "repo": {
+          "type": "string",
+          "description": "project: caminho absoluto do Repositório ou da pasta de trabalho atual."
+        },
+        "project": {
+          "type": "string",
+          "description": "project: nome da pasta do Projeto em Projetos/ (alternativa a repo)."
+        }
+      },
+      "required": [
+        "scope",
+        "action"
+      ]
+    }
+  },
+  {
+    "id": "memory_status",
+    "modulo": "ai-ecosystem-aprendizado",
+    "titulo": "Situação da Memória curada",
+    "resumo": "Mostra o uso do orçamento de cada escopo da Memória curada e, se pedido, as entradas",
+    "descricao": "Mostra, para cada escopo da Memória curada (user, memory e, com `repo` ou `project`, o do Projeto), o arquivo no cofre, os caracteres usados, o orçamento, o percentual e o número de entradas. Com `entries: true`, lista o texto de cada entrada numerada (útil antes de compactar). `scope` limita a um escopo.",
+    "categoria": "aprendizado",
+    "efeito": "leitura",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "user",
+            "memory",
+            "project"
+          ],
+          "description": "Só este escopo (padrão: todos os disponíveis)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Caminho absoluto do Repositório ou da pasta de trabalho, para o escopo project."
+        },
+        "project": {
+          "type": "string",
+          "description": "Nome da pasta do Projeto em Projetos/, para o escopo project."
+        },
+        "entries": {
+          "type": "boolean",
+          "default": false,
+          "description": "Inclui o texto de cada entrada."
+        }
+      }
+    }
+  },
+  {
+    "id": "session_search",
+    "modulo": "ai-ecosystem-aprendizado",
+    "titulo": "Recall episódico: buscar em sessões passadas",
+    "resumo": "Busca decisões e trechos literais de sessões passadas de Claude Code, Antigravity, Codex e Grok Build (índice FTS5, sem LLM)",
+    "descricao": "Recall episódico sobre o histórico estruturado de sessões de todos os agentes (Claude Code, Antigravity, Codex e Grok Build): use para recuperar decisões, comandos e detalhes que não estão na Memória curada. O modo é inferido pelos argumentos: `query` sozinho = discover (sessões que batem, com até 3 trechos cada e prévia de argumentos de ferramenta de 200 caracteres); `query` + `session_id` = search_in_session (mensagens daquela sessão que batem); `session_id` + `around_message_id` = scroll (janela de `window` mensagens antes e depois, padrão 5); sem `query` nem `session_id` = browse (sessões recentes). Filtros: `since`/`until` em ISO (2026-12-01, 2026-12-01T13:00:00Z) ou relativos (30m, 24h, 7d, 2w), `agent` (claude-code, antigravity, codex, grok-build), `project` (nome do Projeto ou trecho do caminho) e `include_automation` (padrão true). Sessões de automações e subagentes vêm sempre depois das interativas. Cortes: 2.000 caracteres por mensagem lida, 1.500 na saída de ferramenta. Segredos chegam redigidos e saídas que tocaram Arquivos sensíveis não são guardadas. A busca procura todos os termos e, sem resultado, qualquer um (`match`: all/any).",
+    "categoria": "aprendizado",
+    "efeito": "leitura",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Termos a buscar (todas as palavras; sem resultado, qualquer uma)."
+        },
+        "session_id": {
+          "type": "string",
+          "description": "Id da sessão (como veio no discover ou no browse)."
+        },
+        "around_message_id": {
+          "type": "integer",
+          "description": "scroll: número da mensagem central (message_id)."
+        },
+        "window": {
+          "type": "integer",
+          "default": 5,
+          "description": "scroll: mensagens antes e depois (máximo 25)."
+        },
+        "agent": {
+          "type": "string",
+          "enum": [
+            "claude-code",
+            "antigravity",
+            "codex",
+            "grok-build"
+          ],
+          "description": "Só sessões deste agente."
+        },
+        "project": {
+          "type": "string",
+          "description": "Só sessões deste Projeto (nome) ou cuja pasta contenha o texto."
+        },
+        "since": {
+          "type": "string",
+          "description": "Desde: ISO (2026-12-01, 2026-12-01T13:00:00Z) ou relativo (30m, 24h, 7d, 2w)."
+        },
+        "until": {
+          "type": "string",
+          "description": "Até: ISO ou relativo."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Máximo de sessões (discover/browse, padrão 10, teto 50) ou de mensagens (search_in_session, padrão 20)."
+        },
+        "include_automation": {
+          "type": "boolean",
+          "default": true,
+          "description": "false tira as sessões de automações e subagentes."
+        }
+      }
+    }
+  },
+  {
+    "id": "skill_manage",
+    "modulo": "ai-ecosystem-aprendizado",
+    "titulo": "Criar e alterar Skills aprendidas",
+    "resumo": "Lê, cria, corrige, grava arquivos e arquiva Skills aprendidas (globais no Cofre ou do Repositório), espelhadas para Claude Code, Antigravity e Codex",
+    "descricao": "Gerencia Skills aprendidas, procedimentos reaproveitáveis mantidos pelo app. Escopo `global` (padrão): fonte em `Knowledge/Skills Aprendidas/<name>/` no Cofre, espelhada de forma atômica, com arquivo-marca de propriedade, para as pastas globais de skills de Claude Code, Antigravity e Codex. Escopo `repo` (com `repo` = caminho absoluto): fonte em `<repo>/.agents/skills/<name>/`, espelhada em `<repo>/.claude/skills/<name>/`. Ações: `read` (lê `path`, padrão SKILL.md, e registra a leitura), `create` (`name`, `description` com no máximo 60 caracteres, `content` = corpo do SKILL.md), `patch` (`old_text` único + `new_text` e/ou nova `description`, em `path`), `write_file` (`path` em references/, templates/, scripts/ ou assets/ + `content`), `remove_file` (`path`) e `archive` (move o pacote inteiro para `.archive/`, recuperável). No `create`, `provenance: \"learn\"` marca a skill criada a pedido do usuário pelo /learn (fica fora da poda automática do Curador); sem ele, a skill é do agente (`agent`) e entra na curadoria (obsoleta após 14 dias sem uso, arquivada após 30). Ler antes de escrever é obrigatório: patch, write_file sobre arquivo existente, remove_file e archive exigem um `read` do mesmo arquivo nesta sessão, e um arquivo que mudou depois da leitura precisa ser lido de novo. Skills manuais (sem a marca do app) nunca são sobrescritas, removidas nem sombreadas. O linter avisa (sem bloquear) sobre formato de registro de incidente (datas, PRs, narrativa), mais de 10 arquivos em references/ e corpo acima de 24 mil caracteres. Segredos são redigidos; toda mutação vai para o Registro de mutações e pode ser desfeita; a telemetria fica no sidecar `.usage.json`, nunca no frontmatter.",
+    "categoria": "aprendizado",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "read",
+            "create",
+            "patch",
+            "write_file",
+            "remove_file",
+            "archive"
+          ],
+          "description": "Ação a executar."
+        },
+        "name": {
+          "type": "string",
+          "description": "Nome da skill: minúsculas, números e hífens (ex.: publicar-release)."
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "global",
+            "repo"
+          ],
+          "default": "global",
+          "description": "global (Cofre, espelhada nos agentes) ou repo (Repositório)."
+        },
+        "repo": {
+          "type": "string",
+          "description": "scope repo: caminho absoluto do Repositório (ou de uma pasta dentro dele)."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "create/patch: quando usar a skill, em até 60 caracteres."
+        },
+        "content": {
+          "type": "string",
+          "description": "create: corpo do SKILL.md em Markdown (com ou sem frontmatter); write_file: conteúdo do arquivo."
+        },
+        "path": {
+          "type": "string",
+          "description": "Arquivo dentro da skill: SKILL.md (padrão) ou references/..., templates/..., scripts/..., assets/...."
+        },
+        "old_text": {
+          "type": "string",
+          "description": "patch: trecho exato e único a trocar."
+        },
+        "new_text": {
+          "type": "string",
+          "description": "patch: texto novo no lugar de old_text."
+        },
+        "provenance": {
+          "type": "string",
+          "enum": [
+            "agent",
+            "learn"
+          ],
+          "default": "agent",
+          "description": "create: `learn` quando a skill nasce do /learn (pedido explícito do usuário); `agent` (padrão) quando o agente cria por conta própria."
+        }
+      },
+      "required": [
+        "action",
+        "name"
+      ]
+    }
+  },
+  {
+    "id": "skill_usage_status",
+    "modulo": "ai-ecosystem-aprendizado",
+    "titulo": "Situação das Skills aprendidas",
+    "resumo": "Lista as Skills aprendidas com telemetria de uso, proveniência, avisos do linter e situação dos espelhos em cada agente",
+    "descricao": "Mostra as Skills aprendidas globais e, com `repo`, as do Repositório: descrição, caminho, número de arquivos, proveniência (`agent`, `learn` ou `manual`), se está sob a curadoria do Curador (`curated`), telemetria (`use_count` observado nos transcripts pelo Recall, `view_count`, `patch_count`, `last_activity_at`, `created_by`, `state` = `ativa`, `obsoleta` ou `arquivada`, `pinned`, `locked`, `absorbed_into`), avisos do linter e a situação do espelho em cada agente (`up_to_date`, `outdated`, `absent` ou `manual_conflict`, quando há uma skill manual com o mesmo nome, que nunca é tocada). Com `include_manual`, lista também as skills manuais das pastas dos agentes, que só o usuário pode adotar no app. Use antes de criar uma skill para conferir se já existe uma parecida.",
+    "categoria": "aprendizado",
+    "efeito": "leitura",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Só esta skill."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Inclui as skills deste Repositório (caminho absoluto)."
+        },
+        "include_archived": {
+          "type": "boolean",
+          "default": false,
+          "description": "Inclui as arquivadas (.archive/)."
+        },
+        "include_manual": {
+          "type": "boolean",
+          "default": false,
+          "description": "Inclui as skills manuais (sem a marca do app) que podem ser adotadas."
+        }
+      }
+    }
+  },
+  {
+    "id": "session_refine",
+    "modulo": "ai-ecosystem-aprendizado",
+    "titulo": "Revisar a sessão em segundo plano",
+    "resumo": "Põe uma sessão na fila do Revisor em segundo plano para aplicar aprendizados duráveis na Memória curada e nas Skills aprendidas (/refine)",
+    "descricao": "Pede ao Revisor em segundo plano do app que revise uma sessão agora, sem bloquear a conversa: o app resume a sessão, roda uma CLI oficial (Claude Code ou Antigravity, pela fila de contas com failover) sem tools de escrita e valida a resposta antes de gravar. Adições e correções seguras entram sozinhas no Registro de mutações (com aviso no sino e desfazer por rodada); remoções e exclusões vão para a fila de Aprovações. Sem argumentos, revisa a sessão mais recente do agente que chamou. Responde só com a sessão que entrou na fila; o resultado chega pelo sino do app.",
+    "categoria": "aprendizado",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "description": "Id da sessão (transcript) a revisar. Sem ele, a mais recente do agente."
+        },
+        "agent": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "antigravity",
+            "codex",
+            "grok"
+          ],
+          "description": "Agente da sessão, quando não é o que chamou."
+        }
+      }
+    }
+  },
+  {
+    "id": "skill_curate",
+    "modulo": "ai-ecosystem-aprendizado",
+    "titulo": "Consolidar Skills aprendidas (prévia)",
+    "resumo": "Pede ao Curador a prévia (dry-run) da consolidação umbrella-building das Skills aprendidas criadas pelo agente (/curate)",
+    "descricao": "Fase 2 do Curador, só sob demanda: o app manda o inventário das Skills aprendidas sob a curadoria (criadas pelo agente ou adotadas, sem as fixadas e travadas) para uma CLI oficial (Claude Code ou Antigravity, pela mesma fila de contas do Revisor, sem tools de escrita) e valida a resposta JSON: grupos de skills estreitas viram uma skill guarda-chuva, cada absorvida exige `absorbed_into` e o pacote (references/, templates/, scripts/, assets/) é copiado para dentro da guarda-chuva. Esta tool só gera a PRÉVIA (dry-run) e não muda nenhuma skill: o plano aparece no app e o usuário aplica (ou descarta) em Aprendizado > Skills & Curador; tudo vai para o Registro de mutações com desfazer por rodada. Responde na hora; o resultado chega pelo sino do app. Se todas as contas falharem, o sino avisa.",
+    "categoria": "aprendizado",
+    "efeito": "cofre",
+    "exposicao": "indice",
+    "kind": "tool",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "Consolida as skills deste Repositório (caminho absoluto) em vez das globais."
+        }
+      }
+    }
+  }
+]

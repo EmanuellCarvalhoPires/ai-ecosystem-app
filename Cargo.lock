@@ -79,6 +79,7 @@ dependencies = [
 name = "ai-ecosystem-app"
 version = "0.2.2"
 dependencies = [
+ "ai-ecosystem-aprendizado",
  "ai-ecosystem-consultas",
  "ai-ecosystem-core",
  "ai-ecosystem-documentos",
@@ -107,6 +108,26 @@ dependencies = [
  "tokio",
  "windows",
  "zip 2.6.1",
+]
+
+[[package]]
+name = "ai-ecosystem-aprendizado"
+version = "0.2.2"
+dependencies = [
+ "ai-ecosystem-core",
+ "ai-ecosystem-logs",
+ "chrono",
+ "hex",
+ "regex",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -143,6 +164,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml_edit 0.25.19+spec-1.1.0",
  "uuid",
  "zeroize",
  "zip 2.6.1",
@@ -198,6 +220,7 @@ dependencies = [
 name = "ai-ecosystem-hook"
 version = "0.2.2"
 dependencies = [
+ "ai-ecosystem-aprendizado",
  "ai-ecosystem-core",
  "ai-ecosystem-scripts",
  "serde_json",
@@ -5746,6 +5769,7 @@ dependencies = [
  "indexmap 2.14.2",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.5",
 ]
 

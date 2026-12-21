@@ -1,0 +1,15 @@
+{
+  "_fixture": {
+    "agente": "Codex",
+    "evento": "SessionStart",
+    "origem": "esquema session-start.command.input embutido no Codex instalado (CLI 0.162.0-alpha.17.2, app desktop) e documentação oficial de hooks; caminhos e ids mascarados",
+    "versao_do_agente": "codex-cli 0.162.0-alpha.17.2"
+  },
+  "session_id": "01a00000-0000-7000-8000-000000000001",
+  "transcript_path": "C:\\Users\\usuario\\.codex\\sessions\\2026\\12\\21\\rollout-2026-12-21T10-00-00-01a00000-0000-7000-8000-000000000001.jsonl",
+  "cwd": "C:\\Users\\usuario\\projeto",
+  "hook_event_name": "SessionStart",
+  "model": "gpt-x",
+  "permission_mode": "default",
+  "source": "startup"
+}

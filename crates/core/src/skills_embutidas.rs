@@ -33,6 +33,15 @@ pub struct SkillEmbutida {
 pub const NOME_SKILL_KANBAN: &str = "trabalhar-com-kanban";
 /// Skill de configuração inicial do cofre (AIE-189 / LANC-4), independente de plugin do Obsidian.
 pub const NOME_SKILL_CONFIGURACAO: &str = "configurar-ai-ecosystem";
+/// Skill `/learn` (AIE-248): captura conversa, pasta, URL ou anotações como Skill aprendida pela
+/// tool `skill_manage` do módulo Aprendizado.
+pub const NOME_SKILL_LEARN: &str = "learn";
+/// Skill `/refine` (AIE-249): pede ao Revisor em segundo plano do módulo Aprendizado que revise a
+/// sessão agora, pela tool `session_refine`.
+pub const NOME_SKILL_REFINE: &str = "refine";
+/// Skill `/curate` (AIE-251): pede ao Curador do módulo Aprendizado a prévia (dry-run) da
+/// consolidação das Skills aprendidas, pela tool `skill_curate`.
+pub const NOME_SKILL_CURATE: &str = "curate";
 
 /// Definição embutida da skill `configurar-ai-ecosystem`.
 pub const SKILL_CONFIGURACAO: SkillEmbutida = SkillEmbutida {
@@ -49,6 +58,21 @@ pub const SKILLS_EMBUTIDAS: &[SkillEmbutida] = &[
         conteudo: include_str!("../recursos/skills/trabalhar-com-kanban/SKILL.md"),
     },
     SKILL_CONFIGURACAO,
+    SkillEmbutida {
+        nome: NOME_SKILL_LEARN,
+        versao: 2,
+        conteudo: include_str!("../recursos/skills/learn/SKILL.md"),
+    },
+    SkillEmbutida {
+        nome: NOME_SKILL_REFINE,
+        versao: 1,
+        conteudo: include_str!("../recursos/skills/refine/SKILL.md"),
+    },
+    SkillEmbutida {
+        nome: NOME_SKILL_CURATE,
+        versao: 1,
+        conteudo: include_str!("../recursos/skills/curate/SKILL.md"),
+    },
 ];
 
 /// Resultado da instalação de uma skill numa pasta de agente.
@@ -67,7 +91,7 @@ pub enum AcaoSkill {
 /// Relatório de uma skill num agente.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelatorioSkillEmbutida {
-    /// Agente de destino ("Claude Code" ou "Antigravity").
+    /// Agente de destino (nome do agente, como "Claude Code" ou "Codex").
     pub agente: &'static str,
     /// Nome da skill.
     pub skill: &'static str,
@@ -94,11 +118,18 @@ pub fn pasta_skills_antigravity(pasta_pessoal: &Path) -> Option<PathBuf> {
 /// Pasta global de skills do Grok Build (Janela de Agentes, pasta de dados `.cursor`), se ele
 /// estiver instalado e o Claude Code não. O Grok Build também lê `~/.claude/skills` (conferido no
 /// código da versão 3.32.25), e gravar nas duas pastas deixaria a mesma skill duas vezes.
+/// Também lê `~/.agents/skills`, a pasta do Codex: com o Codex instalado, a skill já chega por lá.
 pub fn pasta_skills_grok(pasta_pessoal: &Path) -> Option<PathBuf> {
-    if pasta_skills_claude(pasta_pessoal).is_some() {
+    if pasta_skills_claude(pasta_pessoal).is_some() || pasta_skills_codex(pasta_pessoal).is_some() {
         return None;
     }
     pasta_skills_se_instalado(TipoAgente::GrokBuild, pasta_pessoal)
+}
+
+/// Pasta global de skills do Codex (`~/.agents/skills`, ADR 0033), se o Codex estiver instalado
+/// (pasta de dados `~/.codex`).
+pub fn pasta_skills_codex(pasta_pessoal: &Path) -> Option<PathBuf> {
+    pasta_skills_se_instalado(TipoAgente::Codex, pasta_pessoal)
 }
 
 fn ler_versao(marcador: &Path) -> Option<u32> {
@@ -137,6 +168,7 @@ pub fn instalar_todas(pasta_pessoal: &Path) -> Vec<(RelatorioSkillEmbutida, Opti
             TipoAgente::ClaudeCode => pasta_skills_claude(pasta_pessoal),
             TipoAgente::Antigravity => pasta_skills_antigravity(pasta_pessoal),
             TipoAgente::GrokBuild => pasta_skills_grok(pasta_pessoal),
+            TipoAgente::Codex => pasta_skills_codex(pasta_pessoal),
         };
         (tipo.nome(), pasta)
     });
@@ -216,6 +248,61 @@ mod testes {
             assert!(setup.conteudo.contains(trecho), "falta: {trecho}");
         }
         assert!(setup.versao >= 1);
+    }
+
+    #[test]
+    fn skill_learn_embutida_tem_nome_e_conteudo_coerentes() {
+        let learn = SKILLS_EMBUTIDAS
+            .iter()
+            .find(|s| s.nome == NOME_SKILL_LEARN)
+            .unwrap();
+        assert!(learn
+            .conteudo
+            .replace("\r\n", "\n")
+            .starts_with("---\nname: learn\n"));
+        for trecho in [
+            "skill_manage",
+            "skill_usage_status",
+            "60 caracteres",
+            "references/",
+        ] {
+            assert!(learn.conteudo.contains(trecho), "falta: {trecho}");
+        }
+    }
+
+    #[test]
+    fn skill_refine_embutida_aponta_a_tool_do_revisor() {
+        let refine = SKILLS_EMBUTIDAS
+            .iter()
+            .find(|s| s.nome == NOME_SKILL_REFINE)
+            .unwrap();
+        assert!(refine
+            .conteudo
+            .replace("\r\n", "\n")
+            .starts_with("---\nname: refine\n"));
+        for trecho in ["session_refine", "tools_run", "Aprovações"] {
+            assert!(refine.conteudo.contains(trecho), "falta: {trecho}");
+        }
+    }
+
+    #[test]
+    fn skill_curate_embutida_aponta_a_tool_do_curador() {
+        let curate = SKILLS_EMBUTIDAS
+            .iter()
+            .find(|s| s.nome == NOME_SKILL_CURATE)
+            .unwrap();
+        assert!(curate
+            .conteudo
+            .replace("\r\n", "\n")
+            .starts_with("---\nname: curate\n"));
+        for trecho in ["skill_curate", "tools_run", "absorbed_into", "dry-run"] {
+            assert!(curate.conteudo.contains(trecho), "falta: {trecho}");
+        }
+        let learn = SKILLS_EMBUTIDAS
+            .iter()
+            .find(|s| s.nome == NOME_SKILL_LEARN)
+            .unwrap();
+        assert!(learn.conteudo.contains("\"provenance\": \"learn\""));
     }
 
     #[test]
@@ -338,5 +425,22 @@ mod testes {
         let rel = instalar_todas(outro.path());
         assert!(rel.iter().all(|(r, _)| r.agente == "Claude Code"));
         assert!(!outro.path().join(".cursor/skills").exists());
+    }
+
+    #[test]
+    fn codex_recebe_a_skill_em_agents_skills_e_o_grok_nao_duplica() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join(".codex")).unwrap();
+        fs::create_dir_all(tmp.path().join(".cursor")).unwrap();
+        let rel = instalar_todas(tmp.path());
+        assert!(rel
+            .iter()
+            .all(|(r, e)| r.agente == "Codex" && r.acao == AcaoSkill::Instalada && e.is_none()));
+        assert!(tmp
+            .path()
+            .join(".agents/skills/trabalhar-com-kanban/SKILL.md")
+            .is_file());
+        assert!(!tmp.path().join(".codex/skills").exists());
+        assert!(!tmp.path().join(".cursor/skills").exists());
     }
 }

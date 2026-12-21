@@ -1,6 +1,7 @@
 //! Adapter de protocolo de entrada (stdin) e saída (stdout) dos hooks por agente.
 //!
-//! Normaliza o payload JSON específico de Claude Code, Antigravity e Grok Build em [`EntradaHook`]
+//! Normaliza o payload JSON específico de Claude Code, Antigravity, Grok Build e Codex em
+//! [`EntradaHook`]
 //! e serializa [`DecisaoHook`] no envelope JSON exato que cada agente espera.
 
 use std::path::Path;
@@ -13,6 +14,8 @@ pub enum AgenteHook {
     Claude,
     Antigravity,
     Grok,
+    /// OpenAI Codex (`~/.codex/hooks.json`; eventos `SessionStart` e `Stop`, ADR 0033).
+    Codex,
 }
 
 impl AgenteHook {
@@ -22,6 +25,7 @@ impl AgenteHook {
             "claude" => Some(Self::Claude),
             "antigravity" => Some(Self::Antigravity),
             "grok" => Some(Self::Grok),
+            "codex" => Some(Self::Codex),
             _ => None,
         }
     }
@@ -32,6 +36,7 @@ impl AgenteHook {
             Self::Claude => "claude",
             Self::Antigravity => "antigravity",
             Self::Grok => "grok",
+            Self::Codex => "codex",
         }
     }
 }
@@ -60,11 +65,16 @@ impl EventoHook {
             (AgenteHook::Antigravity, "invocacao") => Some(Self::Invocacao),
             (AgenteHook::Antigravity, "inicio") => Some(Self::Inicio),
             (AgenteHook::Antigravity, "configuracao") => Some(Self::Configuracao),
+            // Antigravity: `Stop` (fim do loop de execução), só para o Revisor em segundo plano.
+            (AgenteHook::Antigravity, "log") => Some(Self::Log),
             (AgenteHook::Grok, "pretool") => Some(Self::PreTool),
             (AgenteHook::Grok, "falha") => Some(Self::Falha),
             (AgenteHook::Grok, "log") => Some(Self::Log),
             (AgenteHook::Grok, "inicio") => Some(Self::Inicio),
             (AgenteHook::Grok, "configuracao") => Some(Self::Configuracao),
+            // Codex: início de sessão (`SessionStart`) e fim de turno (`Stop`).
+            (AgenteHook::Codex, "inicio") => Some(Self::Inicio),
+            (AgenteHook::Codex, "log") => Some(Self::Log),
             _ => None,
         }
     }
@@ -178,7 +188,9 @@ pub struct EntradaHook {
 impl EntradaHook {
     /// Normaliza um JSON já parseado para o agente dado.
     pub fn de_json(agente: AgenteHook, bruto: Value) -> Self {
-        let hook_event_name = texto_nao_vazio(&bruto, "hook_event_name");
+        // O Antigravity manda os campos comuns em camelCase (`hookEventName`, `transcriptPath`).
+        let hook_event_name = texto_nao_vazio(&bruto, "hook_event_name")
+            .or_else(|| texto_nao_vazio(&bruto, "hookEventName"));
         let sessao = texto_nao_vazio(&bruto, "session_id")
             .or_else(|| texto_nao_vazio(&bruto, "conversation_id"))
             .or_else(|| texto_nao_vazio(&bruto, "conversationId"));
@@ -188,7 +200,7 @@ impl EntradaHook {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
-            AgenteHook::Claude | AgenteHook::Grok => bruto
+            AgenteHook::Claude | AgenteHook::Grok | AgenteHook::Codex => bruto
                 .get("prompt")
                 .and_then(Value::as_str)
                 .unwrap_or("")
@@ -229,7 +241,7 @@ impl EntradaHook {
                 }
                 pastas
             }
-            AgenteHook::Claude => cwd_bruto.clone().into_iter().collect(),
+            AgenteHook::Claude | AgenteHook::Codex => cwd_bruto.clone().into_iter().collect(),
         };
         let cwd = match agente {
             AgenteHook::Grok => cwd_bruto
@@ -242,7 +254,7 @@ impl EntradaHook {
                 })
                 .map(|c| sem_barra_de_uri(c).to_string()),
             AgenteHook::Antigravity => cwd_bruto.or_else(|| workspaces.first().cloned()),
-            AgenteHook::Claude => cwd_bruto,
+            AgenteHook::Claude | AgenteHook::Codex => cwd_bruto,
         };
         let (tool_name, tool_input) = match agente {
             AgenteHook::Antigravity => {
@@ -254,7 +266,7 @@ impl EntradaHook {
                 let input = tc.and_then(|t| t.get("args")).cloned();
                 (nome, input)
             }
-            AgenteHook::Claude | AgenteHook::Grok => (
+            AgenteHook::Claude | AgenteHook::Grok | AgenteHook::Codex => (
                 bruto
                     .get("tool_name")
                     .and_then(Value::as_str)
@@ -262,7 +274,8 @@ impl EntradaHook {
                 bruto.get("tool_input").cloned(),
             ),
         };
-        let transcript_path = texto_nao_vazio(&bruto, "transcript_path");
+        let transcript_path = texto_nao_vazio(&bruto, "transcript_path")
+            .or_else(|| texto_nao_vazio(&bruto, "transcriptPath"));
         let cursor_version = texto_nao_vazio(&bruto, "cursor_version");
 
         Self {
@@ -317,8 +330,24 @@ pub enum DecisaoHook {
     DicaPretool(String),
 }
 
+/// Envelope `hookSpecificOutput` do Codex para o evento, ou `{}` quando o evento não aceita
+/// contexto adicional. O Codex exige JSON no stdout do `Stop` (texto solto é inválido).
+fn contexto_codex(evento: EventoHook, texto: String) -> String {
+    match evento.nome_claude() {
+        Some(nome @ ("SessionStart" | "UserPromptSubmit")) => json!({
+            "hookSpecificOutput": {
+                "hookEventName": nome,
+                "additionalContext": texto,
+            }
+        })
+        .to_string(),
+        _ => "{}".to_string(),
+    }
+}
+
 /// Serializa uma [`DecisaoHook`] no envelope JSON exato do agente e evento.
-/// `None` significa não imprimir nada no stdout.
+/// `None` significa não imprimir nada no stdout. O Codex sempre recebe um JSON válido (no mínimo
+/// `{}`), que é o que ele espera dos hooks que terminam com código 0.
 pub fn formatar_decisao(
     agente: AgenteHook,
     evento: EventoHook,
@@ -328,8 +357,12 @@ pub fn formatar_decisao(
         DecisaoHook::Liberar => match (agente, evento) {
             (
                 AgenteHook::Antigravity,
-                EventoHook::Inicio | EventoHook::Configuracao | EventoHook::Invocacao,
+                EventoHook::Inicio
+                | EventoHook::Configuracao
+                | EventoHook::Invocacao
+                | EventoHook::Log,
             ) => Some("{}".to_string()),
+            (AgenteHook::Codex, _) => Some("{}".to_string()),
             _ => None,
         },
         DecisaoHook::InjetarContexto(texto) => match agente {
@@ -359,9 +392,12 @@ pub fn formatar_decisao(
                 .to_string(),
                 _ => json!({ "additional_context": texto }).to_string(),
             }),
+            AgenteHook::Codex => Some(contexto_codex(evento, texto)),
         },
         DecisaoHook::Bloquear(texto) => Some(match agente {
-            AgenteHook::Claude => json!({ "decision": "block", "reason": texto }).to_string(),
+            AgenteHook::Claude | AgenteHook::Codex => {
+                json!({ "decision": "block", "reason": texto }).to_string()
+            }
             AgenteHook::Antigravity => json!({
                 "injectSteps": [{ "errorMessage": { "userMessage": texto } }],
                 "terminationBehavior": "terminate",
@@ -383,6 +419,8 @@ pub fn formatar_decisao(
             })
             .to_string(),
             AgenteHook::Grok => json!({ "additional_context": texto }).to_string(),
+            // O Codex não recebe o hook de dicas antes das buscas; se receber, só a mensagem.
+            AgenteHook::Codex => json!({ "systemMessage": texto }).to_string(),
         }),
     }
 }
@@ -468,6 +506,70 @@ mod testes {
         assert_eq!(grok.sessao.as_deref(), Some("g1"));
         assert_eq!(grok.cwd.as_deref(), Some("c:/Cofre"));
         assert_eq!(grok.cursor_version.as_deref(), Some("3.32.25"));
+
+        let codex = EntradaHook::de_json(
+            AgenteHook::Codex,
+            json!({
+                "session_id": "019a-codex",
+                "cwd": r"C:\Cofre",
+                "hook_event_name": "Stop",
+                "transcript_path": r"C:\Users\x\.codex\sessions\2026\12\21\rollout-a.jsonl",
+                "turn_id": "t1",
+                "last_assistant_message": "pronto",
+                "model": "gpt-x",
+                "permission_mode": "default",
+                "stop_hook_active": false
+            }),
+        );
+        assert_eq!(codex.sessao.as_deref(), Some("019a-codex"));
+        assert_eq!(codex.cwd.as_deref(), Some(r"C:\Cofre"));
+        assert_eq!(codex.workspaces, vec![r"C:\Cofre".to_string()]);
+        assert!(codex.transcript_path.is_some());
+        assert!(codex.esta_no_cofre(Path::new(r"C:\Cofre")));
+        assert!(!codex.esta_no_cofre(Path::new(r"C:\Outro")));
+    }
+
+    #[test]
+    fn codex_reconhece_so_inicio_e_log_e_sempre_emite_json() {
+        let codex = AgenteHook::de_arg("codex").unwrap();
+        assert_eq!(codex.id_chat_lateral(), "codex");
+        assert_eq!(
+            EventoHook::de_arg(codex, "inicio"),
+            Some(EventoHook::Inicio)
+        );
+        assert_eq!(EventoHook::de_arg(codex, "log"), Some(EventoHook::Log));
+        assert_eq!(EventoHook::de_arg(codex, "pretool"), None);
+
+        let inicio: Value = serde_json::from_str(
+            &formatar_decisao(
+                codex,
+                EventoHook::Inicio,
+                DecisaoHook::InjetarContexto("memoria".into()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            inicio["hookSpecificOutput"]["hookEventName"],
+            "SessionStart"
+        );
+        assert_eq!(inicio["hookSpecificOutput"]["additionalContext"], "memoria");
+        for evento in [EventoHook::Inicio, EventoHook::Log] {
+            assert_eq!(
+                formatar_decisao(codex, evento, DecisaoHook::Liberar).as_deref(),
+                Some("{}")
+            );
+        }
+        // O `Stop` não aceita contexto adicional: sai `{}` válido.
+        assert_eq!(
+            formatar_decisao(
+                codex,
+                EventoHook::Log,
+                DecisaoHook::InjetarContexto("x".into())
+            )
+            .as_deref(),
+            Some("{}")
+        );
     }
 
     #[test]

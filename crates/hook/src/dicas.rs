@@ -129,6 +129,8 @@ fn alvo_pretool(entrada: &EntradaHook) -> Option<Option<String>> {
             }
             _ => None,
         },
+        // O Codex não tem o hook antes das ferramentas (só início e fim de turno).
+        AgenteHook::Codex => None,
         AgenteHook::Antigravity => {
             if !LEITURA_ANTIGRAVITY.contains(&ferramenta) {
                 return None;
@@ -224,7 +226,7 @@ fn aviso_pretool(entrada: &EntradaHook, ctx: &Contexto) -> Option<String> {
                 "Prefira as tools search, find e get_section do servidor MCP do AI Ecosystem também fora do cofre, passando o caminho absoluto da pasta. Este aviso não bloqueia {sufixo}."
             ),
         },
-        AgenteHook::Antigravity => {
+        AgenteHook::Antigravity | AgenteHook::Codex => {
             if dentro {
                 format!(
                     "Dentro do cofre, prefira as tools search (conteúdo), find (nome de arquivo) e get_section (leitura de trecho) do servidor MCP do AI Ecosystem. Este aviso não bloqueia {sufixo}."
@@ -291,7 +293,7 @@ fn falha_e_do_app(entrada: &EntradaHook, ctx: &Contexto) -> bool {
             lower.starts_with(&format!("mcp__{SERVIDOR_GROK}__"))
                 || lower.starts_with(&format!("{SERVIDOR_GROK}__"))
         }
-        AgenteHook::Antigravity => false,
+        AgenteHook::Antigravity | AgenteHook::Codex => false,
     }
 }
 

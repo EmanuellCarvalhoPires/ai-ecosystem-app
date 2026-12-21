@@ -1,6 +1,7 @@
 //! Integração com os agentes: hook e registro do MCP.
 //!
-//! Tudo aqui mexe em arquivos dos agentes (Claude Code e Antigravity). Por isso toda escrita passa
+//! Tudo aqui mexe em arquivos dos agentes (Claude Code, Antigravity, Grok Build e Codex; o Codex
+//! fica em `integracao_codex`, por usar TOML). Por isso toda escrita passa
 //! por backup antes, gravação atômica e releitura para conferir. Nenhum token vai para erro ou log.
 
 use std::fs;
@@ -72,7 +73,7 @@ pub(crate) fn erro_agente(caminho: &Path, detalhe: impl Into<String>) -> ErroNuc
 }
 
 /// Lê um JSON. Ausente: None. Ilegível ou inválido: erro, sem tocar no arquivo.
-pub(crate) fn ler_json(caminho: &Path) -> Resultado<Option<Value>> {
+pub fn ler_json(caminho: &Path) -> Resultado<Option<Value>> {
     let bytes = match fs::read(caminho) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -87,7 +88,7 @@ pub(crate) fn ler_json(caminho: &Path) -> Resultado<Option<Value>> {
 }
 
 /// Backups existentes de um arquivo, do mais antigo para o mais recente (ordem pelo nome).
-fn backups_do_arquivo(caminho: &Path, pasta_backups: &Path) -> Vec<PathBuf> {
+pub(crate) fn backups_do_arquivo(caminho: &Path, pasta_backups: &Path) -> Vec<PathBuf> {
     let Some(nome) = caminho
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -119,7 +120,7 @@ fn backups_do_arquivo(caminho: &Path, pasta_backups: &Path) -> Vec<PathBuf> {
 }
 
 /// Copia o arquivo para a pasta de backups e mantém só os 5 mais recentes. Arquivo ausente: não faz nada.
-pub(crate) fn fazer_backup(caminho: &Path, pasta_backups: &Path) -> Resultado<()> {
+pub fn fazer_backup(caminho: &Path, pasta_backups: &Path) -> Resultado<()> {
     if !caminho.is_file() {
         return Ok(());
     }
@@ -151,7 +152,7 @@ pub(crate) fn fazer_backup(caminho: &Path, pasta_backups: &Path) -> Resultado<()
 }
 
 /// Grava o JSON de forma atômica, relê e confere. Se não bater, restaura o backup mais recente.
-pub(crate) fn gravar_json(caminho: &Path, valor: &Value, pasta_backups: &Path) -> Resultado<()> {
+pub fn gravar_json(caminho: &Path, valor: &Value, pasta_backups: &Path) -> Resultado<()> {
     let bytes = serde_json::to_vec_pretty(valor)
         .map_err(|e| erro_agente(caminho, format!("não consegui montar o JSON: {e}")))?;
     gravar_atomico(caminho, &bytes)?;
@@ -597,7 +598,9 @@ pub fn caminho_hooks_antigravity(pasta_pessoal: &Path) -> PathBuf {
 
 /// Instala o hook do app no hooks.json do Antigravity, sem mexer nas outras chaves.
 ///
-/// Um `SessionStart` que já esteja na chave do app (hook de início) é preservado.
+/// Um `SessionStart` que já esteja na chave do app (hook de início) é preservado. O `Stop` (fim
+/// do loop de execução) só grava o evento leve do Revisor em segundo plano (AIE-249) e responde
+/// `{}`, que deixa o agente parar.
 pub fn instalar_hook_antigravity(
     arquivo: &Path,
     exe: &Path,
@@ -621,6 +624,11 @@ pub fn instalar_hook_antigravity(
         "PreInvocation": [{
             "type": "command",
             "command": format!("\"{exe_texto}\" antigravity invocacao"),
+            "timeout": 5
+        }],
+        "Stop": [{
+            "type": "command",
+            "command": format!("\"{exe_texto}\" antigravity log"),
             "timeout": 5
         }]
     });
@@ -948,12 +956,12 @@ pub struct EntradaMcp {
     pub aponta_para: AlvoMcp,
 }
 
-fn url_do_servico(porta: u16) -> String {
+pub(crate) fn url_do_servico(porta: u16) -> String {
     format!("http://127.0.0.1:{porta}/mcp")
 }
 
 /// Compara a URL com a do app, sem diferenciar maiúsculas nem a barra final.
-fn alvo_da_url(url: &str, porta_app: u16) -> AlvoMcp {
+pub(crate) fn alvo_da_url(url: &str, porta_app: u16) -> AlvoMcp {
     let normalizada = url.trim().trim_end_matches('/').to_lowercase();
     if normalizada == format!("http://127.0.0.1:{porta_app}/mcp")
         || normalizada == format!("http://localhost:{porta_app}/mcp")
@@ -975,6 +983,9 @@ pub fn listar_entradas(
     arquivo: &Path,
     porta_app: u16,
 ) -> Resultado<Vec<EntradaMcp>> {
+    if tipo == TipoAgente::Codex {
+        return crate::integracao_codex::listar_entradas_codex(arquivo, porta_app);
+    }
     let Some(raiz) = ler_json(arquivo)? else {
         return Ok(Vec::new());
     };
@@ -1042,7 +1053,7 @@ pub fn registrar_json(
             let nova = match tipo {
                 // O Claude Code exige o tipo de transporte explícito para servidores por URL.
                 TipoAgente::ClaudeCode => json!({ "type": "http" }),
-                TipoAgente::Antigravity | TipoAgente::GrokBuild => json!({}),
+                TipoAgente::Antigravity | TipoAgente::GrokBuild | TipoAgente::Codex => json!({}),
             };
             mapa.insert(NOME_ENTRADA_GROK.to_string(), nova);
         }
@@ -1075,6 +1086,9 @@ pub fn remover_registro_json(
     porta_app: u16,
     pasta_backups: &Path,
 ) -> Resultado<Vec<String>> {
+    if tipo == TipoAgente::Codex {
+        return crate::integracao_codex::remover_registro_codex(arquivo, porta_app, pasta_backups);
+    }
     let (mut raiz, nomes) = carregar_para_troca(tipo, arquivo, porta_app, &[AlvoMcp::App])?;
     if let Some(mapa) = raiz.get_mut("mcpServers").and_then(Value::as_object_mut) {
         for nome in &nomes {
@@ -1161,6 +1175,7 @@ fn aplicar_troca(
 
 /// Conecta o agente ao app com o token do app: atualiza as entradas que já estão no
 /// app e, sem nenhuma, cria a entrada `ai-ecosystem` do zero (e o arquivo, se não existir).
+/// O Codex usa o `config.toml` (`integracao_codex`); os demais, o JSON do agente.
 pub fn apontar_para_app(
     tipo: TipoAgente,
     arquivo: &Path,
@@ -1168,6 +1183,14 @@ pub fn apontar_para_app(
     token_app: &str,
     pasta_backups: &Path,
 ) -> Resultado<Vec<String>> {
+    if tipo == TipoAgente::Codex {
+        return crate::integracao_codex::registrar_codex(
+            arquivo,
+            porta_app,
+            token_app,
+            pasta_backups,
+        );
+    }
     registrar_json(tipo, arquivo, porta_app, token_app, pasta_backups)
 }
 

@@ -166,11 +166,13 @@ describe("conexão de agentes em 1 clique no assistente (LANC-5)", () => {
     expect(tipoDoAgente("Claude Code")).toBe("claude-code");
     expect(tipoDoAgente("Antigravity")).toBe("antigravity");
     expect(tipoDoAgente("Grok Build")).toBe("grok-build");
+    expect(tipoDoAgente("Codex")).toBe("codex");
     expect(tipoDoAgente("Outro")).toBeNull();
     expect(selecaoInicialAgentes(agentes)).toEqual({
       "claude-code": true,
       antigravity: true,
       "grok-build": false,
+      codex: false,
     });
   });
 
@@ -178,7 +180,7 @@ describe("conexão de agentes em 1 clique no assistente (LANC-5)", () => {
     const chamadas: string[] = [];
     const res = await conectarAgentesSelecionados(
       agentes,
-      { "claude-code": true, antigravity: true, "grok-build": true },
+      { "claude-code": true, antigravity: true, "grok-build": true, codex: false },
       {
         conectarMcp: async (tipo) => {
           chamadas.push(`mcp:${tipo}`);

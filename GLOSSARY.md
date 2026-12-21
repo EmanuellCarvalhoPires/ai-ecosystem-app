@@ -61,3 +61,43 @@ _Avoid_: Palpite
 **Grupo de candidatos**:
 O papel esperado de um **Arquivo candidato** no pedido: **editar**, **ler como referência** ou **teste**.
 _Avoid_: Categoria, tipo
+
+### Aprendizado e memória
+
+**Aprendizado**:
+O **Módulo nativo** do Core que mantém a **Memória curada**, o **Recall episódico**, as **Skills aprendidas**, o **Revisor em segundo plano**, o **Curador** e o **Registro de mutações**, compartilhados entre Antigravity, Claude Code, Codex e Grok Build, sem agente nem LLM local (ADRs 0031 a 0033).
+_Avoid_: Módulo opcional de memória, agente de aprendizado
+
+**Memória curada**:
+Conjunto enxuto e limitado por orçamento de fatos declarativos duráveis sobre o usuário, o ambiente global e cada **Projeto**, mantido como fonte única da verdade entre todos os agentes.
+_Avoid_: Auto memory, notas soltas, contexto bruto
+
+**Snapshot congelado**:
+Cópia fixa da **Memória curada** injetada uma única vez no início de uma sessão para preservar o cache de prompt; alterações feitas durante a sessão só entram em vigor na próxima.
+_Avoid_: Contexto dinâmico, memória ao vivo
+
+**Recall episódico**:
+Busca sob demanda sobre o histórico estruturado de sessões passadas de todos os agentes para recuperar decisões e detalhes que não cabem na **Memória curada**.
+_Avoid_: Resumo de chat, memória de longo prazo
+
+**Skill aprendida**:
+Procedimento reutilizável por classe de tarefa, estruturado em regras diretas e referências temáticas opcionais, gerado ou refinado a partir da experiência real e sincronizado entre os agentes instalados.
+_Avoid_: Prompt salvo, log de incidente, macro
+
+**Revisor em segundo plano**:
+Processo assíncrono que avalia sessões com atividade acumulada ou encerradas para propor e aplicar atualizações na **Memória curada** e em **Skills aprendidas** sem bloquear a conversa ativa.
+_Avoid_: Agente local, daemon de IA, cron de resumo
+
+**Curador**:
+Rotina de manutenção do ciclo de vida das **Skills aprendidas** que transita skills sem uso para obsoletas ou arquivadas de forma recuperável e, sob demanda, consolida skills estreitas em skills guarda-chuva.
+_Avoid_: Faxineiro, limpador automático
+
+**Registro de mutações**:
+Histórico somente-adição de cada criação, edição, arquivamento ou remoção em **Memória curada** ou **Skills aprendidas**, guardando o estado anterior para desfazer em um clique.
+_Avoid_: Log de texto, backup manual
+
+### Captura de página
+
+**Captura de página**:
+Imagem gerada pela renderização isolada de uma URL web por um **Módulo nativo**, entregue aos agentes de IA sem capturar o monitor ou janelas do usuário.
+_Avoid_: Print, screenshot de tela, foto da tela

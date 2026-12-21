@@ -1,0 +1,32 @@
+[package]
+name = "ai-ecosystem-aprendizado"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "ai_ecosystem_aprendizado"
+
+[features]
+# `recall`: leitores de transcripts do `crates/logs` para o Recall episódico. O binário de hooks
+# desliga a feature para não carregar os leitores (só usa o Snapshot congelado).
+default = ["recall"]
+recall = ["dep:ai-ecosystem-logs"]
+
+[dependencies]
+ai-ecosystem-core = { path = "../core" }
+ai-ecosystem-logs = { path = "../logs", optional = true }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+hex.workspace = true
+regex = "1"
+
+[dev-dependencies]
+tempfile = "3"
+reqwest.workspace = true

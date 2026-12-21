@@ -15,6 +15,8 @@ pub enum Agente {
     Gemini,
     /// Grok Build (janela de agentes).
     Grok,
+    /// OpenAI Codex (ADR 0033).
+    Codex,
 }
 
 impl Agente {
@@ -23,6 +25,7 @@ impl Agente {
             Agente::Claude => "claude",
             Agente::Gemini => "gemini",
             Agente::Grok => "grok",
+            Agente::Codex => "codex",
         }
     }
 }

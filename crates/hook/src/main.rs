@@ -2,13 +2,13 @@
 //! contexto.
 //! Uso: ai-ecosystem-hook claude pretool | claude falha | claude log | claude inicio
 //! | claude configuracao | antigravity pretool | antigravity invocacao | antigravity inicio
-//! | antigravity configuracao | grok pretool | grok falha | grok log | grok inicio
-//! | grok configuracao (JSON do agente no stdin)
+//! | antigravity configuracao | antigravity log | grok pretool | grok falha | grok log | grok inicio
+//! | grok configuracao | codex inicio | codex log (JSON do agente no stdin)
 //! | configuracao concluir | configuracao ativar | configuracao situacao
 //! | modulo situacao|concluir|ativar <id> (linha de comando).
 //! O evento `pretool` (AIE-222) também sugere a `code_search` quando a busca está num repositório
 //! com grafo de código, uma vez por sessão e repositório (`codigo`); só avisa.
-//! O evento `inicio` (SessionStart) sincroniza as skills do cofre e injeta o perfil "Sobre mim".
+//! O evento `inicio` (SessionStart) injeta o Snapshot congelado da Memória curada e, no cofre, sincroniza as skills.
 //! Exceção única ao "nunca bloqueia": o evento `configuracao` (AIE-55, ADR 0018) barra os pedidos
 //! num cofre ainda não configurado até a IA conduzir o questionário de configuração inicial.
 //! O Grok Build (Janela de Agentes, fork do Cursor) também roda os hooks do Claude Code dos
@@ -115,6 +115,8 @@ fn executar_inicio(agente: AgenteHook, bruto: &[u8]) {
     })
     .ok()
     .flatten();
+    // O Codex espera JSON válido mesmo quando o hook não injeta nada (falha aberta: `{}`).
+    let decisao = decisao.or((agente == AgenteHook::Codex).then_some(DecisaoHook::Liberar));
     if let Some(decisao) = decisao {
         emitir_saida(agente, EventoHook::Inicio, decisao);
     }
@@ -399,6 +401,9 @@ fn main() {
         return;
     }
     let Some(entrada) = EntradaHook::de_bytes(agente, &bruto) else {
+        if agente == AgenteHook::Codex {
+            emitir_saida(agente, evento, DecisaoHook::Liberar);
+        }
         return;
     };
     if agente == AgenteHook::Claude && claude_pelo_grok_entrada(Some(&entrada)) {
@@ -406,6 +411,11 @@ fn main() {
     }
     if evento == EventoHook::Log {
         log::executar(&entrada, &pastas::pasta_dados_leitura());
+        if matches!(agente, AgenteHook::Codex | AgenteHook::Antigravity) {
+            // O `Stop` do Codex exige JSON no stdout quando o hook termina com código 0; no
+            // Antigravity, `{}` (sem `decision: "continue"`) deixa o agente parar.
+            emitir_saida(agente, evento, DecisaoHook::Liberar);
+        }
         return;
     }
     executar_evento_contexto(evento, &entrada);

@@ -21,6 +21,7 @@ pub mod erros;
 pub mod escrita;
 pub mod indice_tools;
 pub mod integracao;
+pub mod integracao_codex;
 pub mod mcp;
 pub mod modulos_opcionais;
 pub mod nativos;

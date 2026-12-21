@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 
 use crate::antigravity_sync::{homes_antigravity, sincronizar_antigravity};
 use crate::checkpoints::Checkpoints;
+use crate::codex::{pasta_sessoes_codex, sincronizar_codex, AlvoCodex};
 use crate::grok::{pasta_projetos_grok, sincronizar_grok, AlvoGrok};
 use crate::motor::{
     ConfigMotor, EventoMotor, Motor, OpcoesSync, RelatorioReconciliacao, StatusSync,
@@ -465,6 +466,22 @@ fn tratar_comando(cmd: ComandoTrabalho, ctx: &ContextoTrabalhador) -> bool {
                     let _ = sincronizar_grok(
                         &ctx.motor,
                         &pasta_projetos_grok(&ctx.pasta_pessoal),
+                        OpcoesSync::default(),
+                        Some(&alvo),
+                    );
+                    continue;
+                }
+                // O transcript do Codex também tem formato próprio (ADR 0033). As sessões do
+                // Codex entram só pelos eventos do hook (`Stop`), sem varrer o histórico inteiro.
+                if ev.agente.as_deref() == Some("codex") {
+                    let alvo = AlvoCodex {
+                        id: ev.sessao.clone(),
+                        cwd: ev.cwd.clone(),
+                        transcript: ev.transcript_path.as_deref().map(PathBuf::from),
+                    };
+                    let _ = sincronizar_codex(
+                        &ctx.motor,
+                        &pasta_sessoes_codex(&ctx.pasta_pessoal),
                         OpcoesSync::default(),
                         Some(&alvo),
                     );

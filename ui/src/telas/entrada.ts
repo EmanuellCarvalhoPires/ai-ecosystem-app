@@ -14,6 +14,7 @@ export function tipoDoAgente(nome: string): TipoAgente | null {
   if (nome === "Claude Code") return "claude-code";
   if (nome === "Antigravity") return "antigravity";
   if (nome === "Grok Build") return "grok-build";
+  if (nome === "Codex") return "codex";
   return null;
 }
 
@@ -23,6 +24,7 @@ export function selecaoInicialAgentes(agentes: Agente[]): Record<TipoAgente, boo
     "claude-code": false,
     antigravity: false,
     "grok-build": false,
+    codex: false,
   };
   for (const a of agentes) {
     const tipo = tipoDoAgente(a.nome);

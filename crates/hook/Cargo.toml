@@ -9,6 +9,7 @@ name = "ai-ecosystem-hook"
 path = "src/main.rs"
 
 [dependencies]
+ai-ecosystem-aprendizado = { path = "../aprendizado", default-features = false }
 ai-ecosystem-core = { path = "../core" }
 ai-ecosystem-scripts = { path = "../scripts" }
 serde_json.workspace = true

@@ -16,6 +16,7 @@ use crate::config::{
 use crate::descoberta::{self, ArquivoDescoberta};
 use crate::erros::{ErroNucleo, Resultado};
 use crate::integracao::{self, SaudeAgente, TipoAgente};
+use crate::integracao_codex;
 use crate::mcp::Despachante;
 use crate::modulos_opcionais::{CapacidadesCore, HostModulos};
 use crate::nativos::{
@@ -671,6 +672,10 @@ impl Servico {
                     &integracao::caminho_hooks_grok(pasta_pessoal),
                     exe_hook,
                 )),
+                (TipoAgente::Codex, _) => Some(integracao_codex::situacao_hooks_codex(
+                    &integracao_codex::caminho_hooks_codex(pasta_pessoal),
+                    exe_hook,
+                )),
                 _ => None,
             };
             saude.push(SaudeAgente {
@@ -713,7 +718,8 @@ impl Servico {
         Ok(nomes)
     }
 
-    /// Instala o hook nativo do agente (Claude Code: settings do cofre; Antigravity: hooks.json).
+    /// Instala o hook nativo do agente (Claude Code: settings do cofre; Antigravity, Grok Build e
+    /// Codex: o hooks.json de cada um).
     pub fn instalar_hook(
         &self,
         tipo: TipoAgente,
@@ -736,6 +742,11 @@ impl Servico {
                 exe_hook,
                 &backups,
             ),
+            TipoAgente::Codex => integracao_codex::instalar_hooks_codex(
+                &integracao_codex::caminho_hooks_codex(pasta_pessoal),
+                exe_hook,
+                &backups,
+            ),
         }
     }
 
@@ -753,6 +764,10 @@ impl Servico {
             ),
             TipoAgente::GrokBuild => integracao::remover_hooks_grok(
                 &integracao::caminho_hooks_grok(pasta_pessoal),
+                &backups,
+            ),
+            TipoAgente::Codex => integracao_codex::remover_hooks_codex(
+                &integracao_codex::caminho_hooks_codex(pasta_pessoal),
                 &backups,
             ),
         }

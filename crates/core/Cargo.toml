@@ -30,6 +30,8 @@ chacha20poly1305.workspace = true
 zeroize = { version = "1", features = ["derive"] }
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 regex = "1"
+# Edição do `config.toml` do Codex preservando comentários e formatação (ADR 0033).
+toml_edit = "0.25"
 
 [dev-dependencies]
 reqwest.workspace = true

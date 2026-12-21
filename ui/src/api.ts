@@ -158,7 +158,7 @@ export interface ClienteResumo {
   dica: string;
   criado_em: string;
 }
-export type TipoAgente = "claude-code" | "antigravity" | "grok-build";
+export type TipoAgente = "claude-code" | "antigravity" | "grok-build" | "codex";
 export interface SaudeAgente {
   agente: TipoAgente;
   nome: string;
@@ -1177,4 +1177,604 @@ export function salvarPreferenciasSistema(
     verificarAtualizacoesAoAbrir,
     modoDesenvolvedor,
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Módulo Aprendizado (AIE-246 a AIE-250): Memória curada, Registro de mutações, Fonte Única da
+// Verdade e Revisor em segundo plano. Os nomes dos campos seguem o JSON do Rust.
+// ---------------------------------------------------------------------------------------------
+
+/** Escopo da Memória curada: perfil (`USER.md`), global (`MEMORY.md`) ou Projeto/Repositório. */
+export type EscopoMemoria = "user" | "memory" | "project";
+
+export interface AlvoMemoria {
+  escopo: "usuario" | "global" | "projeto";
+  relativo: string;
+  projeto?: string;
+  repositorio?: string;
+  sob_demanda: boolean;
+}
+
+export interface EntradaMemoria {
+  indice: number;
+  caracteres: number;
+  texto: string;
+}
+
+export interface UsoOrcamento {
+  caracteres: number;
+  orcamento: number;
+  percentual: number;
+  entradas: number;
+}
+
+export interface EstadoEscopoMemoria extends UsoOrcamento {
+  escopo: EscopoMemoria;
+  alvo: AlvoMemoria;
+  existe: boolean;
+  lista?: EntradaMemoria[];
+}
+
+export interface MemoriaProjeto extends UsoOrcamento {
+  relativo: string;
+  projeto?: string;
+  repositorio?: string;
+}
+
+export interface OrcamentosMemoria {
+  usuario: number;
+  global: number;
+  projeto: number;
+}
+
+/** Operação da Memória curada (mesmo formato da tool `memory_mutate`). */
+export type OperacaoMemoria =
+  | { action: "add"; content: string }
+  | { action: "patch"; old_text: string; new_text: string }
+  | { action: "remove"; old_text: string };
+
+export type ResultadoMutacaoMemoria =
+  | ({
+      resultado: "aplicada";
+      alvo: string;
+      aplicadas: string[];
+      ignoradas: string[];
+      segredos_redigidos: boolean;
+      registro: string;
+    } & UsoOrcamento)
+  | ({ resultado: "sem_mudanca"; alvo: string; ignoradas: string[] } & UsoOrcamento)
+  | {
+      resultado: "estouro";
+      alvo: string;
+      orcamento: number;
+      caracteres_resultantes: number;
+      excesso: number;
+      entradas_atuais: EntradaMemoria[];
+    };
+
+export interface FonteMigracao {
+  relativo: string;
+  entradas: number;
+}
+
+export interface PreviaMigracao {
+  pasta_perfil: string | null;
+  fontes: FonteMigracao[];
+  selecionadas: string[];
+  excedentes: string[];
+  recusadas: number;
+  duplicadas: number;
+  caracteres_atuais: number;
+  caracteres_finais: number;
+  orcamento: number;
+}
+
+export interface SituacaoAgenteSsot {
+  instalado: boolean;
+  ligado: boolean;
+  arquivo: string;
+}
+
+export interface SituacaoSsot {
+  claude: SituacaoAgenteSsot;
+  codex: SituacaoAgenteSsot;
+}
+
+export interface RelatorioSsot {
+  claude: string;
+  codex: string;
+  situacao: SituacaoSsot;
+}
+
+/** Uma linha do Registro de mutações. */
+export interface EntradaMutacao {
+  id: string;
+  momento: string;
+  origem: string;
+  tipo_alvo: string;
+  alvo: string;
+  acao: string;
+  resumo: string;
+  rodada?: string;
+  hash_antes: string | null;
+  hash_depois: string | null;
+  desfaz?: string;
+  captura?: string;
+}
+
+export interface ResultadoDesfazer {
+  entrada: EntradaMutacao;
+  conflitos: string[];
+}
+
+export interface DetalheMutacao {
+  entrada: EntradaMutacao;
+  antes: string | null;
+  depois: string | null;
+  binario: boolean;
+  cortado: boolean;
+}
+
+/** Conta da fila do Revisor em segundo plano (AIE-249). */
+export interface ContaCli {
+  id: string;
+  cli: "claude" | "antigravity";
+  rotulo: string;
+  apelido?: string | null;
+  perfil?: string | null;
+  modelo?: string | null;
+  esforco?: string | null;
+  ativa: boolean;
+}
+
+export interface ConfigRevisor {
+  ligado: boolean;
+  janela_ociosidade_seg: number;
+  teto_espera_seg: number;
+  limiar_turnos: number;
+  limiar_ferramentas: number;
+  minimo_turnos_fim_sessao: number;
+  intervalo_seg: number;
+  timeout_cli_seg: number;
+  contas: ContaCli[];
+}
+
+export interface ItemFilaRevisor {
+  agente: string;
+  sessao: string;
+  cwd: string | null;
+  transcript_path: string | null;
+  primeiro_em: string;
+  ultimo_em: string;
+  turnos: number;
+  ferramentas: number;
+  fim_sessao: boolean;
+  manual: boolean;
+}
+
+export interface TentativaRevisor {
+  conta: string;
+  resultado: "ok" | "indisponivel" | "cota" | "erro";
+  detalhe?: string;
+}
+
+export interface RecusaRevisor {
+  item: string;
+  motivo: string;
+}
+
+export interface RelatorioRodada {
+  rodada: string;
+  momento: string;
+  agente: string;
+  sessao: string;
+  motivo: string;
+  conta?: string;
+  tentativas: TentativaRevisor[];
+  aplicadas: string[];
+  mutacoes: string[];
+  pendentes: string[];
+  recusadas: RecusaRevisor[];
+  erro?: string;
+  resumo?: string;
+  esgotou: boolean;
+}
+
+export interface RelatorioCiclo {
+  itens: number;
+  descartados: number;
+  esperando: number;
+  rodadas: RelatorioRodada[];
+}
+
+export interface PendenteRevisor {
+  id: string;
+  criado_em: string;
+  rodada: string;
+  agente: string;
+  sessao: string;
+  alvo: string;
+  resumo: string;
+  motivo: string;
+  hash_alvo: string;
+  /** Operação guardada até a decisão (memória ou skill). */
+  operacao: Record<string, unknown>;
+}
+
+export interface EstadoRevisor {
+  ligado: boolean;
+  rodando: boolean;
+  segundo_plano: boolean;
+  pausado_ate?: string;
+  fila: ItemFilaRevisor[];
+  pendentes: PendenteRevisor[];
+  ultima_rodada?: RelatorioRodada;
+  contas: ContaCli[];
+}
+
+export interface ContasDisponiveis {
+  claude_instalado: boolean;
+  antigravity_instalado: boolean;
+  antigravity_perfis: boolean;
+  cofre_travado: boolean;
+  tokens_claude: string[];
+}
+
+export function aprendizadoEstadoMemoria(opcoes?: {
+  repo?: string;
+  projeto?: string;
+  entradas?: boolean;
+}): Promise<EstadoEscopoMemoria[]> {
+  return invoke<EstadoEscopoMemoria[]>("aprendizado_estado_memoria", {
+    repo: opcoes?.repo ?? null,
+    projeto: opcoes?.projeto ?? null,
+    entradas: opcoes?.entradas ?? false,
+  });
+}
+
+export function aprendizadoMemoriasProjetos(): Promise<MemoriaProjeto[]> {
+  return invoke<MemoriaProjeto[]>("aprendizado_memorias_projetos");
+}
+
+export function aprendizadoEstadoArquivoMemoria(relativo: string): Promise<EstadoEscopoMemoria> {
+  return invoke<EstadoEscopoMemoria>("aprendizado_estado_arquivo_memoria", { relativo });
+}
+
+export function aprendizadoMutarMemoria(
+  relativo: string,
+  operacoes: OperacaoMemoria[],
+): Promise<ResultadoMutacaoMemoria> {
+  return invoke<ResultadoMutacaoMemoria>("aprendizado_mutar_memoria", { relativo, operacoes });
+}
+
+export function aprendizadoOrcamentos(): Promise<OrcamentosMemoria> {
+  return invoke<OrcamentosMemoria>("aprendizado_orcamentos");
+}
+
+export function aprendizadoDefinirOrcamentos(orcamentos: OrcamentosMemoria): Promise<OrcamentosMemoria> {
+  return invoke<OrcamentosMemoria>("aprendizado_definir_orcamentos", { orcamentos });
+}
+
+export function aprendizadoPreviaMigracao(): Promise<PreviaMigracao> {
+  return invoke<PreviaMigracao>("aprendizado_previa_migracao");
+}
+
+export function aprendizadoAplicarMigracao(selecao?: string[]): Promise<ResultadoMutacaoMemoria> {
+  return invoke<ResultadoMutacaoMemoria>("aprendizado_aplicar_migracao", { selecao: selecao ?? null });
+}
+
+export function aprendizadoSituacaoSsot(): Promise<SituacaoSsot> {
+  return invoke<SituacaoSsot>("aprendizado_situacao_ssot");
+}
+
+export function aprendizadoDefinirSsot(ligar: boolean): Promise<RelatorioSsot> {
+  return invoke<RelatorioSsot>("aprendizado_definir_ssot", { ligar });
+}
+
+export function aprendizadoHistorico(): Promise<EntradaMutacao[]> {
+  return invoke<EntradaMutacao[]>("aprendizado_historico");
+}
+
+export function aprendizadoDetalheMutacao(id: string): Promise<DetalheMutacao> {
+  return invoke<DetalheMutacao>("aprendizado_detalhe_mutacao", { id });
+}
+
+export function aprendizadoDesfazer(id: string): Promise<ResultadoDesfazer> {
+  return invoke<ResultadoDesfazer>("aprendizado_desfazer", { id });
+}
+
+export function aprendizadoDesfazerRodada(rodada: string): Promise<ResultadoDesfazer[]> {
+  return invoke<ResultadoDesfazer[]>("aprendizado_desfazer_rodada", { rodada });
+}
+
+export function aprendizadoConfigRevisor(): Promise<ConfigRevisor> {
+  return invoke<ConfigRevisor>("aprendizado_config_revisor");
+}
+
+export function aprendizadoDefinirConfigRevisor(config: ConfigRevisor): Promise<ConfigRevisor> {
+  return invoke<ConfigRevisor>("aprendizado_definir_config_revisor", { config });
+}
+
+export function aprendizadoEstadoRevisor(): Promise<EstadoRevisor> {
+  return invoke<EstadoRevisor>("aprendizado_estado_revisor");
+}
+
+export function aprendizadoRevisarAgora(agente?: string, sessao?: string): Promise<RelatorioCiclo> {
+  return invoke<RelatorioCiclo>("aprendizado_revisar_agora", {
+    agente: agente ?? null,
+    sessao: sessao ?? null,
+  });
+}
+
+export function aprendizadoRodadasRevisor(limite?: number): Promise<RelatorioRodada[]> {
+  return invoke<RelatorioRodada[]>("aprendizado_rodadas_revisor", { limite: limite ?? null });
+}
+
+export function aprendizadoContasDisponiveis(): Promise<ContasDisponiveis> {
+  return invoke<ContasDisponiveis>("aprendizado_contas_disponiveis");
+}
+
+/** Telemetria sidecar de uma Skill aprendida (`.usage.json`). */
+export interface TelemetriaSkill {
+  use_count: number;
+  view_count: number;
+  patch_count: number;
+  last_activity_at: string | null;
+  created_by: string | null;
+  created_at: string | null;
+  /** `ativa`, `obsoleta` ou `arquivada` (AIE-251). */
+  state: string;
+  pinned: boolean;
+  locked: boolean;
+  /** `agent`, `learn` ou `manual` (AIE-251). */
+  provenance?: string | null;
+  adopted_at?: string | null;
+  adopted_from?: string | null;
+  stale_since?: string | null;
+  archived_at?: string | null;
+  absorbed_into?: string | null;
+  restored_at?: string | null;
+}
+
+/** Situação do espelho de uma skill num agente. */
+export interface SituacaoEspelho {
+  agent: string;
+  path: string;
+  status: "created" | "updated" | "up_to_date" | "removed" | "absent" | "manual_conflict" | "error" | string;
+  detail?: string;
+}
+
+export interface StatusSkill {
+  name: string;
+  /** Nome da pasta (nas arquivadas, o que se passa para restaurar). */
+  folder?: string;
+  scope: string;
+  /** `agent`, `learn` ou `manual`. */
+  provenance?: string;
+  /** Sob a curadoria do Curador (do agente ou adotada). */
+  curated?: boolean;
+  archived?: boolean;
+  /** Skill manual (sem a marca do app) que pode ser adotada. */
+  manual?: boolean;
+  /** Pasta de agente onde a skill manual está. */
+  origin_agent?: string | null;
+  repo?: string;
+  description: string | null;
+  path: string;
+  files: number;
+  telemetry: TelemetriaSkill;
+  mirrors: SituacaoEspelho[];
+  warnings: string[];
+}
+
+export interface EstadoRecall {
+  banco: string;
+  sessoes: number;
+  mensagens: number;
+  ultima_varredura: string | null;
+  indexando: boolean;
+  segundo_plano: boolean;
+}
+
+export interface RelatorioIndexacao {
+  sessoes_vistas: number;
+  sessoes_indexadas: number;
+  sem_mudanca: number;
+  mensagens_gravadas: number;
+  erros: string[];
+  duracao_ms: number;
+}
+
+export function aprendizadoEstadoSkills(repo?: string, arquivadas?: boolean, manuais?: boolean): Promise<StatusSkill[]> {
+  return invoke<StatusSkill[]>("aprendizado_estado_skills", {
+    repo: repo ?? null,
+    arquivadas: arquivadas ?? null,
+    manuais: manuais ?? null,
+  });
+}
+
+/** Resultado das ações de ciclo de vida de uma skill (adotar, arquivar, restaurar). */
+export interface ResultadoCicloSkill {
+  ok: boolean;
+  action: string;
+  skill: string;
+  scope: string;
+  path?: string;
+  archived_to?: string;
+  mutations: string[];
+  mirrors?: SituacaoEspelho[];
+}
+
+/** AIE-251: adota uma skill manual (ou do /learn) para a curadoria. */
+export function aprendizadoAdotarSkill(nome: string, repo?: string): Promise<ResultadoCicloSkill> {
+  return invoke<ResultadoCicloSkill>("aprendizado_adotar_skill", { nome, repo: repo ?? null });
+}
+
+/** AIE-251: arquiva uma Skill aprendida em `.archive/` (recuperável). */
+export function aprendizadoArquivarSkill(nome: string, repo?: string): Promise<ResultadoCicloSkill> {
+  return invoke<ResultadoCicloSkill>("aprendizado_arquivar_skill", { nome, repo: repo ?? null });
+}
+
+/** AIE-251: restaura uma skill arquivada (`pasta` = nome da pasta em `.archive/`). */
+export function aprendizadoRestaurarSkill(pasta: string, repo?: string): Promise<ResultadoCicloSkill> {
+  return invoke<ResultadoCicloSkill>("aprendizado_restaurar_skill", { pasta, repo: repo ?? null });
+}
+
+/** Configuração do Curador de Skills aprendidas (AIE-251). */
+export interface ConfigCurador {
+  automatico: boolean;
+  dias_obsoleta: number;
+  dias_arquivar: number;
+  carencia_dias: number;
+  intervalo_dias: number;
+  adiamento_inicial_dias: number;
+  ociosidade_min: number;
+}
+
+export interface TransicaoFase1 {
+  skill: string;
+  scope: string;
+  repo?: string;
+  de: string;
+  para: string;
+  dias_sem_atividade: number;
+  mutacao?: string;
+  erro?: string;
+}
+
+export interface PuladaFase1 {
+  skill: string;
+  scope: string;
+  repo?: string;
+  motivo: string;
+}
+
+export interface RelatorioFase1 {
+  rodada: string;
+  momento: string;
+  aplicado: boolean;
+  automatico: boolean;
+  analisadas: number;
+  transicoes: TransicaoFase1[];
+  puladas: PuladaFase1[];
+}
+
+export interface AbsorvidaConsolidacao {
+  name: string;
+  absorbed_into: string;
+  hash: string;
+}
+
+export interface CopiaPacote {
+  absorvida: string;
+  origem: string;
+  destino: string;
+}
+
+export interface GrupoConsolidacao {
+  guarda_chuva: string;
+  descricao: string;
+  conteudo: string;
+  existente: boolean;
+  hash_guarda_chuva?: string;
+  absorvidas: AbsorvidaConsolidacao[];
+  copias: CopiaPacote[];
+  motivo: string;
+  avisos: string[];
+}
+
+export interface PlanoConsolidacao {
+  id: string;
+  criado_em: string;
+  scope: string;
+  repo?: string;
+  conta?: string;
+  tentativas: TentativaRevisor[];
+  candidatas: number;
+  grupos: GrupoConsolidacao[];
+  recusadas: RecusaRevisor[];
+  resumo?: string;
+  aplicado_em?: string;
+  rodada?: string;
+}
+
+export interface RelatorioConsolidacao {
+  plano: string;
+  rodada: string;
+  aplicados: string[];
+  mutacoes: string[];
+  recusadas: RecusaRevisor[];
+}
+
+export interface EstadoCurador {
+  config: ConfigCurador;
+  primeira_vista_em?: string;
+  ultima_fase1_em?: string;
+  proxima_fase1_em?: string;
+  ultima_fase1?: RelatorioFase1;
+  plano?: PlanoConsolidacao;
+  erro_fase2?: string;
+  rodando_fase2: boolean;
+  segundo_plano: boolean;
+}
+
+export function aprendizadoEstadoCurador(): Promise<EstadoCurador> {
+  return invoke<EstadoCurador>("aprendizado_estado_curador");
+}
+
+export function aprendizadoDefinirConfigCurador(config: ConfigCurador): Promise<ConfigCurador> {
+  return invoke<ConfigCurador>("aprendizado_definir_config_curador", { config });
+}
+
+/** Fase 1 do Curador agora (`aplicar: false` = só a prévia). */
+export function aprendizadoCuradorFase1(aplicar: boolean, repo?: string): Promise<RelatorioFase1> {
+  return invoke<RelatorioFase1>("aprendizado_curador_fase1", { aplicar, repo: repo ?? null });
+}
+
+/** Fase 2 do Curador: prévia (dry-run) da consolidação; nada muda nas skills. */
+export function aprendizadoCuradorPrevia(repo?: string): Promise<PlanoConsolidacao> {
+  return invoke<PlanoConsolidacao>("aprendizado_curador_previa", { repo: repo ?? null });
+}
+
+/** Fase 2 do Curador: aplica o plano da última prévia. */
+export function aprendizadoCuradorAplicar(plano: string): Promise<RelatorioConsolidacao> {
+  return invoke<RelatorioConsolidacao>("aprendizado_curador_aplicar", { plano });
+}
+
+/** Resultado do teste de uma conta da fila (sem token). */
+export interface TesteConta {
+  conta: string;
+  ok: boolean;
+  resultado: "ok" | "invalida" | "indisponivel" | "cota" | "erro" | string;
+  detalhe?: string;
+  duracao_ms: number;
+}
+
+/** AIE-252: testa uma conta da fila com um pedido mínimo. */
+export function aprendizadoTestarConta(conta: ContaCli): Promise<TesteConta> {
+  return invoke<TesteConta>("aprendizado_testar_conta", { conta });
+}
+
+export function aprendizadoSincronizarSkills(repo?: string): Promise<SituacaoEspelho[]> {
+  return invoke<SituacaoEspelho[]>("aprendizado_sincronizar_skills", { repo: repo ?? null });
+}
+
+export function aprendizadoMarcarSkill(
+  nome: string,
+  opcoes: { repo?: string; fixada?: boolean; travada?: boolean },
+): Promise<TelemetriaSkill> {
+  return invoke<TelemetriaSkill>("aprendizado_marcar_skill", {
+    nome,
+    repo: opcoes.repo ?? null,
+    fixada: opcoes.fixada ?? null,
+    travada: opcoes.travada ?? null,
+  });
+}
+
+export function aprendizadoEstadoRecall(): Promise<EstadoRecall> {
+  return invoke<EstadoRecall>("aprendizado_estado_recall");
+}
+
+export function aprendizadoIndexarSessoes(): Promise<RelatorioIndexacao> {
+  return invoke<RelatorioIndexacao>("aprendizado_indexar_sessoes");
 }

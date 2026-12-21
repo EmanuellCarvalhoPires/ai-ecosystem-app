@@ -79,6 +79,7 @@ pub fn nome_do_modulo(modulo: &str) -> String {
         "ai-ecosystem" => "AI Ecosystem",
         "ai-ecosystem-scripts" => "AI Ecosystem Scripts",
         "ai-ecosystem-notas" => "AI Ecosystem Notas",
+        "ai-ecosystem-aprendizado" => "Aprendizado",
         "ai-ecosystem-notificacoes" => "Notificações do app",
         "ai-ecosystem-sticky" => "Sticky Notes e Foco",
         "ai-ecosystem-codigo" => "Grafo de código",

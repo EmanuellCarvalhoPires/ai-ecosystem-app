@@ -1,4 +1,5 @@
-//! Descritor único e detecção dos agentes de IA instalados (Claude Code, Antigravity e Grok Build).
+//! Descritor único e detecção dos agentes de IA instalados (Claude Code, Antigravity, Grok Build e
+//! Codex).
 
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,8 @@ pub enum TipoAgente {
     ClaudeCode,
     Antigravity,
     GrokBuild,
+    /// OpenAI Codex (CLI e app desktop; pasta de dados `~/.codex`, ADR 0033).
+    Codex,
 }
 
 /// Metadados canônicos de um agente (fonte única para detecção, MCP, hooks, skills e logs).
@@ -24,10 +27,12 @@ pub struct DescritorAgente {
     subpasta_mcp: &'static [&'static str],
     subpasta_hooks: &'static [&'static str],
     subpasta_projetos: &'static [&'static str],
+    /// Pasta global de skills relativa à pasta pessoal; vazia usa `<pasta de dados>/skills`.
+    subpasta_skills: &'static [&'static str],
 }
 
 /// Tabela canônica dos agentes suportados, na ordem de exibição.
-pub const DESCRITORES: [DescritorAgente; 3] = [
+pub const DESCRITORES: [DescritorAgente; 4] = [
     DescritorAgente {
         tipo: TipoAgente::ClaudeCode,
         id: "claude-code",
@@ -37,6 +42,7 @@ pub const DESCRITORES: [DescritorAgente; 3] = [
         subpasta_mcp: &[".claude.json"],
         subpasta_hooks: &[".claude", "settings.json"],
         subpasta_projetos: &[".claude", "projects"],
+        subpasta_skills: &[],
     },
     DescritorAgente {
         tipo: TipoAgente::Antigravity,
@@ -47,6 +53,7 @@ pub const DESCRITORES: [DescritorAgente; 3] = [
         subpasta_mcp: &[".gemini", "config", "mcp_config.json"],
         subpasta_hooks: &[".gemini", "config", "hooks.json"],
         subpasta_projetos: &[".gemini", "antigravity", "brain"],
+        subpasta_skills: &[],
     },
     DescritorAgente {
         tipo: TipoAgente::GrokBuild,
@@ -58,6 +65,21 @@ pub const DESCRITORES: [DescritorAgente; 3] = [
         subpasta_mcp: &[".cursor", "mcp.json"],
         subpasta_hooks: &[".cursor", "hooks.json"],
         subpasta_projetos: &[".cursor", "projects"],
+        subpasta_skills: &[],
+    },
+    DescritorAgente {
+        tipo: TipoAgente::Codex,
+        id: "codex",
+        nome: "Codex",
+        chave_url: "url",
+        // Conferido no Codex instalado (CLI 0.162): MCP em `config.toml` (`[mcp_servers.<nome>]`,
+        // com `url` e `http_headers`), hooks do usuário em `~/.codex/hooks.json`, sessões em
+        // `~/.codex/sessions/AAAA/MM/DD/rollout-*.jsonl` e skills do usuário em `~/.agents/skills`.
+        subpasta_dados: &[".codex"],
+        subpasta_mcp: &[".codex", "config.toml"],
+        subpasta_hooks: &[".codex", "hooks.json"],
+        subpasta_projetos: &[".codex", "sessions"],
+        subpasta_skills: &[".agents", "skills"],
     },
 ];
 
@@ -100,7 +122,11 @@ impl DescritorAgente {
 
     /// Pasta global de skills do agente.
     pub fn pasta_skills(&self, pasta_pessoal: &Path) -> PathBuf {
-        self.pasta_dados(pasta_pessoal).join("skills")
+        if self.subpasta_skills.is_empty() {
+            self.pasta_dados(pasta_pessoal).join("skills")
+        } else {
+            juntar(pasta_pessoal, self.subpasta_skills)
+        }
     }
 
     /// Pasta principal de projetos / transcripts do agente.
@@ -111,10 +137,11 @@ impl DescritorAgente {
 
 impl TipoAgente {
     /// Todos os agentes, o Claude Code primeiro.
-    pub const TODOS: [TipoAgente; 3] = [
+    pub const TODOS: [TipoAgente; 4] = [
         TipoAgente::ClaudeCode,
         TipoAgente::Antigravity,
         TipoAgente::GrokBuild,
+        TipoAgente::Codex,
     ];
 
     /// Descritor canônico deste agente.
@@ -123,6 +150,7 @@ impl TipoAgente {
             TipoAgente::ClaudeCode => &DESCRITORES[0],
             TipoAgente::Antigravity => &DESCRITORES[1],
             TipoAgente::GrokBuild => &DESCRITORES[2],
+            TipoAgente::Codex => &DESCRITORES[3],
         }
     }
 
@@ -148,7 +176,7 @@ impl TipoAgente {
 
     /// O app cria a própria entrada no arquivo do agente (não depende de uma entrada anterior do
     /// plugin do Obsidian, que está descontinuado). Vale para todos os agentes (LANC-4): uma máquina
-    /// nova conecta o Claude Code, o Antigravity e o Grok Build do zero, e não há token antigo do
+    /// nova conecta o Claude Code, o Antigravity, o Grok Build e o Codex do zero, e não há token antigo do
     /// plugin a guardar.
     pub fn cria_entrada(&self) -> bool {
         true
@@ -202,7 +230,7 @@ pub struct Agente {
 }
 
 /// Verifica os agentes conhecidos dentro da pasta pessoal dada.
-/// Devolve Claude Code, Antigravity e Grok Build, nessa ordem.
+/// Devolve Claude Code, Antigravity, Grok Build e Codex, nessa ordem.
 pub fn detectar_em(pasta_pessoal: &Path) -> Vec<Agente> {
     DESCRITORES
         .iter()
@@ -241,13 +269,50 @@ mod testes {
     fn pasta_vazia_nao_encontra_nenhum_agente() {
         let pasta = tempfile::tempdir().unwrap();
         let agentes = detectar_em(pasta.path());
-        assert_eq!(agentes.len(), 3);
+        assert_eq!(agentes.len(), 4);
         assert_eq!(agentes[0].nome, "Claude Code");
         assert!(!agentes[0].encontrado);
         assert_eq!(agentes[1].nome, "Antigravity");
         assert!(!agentes[1].encontrado);
         assert_eq!(agentes[2].nome, "Grok Build");
         assert!(!agentes[2].encontrado);
+        assert_eq!(agentes[3].nome, "Codex");
+        assert!(!agentes[3].encontrado);
+    }
+
+    #[test]
+    fn encontra_codex_pela_pasta_codex() {
+        let pasta = tempfile::tempdir().unwrap();
+        std::fs::create_dir(pasta.path().join(".codex")).unwrap();
+        let agentes = detectar_em(pasta.path());
+        assert!(!agentes[0].encontrado && !agentes[1].encontrado && !agentes[2].encontrado);
+        assert!(agentes[3].encontrado);
+        assert!(agentes[3].caminho.ends_with(".codex"));
+    }
+
+    #[test]
+    fn codex_tem_caminhos_canonicos_proprios() {
+        let home = Path::new("/tmp/home");
+        let codex = TipoAgente::Codex;
+        assert_eq!(codex.id(), "codex");
+        assert_eq!(TipoAgente::de_id("codex"), Some(codex));
+        assert_eq!(codex.pasta_dados(home), home.join(".codex"));
+        assert_eq!(
+            codex.caminho_mcp(home),
+            home.join(".codex").join("config.toml")
+        );
+        assert_eq!(
+            codex.caminho_hooks(home, Some(Path::new("/tmp/cofre"))),
+            home.join(".codex").join("hooks.json")
+        );
+        assert_eq!(
+            codex.pasta_skills(home),
+            home.join(".agents").join("skills")
+        );
+        assert_eq!(
+            codex.pasta_projetos(home),
+            home.join(".codex").join("sessions")
+        );
     }
 
     #[test]

@@ -57,6 +57,7 @@ import { ModalDestravarSegredos } from "../componentes/ModalDestravarSegredos";
 import { AvisoRelatorio } from "../telas/relatorio/AvisoRelatorio";
 import { relatorioRegistrarEvento } from "../telas/relatorio/apiRelatorio";
 import { TelaRelatorio } from "../telas/relatorio/TelaRelatorio";
+import { TelaAprendizado } from "../telas/aprendizado/TelaAprendizado";
 import { ChatBusca } from "../telas/busca/ChatBusca";
 import { Segredos } from "../telas/Segredos";
 import { PainelResumoExecucao } from "../telas/sessoes/PainelResumoExecucao";
@@ -222,6 +223,7 @@ const TELAS_MODULOS_SIMPLES: Partial<Record<IdModulo, ComponentType>> = {
   inspector: Inspector,
   segredos: Segredos,
   relatorio: TelaRelatorio,
+  aprendizado: TelaAprendizado,
   configuracoes: Configuracoes,
   aparencia: Aparencia,
 };
