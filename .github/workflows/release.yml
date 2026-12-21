@@ -15,12 +15,17 @@ permissions:
   contents: write
 
 jobs:
-  publicar:
-    runs-on: windows-latest
+  versao:
+    name: Conferir versão única
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.conferir.outputs.tag }}
+      versao: ${{ steps.conferir.outputs.versao }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Conferir versão única entre tag, Cargo.toml, package.json e tauri.conf.json
+        id: conferir
         shell: pwsh
         run: |
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") {
@@ -44,14 +49,15 @@ jobs:
             throw "Versões divergentes: tag=$versaoTag, package.json=$versaoPkg, tauri.conf.json=$versaoTauri, Cargo.toml=$versaoCargo"
           }
           Write-Host "Versão confirmada: $versaoTag (tag $tag)"
-          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "VERSAO=$versaoTag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "versao=$versaoTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - uses: Swatinem/rust-cache@v2
+  validacao-ui:
+    name: Validação da interface (lint e Vitest)
+    needs: versao
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
@@ -61,17 +67,41 @@ jobs:
       - name: Instalar dependências da interface
         run: npm ci
 
-      - name: Portões de CI da interface e scripts
+      - name: Portões de CI da interface
         run: |
           npm run lint
           npm test
-          npm run test:scripts
 
-      - name: Compilar sidecar ai-ecosystem-hook em release
-        run: node scripts/preparar-hook.mjs
+  validacao-rust:
+    name: Validação Rust e scripts (fmt, clippy, test)
+    needs: versao
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Build da interface
-        run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: validacao
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências da interface
+        run: npm ci
+
+      - name: Testes dos scripts
+        run: npm run test:scripts
+
+      - name: Preparar sidecar (debug) e dist da interface para o tauri-build
+        run: |
+          node scripts/preparar-hook.mjs --debug
+          npm run build
 
       - name: Portões de CI do Rust
         run: |
@@ -79,20 +109,41 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
 
-      - name: Gerar instalador NSIS assinado, .sig e latest.json
+  build:
+    name: Gerar instalador assinado (rascunho)
+    needs: versao
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências da interface
+        run: npm ci
+
+      - name: Gerar instalador NSIS assinado, .sig e latest.json (draft)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ env.TAG }}
-          releaseName: "AI Ecosystem v${{ env.VERSAO }}"
-          releaseDraft: false
+          tagName: ${{ needs.versao.outputs.tag }}
+          releaseName: "AI Ecosystem v${{ needs.versao.outputs.versao }}"
+          releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           releaseBody: |
-            ## Novidades da versão ${{ env.VERSAO }}
+            ## Novidades da versão ${{ needs.versao.outputs.versao }}
 
             Veja o histórico completo de alterações neste repositório.
 
@@ -104,7 +155,7 @@ jobs:
             Veja o passo a passo completo em [`docs/instalacao-windows.md`](https://github.com/${{ github.repository }}/blob/main/docs/instalacao-windows.md).
             A partir da versão instalada, todas as atualizações futuras são verificadas criptograficamente e aplicadas em 1 clique pelo próprio app.
 
-      - name: Gerar e anexar SHA256SUMS.txt
+      - name: Gerar e anexar SHA256SUMS.txt ao rascunho
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -118,4 +169,15 @@ jobs:
             "$hash  $($arq.Name)"
           }
           $linhas | Set-Content -Path "SHA256SUMS.txt" -Encoding ascii
-          gh release upload "${{ env.TAG }}" "SHA256SUMS.txt" --clobber
+          gh release upload "${{ needs.versao.outputs.tag }}" "SHA256SUMS.txt" --clobber
+
+  publicar:
+    name: Publicar release
+    needs: [versao, validacao-ui, validacao-rust, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publicar rascunho da release como versão oficial
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${{ needs.versao.outputs.tag }}" --draft=false --latest

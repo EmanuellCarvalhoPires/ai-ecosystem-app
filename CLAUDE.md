@@ -88,3 +88,31 @@ O grafo do repositório fica em `graphify-out/` (`graph.json`, `GRAPH_REPORT.md`
 - `repositorios-git.json` e `git-sync.sqlite` (ADR 0009, AIE-229/AIE-230): cadastro dos repositórios gerenciados pelo módulo Git nativo e histórico de rodadas do sync automático (até 500 por repositório).
 - `git-mingit\`: MinGit portátil baixado pelo app quando o `git` do sistema não é encontrado (pastas usuais do Git para Windows, `PATH` e `AI_ECOSYSTEM_GIT`).
 - `busca\` (módulo opcional `busca-ia-local`): `config.json`, `modelos\` (GGUF), `motor\`, `indice-computador.sqlite`, `cli\`, `pedido-instalacao.json` e `logs\` (`<id>.jsonl` + `<id>.meta.json`). As chaves do Claude Code ficam no `segredos.enc` como `CLAUDE_CODE_TOKEN_<APELIDO>`.
+
+## Agent skills
+
+### Issue tracker
+
+Tickets e especificações vivem no quadro Kanban do projeto no Cofre (`AI Ecosystem - App - Kanban`, via tools MCP `kanban_*`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Usa as 5 etiquetas canônicas padrão (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Layout single-context (`GLOSSARY.md` + `docs/adr/` na raiz do repo e na pasta do projeto no Cofre). See `docs/agents/domain.md`.
+
+## Agent skills
+
+### Issue tracker
+
+Tickets e issues vivem no Kanban do AI Ecosystem (tools MCP `kanban_*` e skill `trabalhar-com-kanban`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context (`GLOSSARY.md` + `docs/adr/` na raiz). See `docs/agents/domain.md`.
